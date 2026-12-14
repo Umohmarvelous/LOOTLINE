@@ -342,6 +342,45 @@ House types (each holds 3–4 souls):
 
 ---
 
+## 12b. Screens and art from the old Lootline (owner, 14 Dec)
+
+Owner's decision: **rebuild, never copy.** The old game's screens are rewritten as new code in this repo. Each keeps a similar flow and layout but gets a **visibly different look** (new palette, type, frames and motion), so nothing reads as copied. Never paste or port files from `games/emilgo-games/src` into this repo. The jam bans earlier game-specific code.
+
+**Solo only:** no multiplayer, rooms, friends, clans, inbox, chat or quick-chat. Those stay in the old game for LagosLife.
+
+**Rebuild these, with a fresh look and the same flow:**
+- **Boot and loading:** splash with a progress bar and tap-to-start; an honest load bar.
+- **Main menu / lobby:** character on show, a big **PLAY** button that leads to mode select and then the play screen; buttons for profile, settings and how-to-play.
+- **Mode select:** Reclaim, Daily Seed, Endless (BRIEF §8).
+- **Customize / loadout:** pick the operator and outfit, weapon and dagger skin. Local only; no store and no payments.
+- **Profile and awards:** name, level/XP bar, best runs, Echoes, achievements. Saved in localStorage.
+- **How to play:** an illustrated sheet of controls and goals.
+- **Settings modal (tabbed sheet):**
+  - Graphics: Low/Medium/High, resolution scale, FOV and lens (§10 D).
+  - Controls: key binds and mouse sensitivity.
+  - Audio: music, SFX and voice sliders; subtitles.
+  - Accessibility: colourblind gold/violet, reduced motion, flash limit.
+- **Pause modal:** resume, settings, restart, quit to menu.
+- **Play HUD:** portrait, health, souls counter, village meter, nav arrow, prompts, minimap, Threat Sense (§7, §10). Combat feedback: hit markers, damage numbers, kill feed for Eleni.
+- **Results:** win/lose, souls saved, houses sealed, time, XP gained, Echo earned, play-again and menu buttons. Rewards count up.
+- **Toasts and notices:** checkpoint, knot tied, house sealed, and a small error card.
+- **Credits screen:** every third-party asset and licence (from CREDITS.md).
+- **Not rebuilt (banned or out of scope):** store, chests with money, ads, get-app, interstitials, rotate-phone, Vatar/LagosLife, friends, clans, rooms, inbox.
+
+**Art that may be copied as files** (licensed assets, not code), each checked for its licence and listed in CREDITS.md:
+- The African warrior and female warrior characters (own rig).
+- The mannequins (Eleni base).
+- Gun models, casings and muzzle sprites.
+- The blood splash sprite (CC0).
+- From `assets-site/lib`: models, houses, trees, Africa props, textures, sky, SFX and atlas.
+- From `assets-site/music`: menu, lobby, explore, rush, victory, defeat and ending tracks.
+- Voice clips, if they fit Griot. Otherwise generate new ones with ElevenLabs.
+- Avatars and icons.
+
+Recompress everything to the budgets in §12 (KTX2, Meshopt, Opus/AAC).
+
+**Order:** this comes after Terrain Phase 2. Do the menu → PLAY → play screen flow and the settings and pause modals first (they're needed for a deploy rehearsal), then the rest. Show the owner screenshots of each new screen beside the old one, so they can see the two are related but not the same.
+
 ## 12. Performance budgets (ordinary laptop; phones later)
 
 - Under **40 MB before the first frame**; the rest loads in the background.
