@@ -1,16 +1,37 @@
-// The village placed from src/world/layout.json on the terrain collider: houses (instanced, near/far LOD, doors
-// facing the Acacia Tree), the Meshy landmarks (Acacia, baobabs, Deep Well, shrine) and savanna trees.
+// The village placed from src/world/layout.json on the terrain collider: houses (instanced levels of detail, doors
+// facing the Acacia Tree), the Meshy landmarks (Acacia, baobabs, Deep Well, shrine) and savanna trees. Houses and trees
+// draw through LodSets (per-instance culling and distance levels) and cast shadows from fixed-detail casters into the
+// cached shadow map (src/world/shadows.ts).
 import * as THREE from "three";
 import { gltfLoader } from "../render/renderer";
 import { makePaintMaterial } from "./paint";
+import { LodSet, SHADOW_LAYER } from "./lodset";
 import type { Terrain } from "./terrain";
 import layout from "./layout.json";
 
-/** Door direction of each hut model in its own space (degrees from +Z toward +X), measured from renders. */
-const DOOR: Record<string, number> = { hut1: 0, hut2: 40, hut3: 0, hut4: 0, stylized_desert_house: 0 };
+/**
+ * Door direction of each house model in its own space (degrees from +Z toward +X): the centre of the opening found by
+ * raycasting (hut1 15°, hut2 46°, hut4 13°); the royal house's door is on its +X side (studio renders, 14 Dec).
+ */
+const DOOR: Record<string, number> = { hut1: 15, hut2: 46, hut3: 0, hut4: 13, stylized_desert_house: 90 };
+/**
+ * Height (m, model space) at which to look for the doorway: hut3 stands on stilts (door on the platform); the royal
+ * house model is small at scale 1 (2.6 m wide, door 1 m tall).
+ */
+const DOOR_Y: Record<string, number> = { hut3: 2.3, stylized_desert_house: 0.5 };
+/** Widest doorway glow (m, model space): hut3's slatted front reads as one wide opening to the raycast. */
+const DOOR_MAX_W = 1.3;
+/**
+ * Doors that are closed panels, not openings (the raycast cannot find them): yaw (deg), width, bottom and top (m), from
+ * the studio renders. The glow card sits just in front of the panel.
+ */
+const DOOR_FIXED: Record<string, { yaw: number; width: number; bottom: number; top: number }> = {
+  stylized_desert_house: { yaw: 82, width: 0.42, bottom: 0.05, top: 1.1 },
+};
 /** Model footprint in metres at scale 1 (the size the slimming tool baked). */
 const FOOT: Record<string, number> = { hut1: 8, hut2: 7, hut3: 7, hut4: 8, stylized_desert_house: 6.75 };
-const LOD_DIST = 70;
+/** Distance bands (m) for the house and tree levels of detail. */
+const HOUSE_LOD = [35, 95, Infinity], TREE_LOD = [40, 120, Infinity];
 
 // Wall paint per house type (linear multipliers on the mud colour).
 const WALLS: Record<string, number[][]> = {
@@ -30,7 +51,7 @@ export interface Door { pos: THREE.Vector3; normal: THREE.Vector3; width: number
  * Finds a house model's doorway by raycasting its geometry from outside at hip height: the wall radius from rays
  * beside the door, then the angles and heights where a ray gets past the wall. Model space, metres.
  */
-function measureDoor(geo: THREE.BufferGeometry, local: THREE.Matrix4, yawDeg: number) {
+function measureDoor(geo: THREE.BufferGeometry, local: THREE.Matrix4, yawDeg: number, y0 = 1, fixed?: { yaw: number; width: number; bottom: number; top: number }) {
   const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
   mesh.matrixAutoUpdate = false;
   mesh.matrix.copy(local);
@@ -45,27 +66,31 @@ function measureDoor(geo: THREE.BufferGeometry, local: THREE.Matrix4, yawDeg: nu
     const h = rc.intersectObject(mesh, false)[0];
     return h ? FAR - h.distance : -FAR;
   };
-  const side = [-50, -35, 35, 50].map((o) => hitR(yawDeg + o, 1)).filter((r) => r > 0.8).sort((a, b) => a - b);
+  if (fixed) { // panel surface at the door centre; +0.2 so the card (set back 0.18) lands just in front of it
+    const r = hitR(fixed.yaw, (fixed.bottom + fixed.top) / 2);
+    return { r: r + 0.2, yaw: THREE.MathUtils.degToRad(fixed.yaw), width: fixed.width, top: fixed.top, bottom: fixed.bottom, found: r > 0 };
+  }
+  const side = [-50, -35, 35, 50].map((o) => hitR(yawDeg + o, y0)).filter((r) => r > 0.3).sort((a, b) => a - b);
   const R = side.length ? side[Math.floor(side.length / 2)] : 3;
-  const open = (deg: number, y = 1) => hitR(deg, y) < R - 0.7;
+  const open = (deg: number, y = y0) => hitR(deg, y) < R - 0.7;
   let c = yawDeg;
   if (!open(c)) for (let o = 1; o <= 20; o++) { if (open(yawDeg + o)) { c = yawDeg + o; break; } if (open(yawDeg - o)) { c = yawDeg - o; break; } }
   let lo = 0, hi = 0;
   while (lo < 40 && open(c - lo - 1)) lo++;
   while (hi < 40 && open(c + hi + 1)) hi++;
   const centre = c + (hi - lo) / 2, half = THREE.MathUtils.degToRad((lo + hi) / 2 + 0.5);
-  let top = 1, bottom = 1;
-  while (top < 4 && open(centre, top + 0.05)) top += 0.05;
+  let top = y0, bottom = y0;
+  while (top < y0 + 3 && open(centre, top + 0.05)) top += 0.05;
   while (bottom > 0.02 && open(centre, bottom - 0.05)) bottom -= 0.05;
   const rad = THREE.MathUtils.degToRad(centre);
   // Radius at the door itself (the frame can stand proud of the wall).
-  const rd = Math.max(...[-1, 1].map((s) => hitR(centre + s * ((lo + hi) / 2 + 2), 1)).filter((r) => r > 0.8), R * 0.9);
+  const rd = Math.max(...[-1, 1].map((s) => hitR(centre + s * ((lo + hi) / 2 + 2), y0)).filter((r) => r > 0.8), R * 0.9);
   return { r: rd, yaw: rad, width: 2 * R * Math.sin(half), top, bottom, found: open(centre) };
 }
 
 export interface Village { group: THREE.Group; doors: Door[]; update(camera: THREE.Camera): void; stats(): Record<string, unknown> }
 
-export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terrain): Promise<Village> {
+export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terrain, opts: { royalScale?: number } = {}): Promise<Village> {
   const loader = gltfLoader(renderer);
   const group = new THREE.Group();
   group.name = "village";
@@ -74,7 +99,7 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
   const firstMesh = (s: THREE.Object3D, name?: string): THREE.Mesh => {
     let m: THREE.Mesh | undefined;
     s.traverse((o) => { if ((o as THREE.Mesh).isMesh && !m && (!name || o.name.includes(name) || o.parent?.name.includes(name))) m = o as THREE.Mesh; });
-    return m!;
+    return m as THREE.Mesh;
   };
   /** World matrix of a mesh inside its GLB (quantized meshes carry their dequantization in the node transform). */
   const local = (m: THREE.Mesh) => { m.updateWorldMatrix(true, false); return m.matrixWorld.clone(); };
@@ -88,7 +113,7 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
   const faceCentre = (x: number, z: number, model: string) => THREE.MathUtils.radToDeg(Math.atan2(-x, -z)) - DOOR[model];
 
   // ---- houses ----
-  const lods: { near: THREE.InstancedMesh; far: THREE.InstancedMesh; pos: THREE.Vector3[]; mats: THREE.Matrix4[] }[] = [];
+  const sets: Record<string, LodSet> = {};
   const counts: Record<string, number> = {};
   const doors: Door[] = [];
   const doorInfo: Record<string, ReturnType<typeof measureDoor>> = {};
@@ -98,27 +123,18 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
     if (!bs.length) continue;
     counts[model] = bs.length;
     const mats = bs.map((b) => {
-      const s = model === "stylized_desert_house" ? Math.min(b.size / FOOT[model], 1.45) : b.size / FOOT[model];
-      return place(b.pos[0], b.pos[1], faceCentre(b.pos[0], b.pos[1], model), s, 0.05).multiply(new THREE.Matrix4());
+      const s = model === "stylized_desert_house" ? Math.min(b.size / FOOT[model], 1.45) * (opts.royalScale ?? 1) : b.size / FOOT[model];
+      return place(b.pos[0], b.pos[1], faceCentre(b.pos[0], b.pos[1], model), s, 0.05);
     });
-    let nearSrc: THREE.Mesh, farSrc: THREE.Mesh;
-    if (model === "stylized_desert_house") { nearSrc = farSrc = firstMesh(royal.scene); }
-    else { nearSrc = firstMesh(hutGltf[model], "lod0"); farSrc = firstMesh(hutGltf[model], "lod1"); }
-    const mk = (src: THREE.Mesh, n: number) => {
-      const im = new THREE.InstancedMesh(src.geometry, model === "stylized_desert_house" ? src.material : paint, n);
-      im.castShadow = im.receiveShadow = true;
-      im.frustumCulled = false;
-      im.userData.local = local(src);
-      return im;
-    };
-    const near = mk(nearSrc, bs.length), far = mk(farSrc, bs.length);
-    bs.forEach((b, i) => {
-      const pal = WALLS[b.type] ?? WALLS.common;
-      const c = pal[Math.floor(rnd() * pal.length)];
-      const col = new THREE.Color(c[0], c[1], c[2]);
-      near.setColorAt(i, col); far.setColorAt(i, col);
-    });
-    const d = measureDoor(nearSrc.geometry, near.userData.local, DOOR[model]);
+    const royalHouse = model === "stylized_desert_house";
+    const src = royalHouse ? [firstMesh(royal.scene)] : ["lod0", "lod1", "lod2"].map((n) => firstMesh(hutGltf[model], n) ?? firstMesh(hutGltf[model], "lod1"));
+    const levels = HOUSE_LOD.map((maxDist, k) => { const m = src[Math.min(k, src.length - 1)]; return { geometry: m.geometry, local: local(m), maxDist }; });
+    const colors = bs.map((b) => { const pal = WALLS[b.type] ?? WALLS.common; const c = pal[Math.floor(rnd() * pal.length)]; return new THREE.Color(c[0], c[1], c[2]); });
+    const casterSrc = src[Math.min(1, src.length - 1)];
+    const set = new LodSet(levels, royalHouse ? src[0].material as THREE.Material : paint, mats, royalHouse ? undefined : colors, { geometry: casterSrc.geometry, local: local(casterSrc) });
+    sets[model] = set;
+    group.add(set.group);
+    const d = measureDoor(src[0].geometry, local(src[0]), DOOR[model], DOOR_Y[model] ?? 1, DOOR_FIXED[model]);
     if (!d.found) console.warn(`village: no doorway found on ${model}`);
     doorInfo[model] = d;
     mats.forEach((m) => {
@@ -126,17 +142,15 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
       const pos = new THREE.Vector3().copy(out).multiplyScalar(d.r).setY((d.top + d.bottom) / 2).applyMatrix4(m);
       const normal = out.transformDirection(m);
       const s = new THREE.Vector3().setFromMatrixScale(m).x;
-      doors.push({ pos, normal, width: d.width * s, height: (d.top - d.bottom) * s, bottom: d.bottom * s });
+      doors.push({ pos, normal, width: Math.min(d.width, DOOR_MAX_W) * s, height: (d.top - d.bottom) * s, bottom: d.bottom * s });
     });
-    group.add(near, far);
-    lods.push({ near, far, mats, pos: mats.map((m) => new THREE.Vector3().setFromMatrixPosition(m)) });
   }
 
   // ---- landmarks ----
   const addSingle = (gl: THREE.Object3D, x: number, z: number, yaw: number, scale: number, sink = 0) => {
     const o = gl.clone();
     o.applyMatrix4(place(x, z, yaw, scale, sink));
-    o.traverse((c) => { if ((c as THREE.Mesh).isMesh) { c.castShadow = c.receiveShadow = true; } });
+    o.traverse((c) => { if ((c as THREE.Mesh).isMesh) { c.castShadow = c.receiveShadow = true; c.layers.enable(SHADOW_LAYER); } });
     group.add(o);
     return o;
   };
@@ -174,35 +188,24 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
     if (Math.abs(x) > 250 || Math.abs(z) > 250) continue;
     if (okGround(x, z, 6)) acacias.push(place(x, z, tr() * 360, 0.45 + tr() * 0.45, 0.2));
   }
-  const instanced = (src: THREE.Object3D, mats: THREE.Matrix4[]) => {
-    const m = firstMesh(src);
-    const loc = local(m);
-    const im = new THREE.InstancedMesh(m.geometry, m.material, mats.length);
-    mats.forEach((mt, i) => im.setMatrixAt(i, mt.clone().multiply(loc)));
-    im.castShadow = im.receiveShadow = true;
-    im.computeBoundingSphere();
-    group.add(im);
-    return im;
+  const treeSet = (gl: THREE.Object3D, mats: THREE.Matrix4[]) => {
+    const src = ["lod0", "lod1", "lod2"].map((n) => firstMesh(gl, n) ?? firstMesh(gl));
+    const set = new LodSet(TREE_LOD.map((maxDist, k) => ({ geometry: src[k].geometry, local: local(src[k]), maxDist })), src[0].material as THREE.Material, mats, undefined, { geometry: src[1].geometry, local: local(src[1]) });
+    group.add(set.group);
+    return set;
   };
-  instanced(baobab.scene, baobabs);
-  instanced(acacia.scene, acacias);
+  sets.baobab = treeSet(baobab.scene, baobabs);
+  sets.acacia = treeSet(acacia.scene, acacias);
 
-  // Near/far LOD per house instance (23 houses: a per-frame loop is cheap).
+  const frustum = new THREE.Frustum(), pv = new THREE.Matrix4();
   const update = (camera: THREE.Camera) => {
-    const cp = camera.position;
-    for (const L of lods) {
-      let n = 0, f = 0;
-      L.pos.forEach((p, i) => {
-        const m = L.mats[i].clone().multiply(L.near.userData.local);
-        const mf = L.mats[i].clone().multiply(L.far.userData.local);
-        if (p.distanceTo(cp) < LOD_DIST) L.near.setMatrixAt(n++, m); else L.far.setMatrixAt(f++, mf);
-      });
-      L.near.count = n; L.far.count = f;
-      L.near.instanceMatrix.needsUpdate = L.far.instanceMatrix.needsUpdate = true;
-    }
+    camera.updateMatrixWorld();
+    frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    for (const set of Object.values(sets)) set.update(camera.position, frustum);
   };
   const stats = () => ({
     houses: layout.buildings.length, acacias: acacias.length + 1, baobabs: baobabs.length, ...counts,
+    lodTris: Object.fromEntries(Object.entries(sets).map(([k, v]) => [k, v.drawn])),
     doors: Object.fromEntries(Object.entries(doorInfo).map(([k, d]) => [k, `r ${d.r.toFixed(2)} yaw ${THREE.MathUtils.radToDeg(d.yaw).toFixed(0)} w ${d.width.toFixed(2)} ${d.bottom.toFixed(2)}–${d.top.toFixed(2)}${d.found ? "" : " NOT FOUND"}`])),
   });
   return { group, doors, update, stats };

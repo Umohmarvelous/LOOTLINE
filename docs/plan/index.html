@@ -35,7 +35,7 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
   <span class="tag">OpenGame Jam #1 entry</span>
   <h1>LOOTLINE: The Last Line-Keeper</h1>
   <p>Ajire wakes after twenty years and reclaims his village house by house. With his mother Valin's dagger he binds the glowing Line, ties knots, summons guards and holds off the Eleni.</p>
-  <div class="now"><b>Building now:</b> <span id="nowText">Paused for your pick: the locked look, rendered in the game, in three versions (1, 2, 3) under "The look" below. Tell me a number, or a number with changes. Nothing more is built until you choose.</span><br><span class="mut">Next build: Terrain Phase 2 in your chosen look · Opus 5.5 · effort max</span></div>
+  <div class="now"><b>Building now:</b> <span id="nowText">Done: Terrain Phase 2 in version 1 of the locked look, across the whole village. Pictures and numbers under "Terrain Phase 2" below. Waiting for your yes to start the next step.</span><br><span class="mut">Next build: Playable from the start · Opus 5.5 · effort xhigh</span></div>
   <div class="mut">Entries close in</div><div class="clock" id="clock">…</div><div class="mut">Sat 19 Dec, 09:00 WAT · final deploy by Fri 18 Dec evening</div>
  </div>
  <img src="img/map_v1.jpg" alt="Top-down village map: flat village round the Acacia, royal district raised north, river and Deep Well west, mountains at the edge">
@@ -45,7 +45,7 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
  <h2>The look</h2>
  <p class="mut">The same village scene drawn in five styles, 4 versions each, made with ElevenLabs images. Tell me a letter, or a letter and a number (e.g. "E2", or "E with C's colours"). The game will be built to match as closely as a fast browser game can. These are targets, not in-game renders.</p>
  <div class="srow" style="border:1px solid var(--red);border-radius:10px;padding:14px;background:#3a160a"><h3>Your pick: E2, plus crushed blacks and the IFE dark sunset <span class="rec">Locked</span></h3><p>This is the target for the game's look: style E2, with The After Market's near-black shadows and a blood-orange sun in red haze over dark cliffs, as in "The return of IFE". The build session will show in-game renders of it for your OK before building it.</p><div class="sg"><img src="img/style/F1.jpg" alt="Final look, version 1" loading="lazy"><img src="img/style/F2.jpg" alt="Final look, version 2" loading="lazy"><img src="img/style/F3.jpg" alt="Final look, version 3" loading="lazy"><img src="img/style/F4.jpg" alt="Final look, version 4" loading="lazy"></div></div>
- <div class="srow" id="inGame" style="border:1px solid var(--gold);border-radius:10px;padding:14px"><h3>In the game: the locked look, three versions <span class="rec">Pick one</span></h3><p>Real in-game renders, not paintings: the same three views of the village in each version. First: the Acacia against the sun. Second: a hut with its hearth lit. Third: the village from above. The village is still bare (no pots, fences, fires or people yet), so judge the sky, light, haze, shadows and colour.</p><div id="lookRows"></div>
+ <div class="srow" id="inGame" style="border:1px solid var(--gold);border-radius:10px;padding:14px"><h3>In the game: the locked look, three versions <span class="rec">You picked 1</span></h3><p>Real in-game renders, not paintings: the same three views of the village in each version. First: the Acacia against the sun. Second: a hut with its hearth lit. Third: the village from above. The village is still bare (no pots, fences, fires or people yet), so judge the sky, light, haze, shadows and colour.</p><div id="lookRows"></div>
  <ul class="todo" style="margin-top:6px">
   <li><b>New in these renders:</b> the sunset sky (sun disc, dark cloud with lit edges, haze that thickens with distance), a hue-safe tone curve and grade (near-black shadows that stay red-brown, never grey or pure red), red earth and darker walls, hearth glow in every doorway with firelight on the ground, and embers.</li>
   <li><b>Changed outside the map, needs your OK:</b> to keep the sun in view, the backdrop mountains beyond the playable edge now have tall flat mesas and rock spires either side of the sunset, and the far ridges under the sun are lower. The playable map is unchanged.</li>
@@ -69,23 +69,28 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
 
 <section><div class="w">
  <h2>Terrain Phase 2: what was built</h2>
- <p class="mut"><b>The look here is a placeholder</b>: shading waits for the owner's style pick. Review the ground shape, river, mountains and where everything stands. Before/after: the 2.88M-triangle surface vs the 29,000-triangle game mesh with its baked normal map.</p>
+ <p class="mut"><b>Now in your chosen look: version 1, Blood sunset.</b> All pictures are real in-game renders. The village is still bare (no pots, fences, fires or people yet). Before/after: the 2.88M-triangle surface vs the 29,000-triangle game mesh with its baked normal map.</p>
  <div class="gal g169" id="gal2"></div>
  <h3 style="margin-top:24px">Numbers</h3>
  <ul class="todo">
-  <li>Ground 28,999 triangles; mountains 5,991; river 4,200; collider 1 m grid taken from the ground mesh itself.</li>
-  <li>Houses: interior stripping removes only 1–6% because the insides show through the doors. A distance LOD gives 26–28%. <b>Option:</b> a dark card in each doorway would let stripping remove about 45%.</li>
-  <li><b>Known issue:</b> 1.0–1.2M triangles per frame with shadows, against a 150k–300k budget. Most is 71 acacias at full detail. Fix next: tree LODs, shadows from near trees only.</li>
-  <li>X video (Meshy track): a 1:16 rough cut at 1080p, <code>docs/evidence/meshy/meshy_rough_cut.mp4</code>, plus 16 step clips (each asset: prompt → concept → Meshy model with wireframe and triangle count → game model), all on your disk. A 720p copy is in git. Village fly-ins wait for the style pick.</li>
-  <li>For the look pass: the shrine's thatch edges still show a pale fringe from its concept's background.</li>
+  <li><b>Triangles per frame: 74k–158k</b> in the views below (was 1.05–1.2M), against 300k (High) and 150k (Low); 32–44 draw calls (limit 100). How: three detail levels for trees and houses picked by distance, off-screen trees and houses skipped, and sun shadows drawn into a cached map that is redrawn only when the view moves about 30 m (from mid-detail stand-ins). One hut model (hut4) is made of many small parts and keeps its middle level as its far level.</li>
+  <li>Ground 28,999 triangles; mountains 16,639 (with the mesas and spires); river 4,200; collider 1 m grid taken from the ground mesh itself.</li>
+  <li>Download: the ground layer files went from 12.3 MB to 8.6 MB (colour layers now 0.33–0.43 MB each).</li>
+  <li>Doorways: every house now has a hearth glow, including the raised huts (on their platform) and the royal houses. The royal houses were turned to face the Acacia: their door is on the model's side, so they stood 90° off.</li>
+  <li>Houses: interior stripping removes only 1–6% because the insides show through the doors. A solid lit card in each doorway would let stripping remove about 45%.</li>
+  <li>X video (Meshy track): a 1:16 rough cut at 1080p, <code>docs/evidence/meshy/meshy_rough_cut.mp4</code>, plus 16 step clips (each asset: prompt → concept → Meshy model with wireframe and triangle count → game model), all on your disk. A 720p copy is in git.</li>
+  <li>The shrine's pale thatch fringe is fixed (a dark thin rim remains under the thatch).</li>
+  <li>X video (look pass): a 10 s fly from above the village down to the Acacia, and an 8 s push in on a lit doorway, 1080p, <code>docs/evidence/look/</code> (720p copies in git).</li>
  </ul>
+ <div class="srow" style="border:1px solid var(--gold);border-radius:10px;padding:14px"><h3>Option for you: bigger royal houses <span class="rec">Yes or no</span></h3><p>The royal house model is small: as placed, the royal houses are 3.7 m wide, smaller than the common huts (7–8 m), though the brief says the royal district is bigger. Left: as now. Right: twice the size (7.4 m wide, two storeys, a normal-size door). Not built; say yes and it goes in.</p><div class="sg" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))"><img src="img/royal_now.jpg" alt="Royal house as placed now, 3.7 m wide" loading="lazy"><img src="img/royal_x2.jpg" alt="Royal house at twice the size, 7.4 m wide" loading="lazy"></div></div>
 </div></section>
 
 <section><div class="w">
  <h2>Waiting on the owner</h2>
  <ul class="todo">
-  <li><b>Look version</b>: 1, 2 or 3 (in-game renders under "The look"), and a yes or no to the new backdrop mesas and spires.</li>
-  <li>Doorway card for the huts: the options already show a glowing card in each doorway. Making it solid (a painted, lit interior) would also let interior stripping remove about 45% of house triangles: yes or no.</li>
+  <li><b>Royal houses twice the size</b>: yes or no (pictures under "Terrain Phase 2").</li>
+  <li>Village props (pots, fences, granaries, rocks, street fires) to fill the empty ground: say yes and I'll show options first.</li>
+  <li>Doorway card for the huts: every doorway glows now. Making the card solid (a painted, lit interior) would also let interior stripping remove about 45% of house triangles: yes or no.</li>
   <li>Missing asset credits: huts 1–4, stylized_desert_house, grass packs, terrain.glb, Poly Haven confirmations.</li>
   <li>Music: your six tracks are final (art/music); they go in at the step you approve.</li>
   <li>Griot's voice pick, after the reference video's companion voice has been compared.</li>
@@ -93,7 +98,7 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
  </ul>
 </div></section>
 
-<section class="foot"><div class="w">Updated 14 Dec 2026, 13:30 WAT. The build session republishes this page after every step.</div></section>
+<section class="foot"><div class="w">Updated 14 Dec 2026, 15:45 WAT. The build session republishes this page after every step.</div></section>
 
 <script>{
 const steps=[
@@ -102,8 +107,8 @@ const steps=[
  ["done","Meshy assets","Acacia, baobab, well and shrine: concept → 3D → cleaned game files.","—"],
  ["done","Terrain Phase 2: ground and village","Ground 2.88M → 29,000 triangles with a baked normal map, 5 ground layers, river, mountain ring, collider. All 23 houses, the Acacia, well, shrine and trees placed from the map. Look is a placeholder until the style pick. Pictures below.","Opus 5.5 · max"],
  ["done","Look options in the game","The locked look (E2 + crushed blacks + IFE sunset) rendered in the engine in three versions for your pick: sky, sun, haze, tone curve and grade, red earth, hearth glow in the doorways, embers.","Opus 5.5 · max"],
- ["next","Terrain Phase 2 in your chosen look","Finish the version you pick (1, 2 or 3) across the whole village: ground, houses, trees and water. Then tree LODs to get back under budget, and village props (rocks, pots, fences, fires) if you say yes.","Opus 5.5 · max"],
- ["later","Playable from the start","PLAY screen → walk Ajire round the village. After this, the game always runs locally (npm run dev, port 5181).","Opus 5.5 · xhigh"],
+ ["done","Terrain Phase 2 in your chosen look","Version 1 (Blood sunset) across the whole village: red-earth ground and hut colours graded in, every doorway lit (raised huts and royal houses too), royal houses turned to face the Acacia, shrine fringe fixed. Tree and house LODs, culling and cached shadows: 74k–158k triangles a frame, down from 1.05–1.2M. Pictures below.","Opus 5.5 · max"],
+ ["next","Playable from the start","PLAY screen → walk Ajire round the village. After this, the game always runs locally (npm run dev, port 5181).","Opus 5.5 · xhigh"],
  ["later","Phase 0: design renders","Pictures of every feature before it is built: styles, hut film shots, rope and dagger, guards, Eleni, HUD, blood overlay, lens.","Opus 5.5 · xhigh"],
  ["later","Screens (BRIEF §12b)","Menu → PLAY → play, settings, pause, profile, how to play, results, credits. Rebuilt fresh with a related but new look. Solo only.","Opus 5.5 · xhigh"],
  ["later","Phase 1: core feel","Controller, camera and lens, gun and dagger, the Line with its glyph shader, drag and repair, first Eleni, blood overlay.","Opus 5.5 · max for the Line shader"],
@@ -120,12 +125,12 @@ document.getElementById('styleRows').innerHTML=sty.map(([k,t,d,r])=>`<div class=
 const looks=[["1","Blood sunset","Closest to your F1 and F2: red-orange sky under dark maroon cloud, a deep orange sun just over the rim, near-black shadows.",1],
 ["2","Amber dusk","Leans back toward E2: a bigger amber-gold sun higher up, warmer light on the ground and walls, lighter shadows. The easiest to read in a fight.",0],
 ["3","Sun on the horizon","Closest to your F4: the sun sinking behind the rim, deep red haze, the darkest shadows and the most embers. The most dramatic, the hardest to read.",0]];
-document.getElementById('lookRows').innerHTML=looks.map(([k,t,d,r])=>`<div class="srow" style="margin:16px 0"><h3>${k}. ${t}${r?'<span class="rec">Closest to your target</span>':''}</h3><p>${d}</p><div class="sg" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">${[["acacia","the Acacia against the sun"],["door","a hut with its hearth lit"],["village","the village from above"]].map(([v,a])=>`<img src="img/look/o${k}_${v}.jpg" alt="Version ${k}, ${t}: ${a}" loading="lazy">`).join('')}</div></div>`).join('');
+document.getElementById('lookRows').innerHTML=looks.map(([k,t,d,r])=>`<div class="srow" style="margin:16px 0"><h3>${k}. ${t}${r?'<span class="rec">Your pick</span>':''}</h3><p>${d}</p><div class="sg" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">${[["acacia","the Acacia against the sun"],["door","a hut with its hearth lit"],["village","the village from above"]].map(([v,a])=>`<img src="img/look/o${k}_${v}.jpg" alt="Version ${k}, ${t}: ${a}" loading="lazy">`).join('')}</div></div>`).join('');
 const lab={done:"Done",now2:"Building now",next:"Next",later:"Later"};
 document.getElementById('steps').innerHTML=steps.map(([c,t,d,s])=>`<div class="st ${c}"><div class="s">${lab[c]}</div><div><h3>${t}</h3><p>${d}</p></div><div class="set">${s}</div></div>`).join('');
 const gal=[["acacia","Acacia"],["baobab","Baobab"],["well","Deep Well"],["shrine","Shrine"]].flatMap(([k,n])=>[[`img/${k}_concept.jpg`,`<b>${n}</b> · concept`],[`img/${k}_model.jpg`,`<b>${n}</b> · Meshy 3D model`]]);
 document.getElementById('gal').innerHTML=gal.map(([s,c])=>`<figure><img src="${s}" alt="" loading="lazy"><figcaption>${c}</figcaption></figure>`).join('');
-const gal2=[["t2_overview","Village from the south-east, golden hour"],["t2_top","Top-down: village, river (west), mountain rim"],["t2_spawn","Ground level near Ajire's hut, with grass"],["t2_acacia_dawn","The Acacia Tree at dawn"],["t2_river","River, baobab and the Deep Well"],["t2_royal","Toward the royal district (north)"],["t2_terrain_before","Before: 2.88M-triangle surface"],["t2_terrain_after","After: 29,000 triangles + baked normal map"]];
+const gal2=[["t2_door","A hut with its hearth lit, the sun over the rim"],["t2_raised","Raised huts: the glow sits up on the platform"],["t2_acacia","The Acacia Tree at sunset"],["t2_spawn","Ground level near Ajire's hut, with grass"],["t2_royal","The royal district: a royal house facing the Acacia"],["t2_river","River, baobab and the Deep Well"],["t2_overview","Over the village toward the river and the sunset"],["t2_terrain_before","Before: 2.88M-triangle surface"],["t2_terrain_after","After: 29,000 triangles + baked normal map"]];
 document.getElementById('gal2').innerHTML=gal2.map(([k,c])=>`<figure><img src="img/${k}.jpg" alt="${c}" loading="lazy"><figcaption>${c}</figcaption></figure>`).join('');
 const end=Date.UTC(2026,11,19,8,0,0),el=document.getElementById('clock');
 const tick=()=>{let m=Math.max(0,end-Date.now())/6e4|0;el.textContent=`${m/1440|0}d ${(m%1440)/60|0}h ${m%60}m`};tick();setInterval(tick,30000);

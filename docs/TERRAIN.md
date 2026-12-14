@@ -85,12 +85,39 @@ pick. What is up for review here is the geometry and the placement. Pictures: `d
 | Meshy | Acacia, baobab, well, shrine: see `docs/meshy/LEDGER.md` (96 credits). Zero-length normals in Meshy's meshes (3–19 per model) made NaN pixels that blacked out frames through bloom. They are repaired on import, and a guard pass stops any asset from doing it again. |
 
 **Known issues (not fixed yet)**
-- **Triangles per frame: 1.0–1.2M** (main + shadow pass) against the 150k (Low) / 300k (High) budget. Most of it is 71 acacias at full
-  4,584 triangles each, drawn twice. Fix: tree LODs and shadows from near trees only.
+- ~~Triangles per frame: 1.0–1.2M~~: fixed in the look pass below (74k–158k).
 - From above, the seven straight radial streets read as a wheel.
 - At ground level the village feels empty: houses stand ~40 m apart. Compound props (pots, fences, granaries) and border rocks
   would fill it. They wait for the owner's yes and the style pick.
-- Download: the ten ground layer files are ~1.2 MB each (12.4 MB). Re-encode them when the look is chosen.
+- ~~Download: the ten ground layer files are ~1.2 MB each (12.4 MB)~~: 8.6 MB after the look pass (colour layers ETC1S).
 
 Tools: `tools/bake_terrain.mjs` (`--meshes` skips the 4-minute map bakes), `tools/ground_textures.mjs`, `tools/slim_huts.mjs`,
-`tools/import_house.mjs`, `tools/import_meshy.mjs`, `tools/bake_density.mjs`. Renders: `node tools/shoot.mjs "look=golden&shot=overview" out.png`.
+`tools/import_house.mjs`, `tools/import_meshy.mjs`, `tools/bake_density.mjs`. Renders: `node tools/shoot.mjs "shot=overview" out.png`.
+
+---
+
+# Terrain Phase 2 in the chosen look: built 14 Dec 2026
+
+The owner picked **version 1, "Blood sunset"** of the locked look (BRIEF §10: E2 + crushed blacks + the IFE dark sunset) from three
+in-game versions. Target frames: `docs/plan/img/style/F1–F4.jpg`. The look lives in `src/world/sky.ts` (`LOOK`) and the whole
+world is built by `src/world/world.ts` (`createWorld`), shared by the look-dev views and the game.
+
+| Piece | Result |
+|---|---|
+| Sky | Sun disc (hot core, red limb) 7.5° up at bearing 318°, wide and tight glow, broken dark cloud with lit rims, red gaps toward the sun, near-black maroon zenith. The sky (without the disc) is also the image-based light. |
+| Tone and grade | A hue-preserving tone curve replaces ACES: ACES's toe, then the grade's contrast, clipped every dark channel and turned dark red-browns pure red. The grade works on luminance (soft crush + S-curve), so near-black shadows keep their red-brown. Bloom, SMAA, grain, vignette. |
+| Haze | A depth pass: thin near the village, thick on the far ridges, red-orange toward the sun, dark grey-red away from it. |
+| Backdrop | Outside the map: tall flat mesas and rock spires either side of the sunset bearing; the far ridges under the sun are lowered to a fifth so the disc clears the map's own rim (about 4–5° up from the village). The playable map is unchanged. |
+| Ground and walls | The red-earth grade the owner approved is baked into the five ground layers (`tools/ground_textures.mjs`, tint in linear light) and the hut palette (`src/world/paint.ts`). Colour layers are now ETC1S (0.33–0.43 MB each); download 12.3 → 8.6 MB. |
+| Firelight | Every doorway has a hearth-glow card (one instanced draw) found by raycasting each hut model; hut3's on its raised platform; the royal house's door is a closed panel, so its door is set by hand. Six point lights move to the doorways nearest the camera (no shadows; to be tiered in Phase 4: High 6, Low 0). |
+| Royal houses | Their door is on the model's +X side, so with the old door angle (0°) they stood 90° off. Now 90°: doors face the Acacia. They are small (3.7 m wide): a bigger option is on the plan page for the owner. |
+| Embers and dust | 1,600 motes in a box that wraps around the camera, one draw call: embers with a hot core and faint halo, dust lit toward the sun. |
+| LODs | `tools/lods.mjs` adds levels that reuse each model's vertices (only new indices): acacia 4,584 / 1,100 / 362; baobab 5,147 / 1,234 / 404; hut1 lod2 1,547; hut2 1,488; hut3 1,231; hut4 keeps lod1 (8,223) as its far level (many small parts: the simplifier can only drop whole parts). Bands: houses 35 / 95 m, trees 40 / 120 m. |
+| Culling | Off-screen houses and trees are skipped per instance (`src/world/lodset.ts`). |
+| Shadows | Cached (`src/world/shadows.ts`): the map is redrawn only when its centre (60 m ahead of the camera) snaps to a new 32 m cell, from mid-detail stand-ins on their own layer. Normal frames draw no shadow pass. Buildings and trees only. |
+| Shrine | The pale thatch fringe from the concept's backdrop is keyed out (low-saturation cool greys too); a thin dark rim remains. |
+| Numbers | **74k–158k triangles a frame** in the plan-page views (was 1.05–1.2M), 32–44 draw calls. |
+
+X video (look pass): `docs/evidence/look/look_v1_flyin_1080p.mp4` (10 s) and `look_v1_doorway_1080p.mp4` (8 s); 720p copies in git.
+Renders: `node tools/shoot.mjs "shot=look_door" out.png` (shots in `src/dev/lookdev.ts`; `cam=x,y,z,tx,ty,tz,fov` for any view;
+`royal=2` previews the bigger royal houses).

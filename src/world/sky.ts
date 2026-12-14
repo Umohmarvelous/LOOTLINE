@@ -1,7 +1,7 @@
 // Sky, sun, fill light, image-based light, haze and grade for the locked look (BRIEF §10): style E2 + The After
 // Market's crushed blacks + the dark sunset of "The return of IFE" (low blood-orange sun in red-orange haze, dark
-// silhouetted cliffs and mesas, dusty air). Target frames: docs/plan/img/style/F1–F4.jpg. Three presets of that look
-// for the owner to pick from; colours are sRGB hex as picked from the targets.
+// silhouetted cliffs and mesas, dusty air). Target frames: docs/plan/img/style/F1–F4.jpg. Colours are sRGB hex as picked
+// from the targets.
 import * as THREE from "three";
 import type { Atmos, Grade } from "../render/post";
 import { GROUND_TINT } from "./terrain";
@@ -24,48 +24,27 @@ export interface SkyLook {
   fire: number;   // doorway and hearth glow strength
 }
 
-export const LOOKS: Record<string, SkyLook> = {
-  // F1/F2: red-orange sky behind dark maroon cloud, a deep orange sun low over the rim, flat-topped mesas in red haze.
-  o1: {
-    label: "Blood sunset",
-    zenith: "#2c0c08", mid: "#922a0e", horizonSun: "#e0561a", horizonAway: "#2e1816", ground: "#120a08", skyGain: 1.0,
-    cloudLit: "#e8601e", cloudDark: "#170909", cloudCover: 0.46,
-    sun: "#ff7030", sunIntensity: 2.8, elevation: 7.5, azimuth: 318,
-    discCore: "#ffa040", discSize: 1.35, discGain: 3.0, glowWide: 0.2, glowTight: 1.1,
-    hemiSky: "#4a3634", hemiGround: "#1a100c", hemi: 0.55, env: 0.18, exposure: 1.0,
-    atmos: { density: 0.00008, falloff: 0.006, away: "#1c1618", toward: "#6e2610", glow: 0.4, skyBlend: 0.1 },
-    grade: { crush: 0.035, contrast: 1.14, saturation: 1.05, shadow: [0.48, 0.45, 0.48], high: [1.0, 0.7, 0.4], split: 0.06, vignette: 0.42, grain: 0.04 },
-    groundTint: [0.46, 0.33, 0.36], wallTint: [0.6, 0.46, 0.44],
-    embers: 1.1, fire: 1.0,
-  },
-  // F3 leaning to E2: a bigger amber-gold sun higher up, warmer light on ground and walls, lifted shadows: the most
-  // readable of the three for play.
-  o2: {
-    label: "Amber dusk",
-    zenith: "#2a0e08", mid: "#963a0e", horizonSun: "#f4861e", horizonAway: "#3c221a", ground: "#160c08", skyGain: 1.0,
-    cloudLit: "#f4882a", cloudDark: "#22110c", cloudCover: 0.5,
-    sun: "#ff9440", sunIntensity: 3.6, elevation: 10, azimuth: 318,
-    discCore: "#ffd27a", discSize: 1.6, discGain: 3.2, glowWide: 0.18, glowTight: 1.2,
-    hemiSky: "#5e4a44", hemiGround: "#22160e", hemi: 0.8, env: 0.24, exposure: 1.04,
-    atmos: { density: 0.00007, falloff: 0.006, away: "#262022", toward: "#8a3e16", glow: 0.45, skyBlend: 0.1 },
-    grade: { crush: 0.02, contrast: 1.08, saturation: 1.02, shadow: [0.46, 0.47, 0.5], high: [1.0, 0.78, 0.48], split: 0.06, vignette: 0.34, grain: 0.03 },
-    groundTint: [0.56, 0.42, 0.4], wallTint: [0.72, 0.58, 0.52],
-    embers: 0.8, fire: 0.8,
-  },
-  // F4: the sun sinking behind the rim, deep red haze, near-black shadows, the darkest frame and the most embers.
-  o3: {
-    label: "Sun on the horizon",
-    zenith: "#1c0605", mid: "#7a1a08", horizonSun: "#d4400f", horizonAway: "#241010", ground: "#0e0605", skyGain: 1.0,
-    cloudLit: "#d0401a", cloudDark: "#100606", cloudCover: 0.44,
-    sun: "#ff5a22", sunIntensity: 2.4, elevation: 5.0, azimuth: 318,
-    discCore: "#ff8a30", discSize: 1.55, discGain: 2.8, glowWide: 0.2, glowTight: 1.0,
-    hemiSky: "#3e2a28", hemiGround: "#140a08", hemi: 0.45, env: 0.14, exposure: 0.96,
-    atmos: { density: 0.00013, falloff: 0.005, away: "#1a1213", toward: "#6a1e0e", glow: 0.5, skyBlend: 0.14 },
-    grade: { crush: 0.06, contrast: 1.2, saturation: 1.06, shadow: [0.48, 0.43, 0.47], high: [1.0, 0.62, 0.34], split: 0.07, vignette: 0.5, grain: 0.05 },
-    groundTint: [0.42, 0.28, 0.31], wallTint: [0.54, 0.4, 0.38],
-    embers: 1.5, fire: 1.2,
-  },
+/**
+ * The game's look: version 1, "Blood sunset", the owner's pick of three in-game versions (14 Dec; plan page, "The
+ * look"). Closest to F1/F2: red-orange sky under dark maroon cloud, a deep orange sun just over the rim, near-black
+ * shadows that stay red-brown. Ground and wall albedo are graded for it at build time (tools/ground_textures.mjs,
+ * src/world/paint.ts), so the tints here are 1.
+ */
+export const LOOK: SkyLook = {
+  label: "Blood sunset",
+  zenith: "#2c0c08", mid: "#922a0e", horizonSun: "#e0561a", horizonAway: "#2e1816", ground: "#120a08", skyGain: 1.0,
+  cloudLit: "#e8601e", cloudDark: "#170909", cloudCover: 0.46,
+  sun: "#ff7030", sunIntensity: 2.8, elevation: 7.5, azimuth: 318,
+  discCore: "#ffa040", discSize: 1.35, discGain: 3.0, glowWide: 0.2, glowTight: 1.1,
+  hemiSky: "#4a3634", hemiGround: "#1a100c", hemi: 0.55, env: 0.18, exposure: 1.0,
+  atmos: { density: 0.00008, falloff: 0.006, away: "#1c1618", toward: "#6e2610", glow: 0.4, skyBlend: 0.1 },
+  grade: { crush: 0.035, contrast: 1.14, saturation: 1.05, shadow: [0.48, 0.45, 0.48], high: [1.0, 0.7, 0.4], split: 0.06, vignette: 0.42, grain: 0.04 },
+  groundTint: [1, 1, 1], wallTint: [1, 1, 1],
+  embers: 1.1, fire: 1.0,
 };
+/** The tints version 1 was approved with, now baked into the ground layers and the hut palette. */
+export const V1_GROUND_TINT: [number, number, number] = [0.46, 0.33, 0.36];
+export const V1_WALL_TINT: [number, number, number] = [0.6, 0.46, 0.44];
 
 const col = (hex: string) => new THREE.Color(hex);
 

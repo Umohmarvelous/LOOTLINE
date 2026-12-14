@@ -34,7 +34,11 @@ const hsv2rgb = (h, s, v) => {
 // Background fringe: either near-neutral light texels (grey backdrop) or a hue band (blue backdrop).
 function isFringe(r, g, b, mx, mn) {
   const f = cfg.fringe;
-  if (f.hue) { const [h, s, v] = rgb2hsv(r, g, b); return h >= f.hue[0] && h <= f.hue[1] && s >= (f.minSat ?? 0.08) && v * 255 >= (f.minVal ?? 60); }
+  if (f.hue) {
+    const [h0, s, v] = rgb2hsv(r, g, b);
+    const h = s === 0 && f.neutral ? f.hue[0] : h0; // "neutral": pure greys count as the backdrop too
+    return h >= f.hue[0] && h <= f.hue[1] && s >= (f.minSat ?? 0.08) && s <= (f.maxSat ?? 1) && v * 255 >= (f.minVal ?? 60);
+  }
   return (mx - mn) / mx < f.maxSat && mx > f.minVal;
 }
 async function fixColour(png) {

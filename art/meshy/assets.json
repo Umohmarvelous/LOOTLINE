@@ -58,11 +58,13 @@
     "texSize": 1024,
     "fringe": {
       "hue": [
-        178,
-        252
+        150,
+        300
       ],
-      "minSat": 0.1,
-      "minVal": 70,
+      "minSat": 0,
+      "maxSat": 0.35,
+      "minVal": 45,
+      "neutral": true,
       "shade": 0.62
     },
     "roughness": 0.9
