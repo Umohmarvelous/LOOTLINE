@@ -285,6 +285,13 @@ House types (each holds 3–4 souls):
 
 ## 10. Look, camera and effects (owner prompts A–D)
 
+> **LOCKED LOOK (owner, 14 Dec): style E, version E2** (`docs/plan/img/style/E2.jpg`). This replaces any earlier "hand-painted" or "style A/B" wording below.
+> - **Base (style E):** realistic forms and proportions; stylized PBR materials (slightly simplified, rich colour, crisp specular); rich tonal shading with deep warm shadows and warm rim light; a low amber key light against cool teal shadows; light film grain; embers and dust; soft vignette.
+> - **Plus The After Market's crushed blacks:** the deepest shadows go to near-black.
+> - **Plus the dark sunset of "The return of IFE"** (the owner's reference video): a low blood-orange sun in red-orange haze, dark silhouetted cliffs and mesas on the horizon, dusty air with floating motes, and deep red-brown ground.
+> - **Before building the look:** show 2–3 in-engine render options on the plan page, and wait for the owner's pick.
+
+
 - **Style = a mix:**
   - The village uses natural, physically believable sunlight with **hand-painted, high-contrast textures**: dark crevices,
     worn edges, saturated colour only on focal points. **No black outlines or Sobel.**
