@@ -44,7 +44,7 @@ Read all of it before touching code. When this file and an older note disagree, 
 - OpenGame may ask for dev history and source; this repo's history IS the proof. Keep daily screenshots/clips in `docs/evidence/`.
 - Account: @marvy, CLI `opengame` 0.13.18 installed and logged in.
   - Deploy this as a **new** game.
-  - Never `opengame link` to the old draft `sx52v9y9tr`. The owner wants that draft deleted; state that deletion is
+  - Never `opengame link` to the old draft `sx52v9y9tr`. The draft was DELETED 14 Dec (owner said yes). Was: deletion is
     permanent and get a yes first.
 - Flow:
   - `opengame check`, owner OK, `opengame deploy . --wait`.
