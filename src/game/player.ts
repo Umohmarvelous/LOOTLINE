@@ -1,0 +1,240 @@
+// Ajire in play (owner's pick A, 14 Dec: the African Warrior by minglanders1, CC BY 4.0) with clips from the Quaternius
+// Universal Animation Library (CC0) moved onto his Mixamo rig (src/game/retarget.ts). Layers:
+//   lower body: idle / walk / jog / crouch, sped to the ground speed, run backwards when he backs up, hips turned toward
+//               the way he moves while the chest stays on the aim;
+//   upper body: the pistol held low, or aimed (up / level / down by the camera pitch), or reloading;
+//   full body:  sprint, jump, roll, hit, death, kneeling to mend the Line, hauling the Line, the dagger strike.
+// The starting gun is the pistol (the clips hold a pistol); Valin's leaf dagger rides on his hip and comes to his right
+// hand for the strike and whenever he binds or mends the Line (BRIEF §3.4: only a Keeper's blade binds it).
+import * as THREE from "three";
+import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
+import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
+import { gltfLoader } from "../render/renderer";
+import { createRetargeter, type Retargeter } from "./retarget";
+import { createDagger, type DaggerKind, type Dagger } from "../fx/dagger";
+
+export type Act = "none" | "drag" | "repair" | "melee" | "roll" | "hit" | "dead" | "reload" | "knot";
+
+export interface AnimIn {
+  speed: number; stance: 0 | 1 | 2; air: boolean; slide: number; sprint: boolean;
+  /** Direction of travel relative to facing (radians, 0 = forward). */
+  moveAngle: number;
+  aim: number;   // 0..1: gun raised
+  pitch: number; // camera pitch (positive looks down)
+}
+
+const FULL = ["Sprint_Loop", "Jump_Loop", "Roll", "Death01", "Fixing_Kneeling", "Push_Loop", "Sword_Attack", "Hit_Chest", "Interact"];
+const LOWER = ["Idle_Loop", "Walk_Loop", "Jog_Fwd_Loop", "Crouch_Idle_Loop", "Crouch_Fwd_Loop"];
+const UPPER = ["Pistol_Idle_Loop", "Pistol_Aim_Neutral", "Pistol_Aim_Up", "Pistol_Aim_Down", "Pistol_Reload"];
+const ONCE = new Set(["Roll", "Death01", "Sword_Attack", "Hit_Chest", "Interact", "Pistol_Reload"]);
+
+export interface Player {
+  root: THREE.Group;
+  bones: Record<string, THREE.Object3D>;
+  pistol: THREE.Group;
+  dagger: Dagger;
+  /** World position of the muzzle. */
+  muzzle(out: THREE.Vector3): THREE.Vector3;
+  /** Start a full-body or upper-body action; returns its length in seconds. */
+  act(a: Act): number;
+  readonly action: Act;
+  /** Kick the gun arm back (each shot). */
+  recoil(): void;
+  update(dt: number, s: AnimIn): void;
+  setDagger(kind: DaggerKind): void;
+  /** Back to standing idle (a new run). */
+  reset(): void;
+}
+
+let warriorP: Promise<GLTF> | null = null;
+let clipsP: Promise<GLTF> | null = null;
+let retarget: Retargeter | null = null;
+
+/** Load the warrior and the clip file and bake his clips (once). */
+export async function loadPlayerAssets(renderer: THREE.WebGLRenderer): Promise<{ gltf: GLTF; rt: Retargeter }> {
+  warriorP ??= gltfLoader(renderer).loadAsync("./assets/chars/african_warrior.glb");
+  clipsP ??= gltfLoader(renderer).loadAsync("./assets/anim/ual1.glb");
+  const [gltf, lib] = await Promise.all([warriorP, clipsP]);
+  retarget ??= createRetargeter(lib.scene, "rigify", lib.animations, gltf.scene, "mixamo");
+  for (const n of [...FULL, ...LOWER, ...UPPER]) { retarget.layer(n, "upper"); retarget.layer(n, "lower"); }
+  return { gltf, rt: retarget };
+}
+
+export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: DaggerKind = "leaf"): Promise<Player> {
+  const { gltf, rt } = await loadPlayerAssets(renderer);
+  const root = new THREE.Group();
+  root.name = "ajire";
+  const model = SkeletonUtils.clone(gltf.scene) as THREE.Group;
+  root.add(model);
+  const bones: Record<string, THREE.Object3D> = {};
+  model.traverse((o) => {
+    if ((o as THREE.Bone).isBone) bones[o.name] = o;
+    const m = o as THREE.SkinnedMesh;
+    if (m.isSkinnedMesh) { if (m.name.startsWith("lod")) m.visible = false; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; }
+  });
+  const hips = bones.mixamorigHips, spine = bones.mixamorigSpine, spine2 = bones.mixamorigSpine2;
+  const handR = bones.mixamorigRightHand, foreR = bones.mixamorigRightForeArm;
+  const mixer = new THREE.AnimationMixer(model);
+
+  // ---- actions and their weights ----
+  type Slot = { a: THREE.AnimationAction; w: number; want: number };
+  const slots = new Map<string, Slot>();
+  const add = (name: string, which: "full" | "upper" | "lower") => {
+    const clip = which === "full" ? rt.clip(name) : rt.layer(name, which);
+    if (!clip) { console.warn("missing clip", name); return; }
+    const a = mixer.clipAction(clip);
+    if (ONCE.has(name)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+    a.enabled = true; a.setEffectiveWeight(0); a.play();
+    slots.set(name, { a, w: 0, want: 0 });
+  };
+  FULL.forEach((n) => add(n, "full"));
+  LOWER.forEach((n) => add(n, "lower"));
+  UPPER.forEach((n) => add(n, "upper"));
+  slots.get("Idle_Loop")!.w = 1;
+  slots.get("Pistol_Idle_Loop")!.w = 1;
+
+  // ---- the pistol in the right hand, the dagger on the hip ----
+  const pistol = new THREE.Group();
+  const pg = (await gltfLoader(renderer).loadAsync("./assets/gear/pistol.glb")).scene;
+  {
+    const box = new THREE.Box3().setFromObject(pg), sz = box.getSize(new THREE.Vector3());
+    pg.scale.multiplyScalar(0.25 / Math.max(sz.x, sz.y, sz.z));
+    const b2 = new THREE.Box3().setFromObject(pg);
+    // Grip at the origin: the back third of the gun, at its bottom-middle height; barrel along +Z.
+    const c = b2.getCenter(new THREE.Vector3());
+    pg.position.set(-c.x, -c.y + 0.02, -c.z + 0.035);
+    pg.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+    pistol.add(pg);
+  }
+  const muzzleAt = new THREE.Object3D();
+  muzzleAt.position.set(0, 0.035, 0.16);
+  pistol.add(muzzleAt);
+
+  // Place a held item: in a reference pose, at the hand plus an offset in the figure's frame, pointing forward (+Z).
+  const holdAt = (obj: THREE.Object3D, bone: THREE.Object3D, clip: string, off: THREE.Vector3, rot: THREE.Euler) => {
+    const c = rt.clip(clip)!;
+    const m2 = new THREE.AnimationMixer(model);
+    const a = m2.clipAction(c); a.play(); m2.setTime(0.1);
+    model.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+    const bm = new THREE.Matrix4().multiplyMatrices(inv, bone.matrixWorld);
+    const bp = new THREE.Vector3().setFromMatrixPosition(bm).add(off);
+    const D = new THREE.Matrix4().compose(bp, new THREE.Quaternion().setFromEuler(rot), new THREE.Vector3(1, 1, 1));
+    // The model may carry a unit scale on its armature: undo it so the item keeps its size.
+    bm.invert().multiply(D).decompose(obj.position, obj.quaternion, obj.scale);
+    a.stop(); m2.uncacheRoot(model);
+    bone.add(obj);
+    for (const k of Object.keys(bones)) void k;
+  };
+  holdAt(pistol, handR, "Pistol_Aim_Neutral", new THREE.Vector3(-0.01, -0.02, 0.07), new THREE.Euler(0, 0, 0));
+
+  let dagger = createDagger(daggerKind);
+  const sheath = new THREE.Group(), inHand = new THREE.Group();
+  const placeDagger = () => {
+    sheath.clear(); inHand.clear();
+    const d1 = dagger.root, d2 = dagger.root.clone();
+    // On the left hip, blade down and back.
+    d1.rotation.set(0, 0, -Math.PI / 2 - 0.25);
+    sheath.add(d1);
+    // In the hand: blade forward along +Z, edge down.
+    d2.rotation.set(0, -Math.PI / 2, 0);
+    inHand.add(d2);
+  };
+  placeDagger();
+  holdAt(sheath, hips, "Idle_Loop", new THREE.Vector3(0.19, -0.02, 0.02), new THREE.Euler(0, 0, 0));
+  holdAt(inHand, handR, "Sword_Attack", new THREE.Vector3(-0.01, -0.01, 0.04), new THREE.Euler(-0.2, 0, 0));
+  inHand.visible = false;
+
+  // ---- state ----
+  let action: Act = "none", actT = 0, actLen = 0, kick = 0, hipYaw = 0;
+  const lenOf = (n: string) => slots.get(n)?.a.getClip().duration ?? 1;
+  const start = (n: string, speed = 1) => { const s = slots.get(n); if (!s) return 0; s.a.reset(); s.a.timeScale = speed; s.a.play(); return lenOf(n) / speed; };
+  const qa = new THREE.Quaternion(), qp = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
+  const turn = (b: THREE.Object3D, ang: number) => {
+    // Rotate a bone about the world up axis by ang (in its parent's frame).
+    b.parent!.getWorldQuaternion(qp);
+    qa.setFromAxisAngle(Y, ang);
+    b.quaternion.premultiply(qp.clone().invert().multiply(qa).multiply(qp));
+  };
+
+  const api: Player = {
+    root, bones, pistol,
+    get dagger() { return dagger; },
+    get action() { return action; },
+    muzzle: (out) => muzzleAt.getWorldPosition(out),
+    act(a) {
+      if (action === "dead") return 0;
+      action = a; actT = 0;
+      const map: Partial<Record<Act, [string, number]>> = {
+        roll: ["Roll", 1.25], hit: ["Hit_Chest", 1.4], dead: ["Death01", 1], melee: ["Sword_Attack", 1.5], reload: ["Pistol_Reload", 1.1], knot: ["Interact", 1],
+      };
+      const m = map[a];
+      actLen = m ? start(m[0], m[1]) : a === "repair" ? 1e9 : a === "drag" ? 1e9 : 0;
+      if (a === "repair") start("Fixing_Kneeling");
+      if (a === "none") actLen = 0;
+      return actLen;
+    },
+    recoil() { kick = 1; },
+    setDagger(kind) { dagger = createDagger(kind); placeDagger(); },
+    reset() {
+      action = "none"; actT = 0; actLen = 0; kick = 0; hipYaw = 0;
+      for (const [n, sl] of slots) { if (ONCE.has(n)) sl.a.stop(); sl.w = 0; sl.a.setEffectiveWeight(0); sl.a.play(); }
+      slots.get("Idle_Loop")!.w = 1; slots.get("Pistol_Idle_Loop")!.w = 1;
+    },
+    update(dt, s) {
+      actT += dt;
+      if (action !== "none" && action !== "dead" && actT >= actLen) action = "none";
+      for (const sl of slots.values()) sl.want = 0;
+      const set = (n: string, w: number) => { const sl = slots.get(n); if (sl) sl.want += w; };
+      // Full-body overrides.
+      const full: string | null = action === "dead" ? "Death01" : action === "roll" ? "Roll" : action === "melee" ? "Sword_Attack"
+        : action === "repair" ? "Fixing_Kneeling" : action === "drag" ? "Push_Loop" : action === "hit" ? "Hit_Chest" : action === "knot" ? "Interact"
+        : s.air ? "Jump_Loop" : s.slide >= 0 ? "Roll" : s.sprint ? "Sprint_Loop" : null;
+      if (full) set(full, 1);
+      else {
+        // Lower body by ground speed.
+        const crouch = s.stance > 0;
+        const v = s.speed;
+        const back = Math.abs(s.moveAngle) > Math.PI * 0.62;
+        if (v < 0.25) set(crouch ? "Crouch_Idle_Loop" : "Idle_Loop", 1);
+        else if (crouch) set("Crouch_Fwd_Loop", 1);
+        else { const k = THREE.MathUtils.smoothstep(v, 2.2, 4.5); set("Walk_Loop", 1 - k); set("Jog_Fwd_Loop", k); }
+        const dir = back ? -1 : 1;
+        slots.get("Walk_Loop")!.a.timeScale = dir * THREE.MathUtils.clamp(v / 1.6, 0.6, 1.8);
+        slots.get("Jog_Fwd_Loop")!.a.timeScale = dir * THREE.MathUtils.clamp(v / 4.2, 0.8, 1.5);
+        slots.get("Crouch_Fwd_Loop")!.a.timeScale = dir * THREE.MathUtils.clamp(v / 1.4, 0.6, 1.6);
+        // Upper body: the gun.
+        if (action === "reload") set("Pistol_Reload", 1);
+        else {
+          const up = THREE.MathUtils.clamp(-s.pitch / 0.75, 0, 1), down = THREE.MathUtils.clamp(s.pitch / 0.75, 0, 1);
+          set("Pistol_Idle_Loop", 1 - s.aim);
+          set("Pistol_Aim_Up", s.aim * up); set("Pistol_Aim_Down", s.aim * down); set("Pistol_Aim_Neutral", s.aim * (1 - up - down));
+        }
+      }
+      // Ease weights (fast in, a little slower out).
+      for (const sl of slots.values()) {
+        sl.w += (sl.want - sl.w) * Math.min(1, dt * (sl.want > sl.w ? 14 : 10));
+        sl.a.setEffectiveWeight(sl.w < 0.002 ? 0 : sl.w);
+      }
+      mixer.update(dt);
+      // Hips toward the way he moves (strafing), chest back onto the aim.
+      let want = 0;
+      if (!full && s.speed > 0.4) {
+        let a = s.moveAngle;
+        if (Math.abs(a) > Math.PI * 0.62) a = a - Math.sign(a) * Math.PI; // backing up: legs face back, clip runs backwards
+        want = THREE.MathUtils.clamp(a, -1.1, 1.1);
+      }
+      hipYaw += (want - hipYaw) * Math.min(1, dt * 10);
+      if (Math.abs(hipYaw) > 0.01) { turn(hips, hipYaw); turn(spine, -hipYaw * 0.6); turn(spine2, -hipYaw * 0.4); }
+      // Recoil: the gun arm flicks up and settles.
+      kick = Math.max(0, kick - dt * 9);
+      if (kick > 0) { foreR.rotateX(-0.35 * kick); handR.rotateX(-0.25 * kick); }
+      // Dagger: in the hand for the strike and the Line, on the hip otherwise; the pistol hides meanwhile.
+      const blade = action === "melee" || action === "repair" || action === "drag" || action === "knot";
+      inHand.visible = blade; sheath.visible = !blade;
+      pistol.visible = !blade && action !== "dead";
+      dagger.setGlow(blade ? 1.4 : 0.35);
+    },
+  };
+  return api;
+}

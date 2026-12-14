@@ -355,7 +355,7 @@ export function createHud(skinId: SkinId = "ori", portrait = "./assets/ui/ajire_
     <div class="hit" id="h-hit"><i></i><i></i><i></i><i></i></div>
     <div class="tr"><div class="mini"><canvas id="h-mini" width="320" height="320"></canvas><div id="h-ring"></div></div><div class="feed" id="h-feed"></div></div>
     <div class="br"><div class="ammo" id="h-ammo">0<small>/ 0</small></div><div class="rule"></div><div class="weap" id="h-weap"></div>
-      <div class="slots"><div class="on"><kbd>1</kbd>Gun</div><div><kbd>V</kbd>Dagger</div></div></div>
+      <div class="slots"><div class="on"><kbd>LMB</kbd>Pistol</div><div><kbd id="h-mkey">F</kbd>Dagger</div></div></div>
     <div class="prompts" id="h-prompts"></div>
     <div class="sub" id="h-sub" hidden><small></small><p></p></div>
     <div class="toast" id="h-toast" hidden><b></b><small></small></div>
@@ -411,6 +411,10 @@ export function createHud(skinId: SkinId = "ori", portrait = "./assets/ui/ajire_
     el,
     setSkin,
     setSouls(safe: number, total: number) { $("h-souls").textContent = `${safe} / ${total}`; },
+    /** The plaque under the compass: any value and label (Phase 1 shows Thread until souls arrive in Phase 2). */
+    setPlaque(value: string, label: string) { $("h-souls").textContent = value; el.querySelector<HTMLElement>(".souls small")!.textContent = label; },
+    setMeleeKey(k: string) { $("h-mkey").textContent = k; },
+    show(on: boolean) { el.style.display = on ? "" : "none"; },
     /** The village's strength, 0..1: the compact charge bar under the stamina. */
     setVillage(v: number) { st.village = v; paint(); },
     /** Health and shield, 0..100. A drop flashes the bar and shakes the portrait; the pale drain layer catches up later. */

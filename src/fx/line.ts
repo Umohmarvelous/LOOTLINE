@@ -74,7 +74,7 @@ function mulberry(a: number) {
   return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-export interface LineOpts { radius?: number; glyphSize?: number; radial?: number; perMetre?: number }
+export interface LineOpts { radius?: number; glyphSize?: number; radial?: number; perMetre?: number; texels?: number }
 
 export interface Line {
   mesh: THREE.Mesh;
@@ -88,6 +88,10 @@ export interface Line {
   burn(p: THREE.Vector3 | null, strength?: number, radius?: number): void;
   /** Relight front at s metres (negative = off: the health texture alone decides). */
   relight(s: number): void;
+  /** Per-texel state along the rope (RGBA bytes): R health, G shown (>127) or hidden, B a hot glow. Call commit() after. */
+  data: Uint8Array;
+  texels: number;
+  commit(): void;
   update(t: number): void;
 }
 
@@ -99,8 +103,9 @@ export function createLine(pts: THREE.Vector3[], o: LineOpts = {}): Line {
   const segs = Math.max(8, Math.round(length * (o.perMetre ?? 7)));
   const geo = new THREE.TubeGeometry(curve, segs, radius, o.radial ?? 8, false);
 
-  const N = 256;
+  const N = o.texels ?? 256;
   const hdata = new Uint8Array(N * 4).fill(255);
+  for (let i = 0; i < N; i++) hdata[i * 4 + 2] = 0; // no hot glow
   const htex = new THREE.DataTexture(hdata, N, 1, THREE.RGBAFormat);
   htex.magFilter = htex.minFilter = THREE.LinearFilter;
   htex.needsUpdate = true;
@@ -123,10 +128,12 @@ export function createLine(pts: THREE.Vector3[], o: LineOpts = {}): Line {
         uniform sampler2D uGlyphs, uHealth; uniform float uTime, uLen, uGlyphSize, uGain, uPulse, uRelight, uBurnK;
         uniform vec4 uBurn; uniform vec3 uGold, uDamaged, uHot;
         float lh(float n){ return fract(sin(n * 91.345) * 47453.5453); }
-        float gRidge; float gHealth; float gS;`)
+        float gRidge; float gHealth; float gS; float gHot;`)
       .replace("#include <map_fragment>", /* glsl */ `#include <map_fragment>
         gS = vRope.x * uLen;
-        gHealth = texture2D(uHealth, vec2(vRope.x, 0.5)).r;
+        vec4 gH = texture2D(uHealth, vec2(vRope.x, 0.5));
+        if (gH.g < 0.5) discard;
+        gHealth = gH.r; gHot = gH.b;
         // Three strands twisting with a 0.11 m pitch, fine fibres along each strand.
         float ph = fract(vRope.y * 3.0 + gS / 0.11);
         gRidge = sin(ph * 6.2832) * 0.5 + 0.5;
@@ -165,6 +172,7 @@ export function createLine(pts: THREE.Vector3[], o: LineOpts = {}): Line {
           vec3 col = mix(uGold, uDamaged, dmg);
           vec3 e = col * g * lvl * on * uGain + col * 0.07 * alive * (1.0 - dmg) * pulse * on;
           e += uHot * front * (0.5 + 2.5 * g) * 2.0;
+          e += mix(uGold, uHot, 0.35) * gHot * g * 2.6 * alive;
           float bd = distance(vWPos, uBurn.xyz);
           float burn = uBurnK * exp(-bd * bd / (uBurn.w * uBurn.w)) * alive;
           e += uHot * burn * (0.8 + 3.0 * g) + vec3(1.0, 0.45, 0.1) * burn * 1.5;
@@ -189,6 +197,8 @@ export function createLine(pts: THREE.Vector3[], o: LineOpts = {}): Line {
       uniforms.uBurnK.value = k;
     },
     relight(s) { uniforms.uRelight.value = s; },
+    data: hdata, texels: N,
+    commit() { htex.needsUpdate = true; },
     update(t) { uniforms.uTime.value = t; },
   };
 }

@@ -1,57 +1,75 @@
-// The walking skeleton (BRIEF §0 "Playable from the start"): PLAY screen over the live village → move Ajire (placeholder
-// figure) round the terrain and village, third or first person, with the old LootLine control scheme rebuilt fresh
-// (src/game/controller.ts). Ground from the terrain collider; houses, compound walls, trees, rocks, the well and the
-// shrine block him; deep water and the mountain rim stop him. Esc pauses, L switches the look.
+// The game (Phase 1 "core feel", BRIEF §13, plus the §12b screens). Boot → menu (Ajire on show) → mode → play.
+// Ajire (the African Warrior, owner's pick A) with the pistol and Valin's leaf dagger; the over-the-shoulder camera 0.35 m
+// above the eye at the owner's 90° lens (aim pulls in, sprint kicks out); the Line door to door (bind, cut, mend,
+// Thread); Hunters, Severers and Whisperers; health on the lens (version 3); the H3 Herald's Shield HUD; the nav arrow.
+// Phase 1's goal: bind every stretch, keep the Line whole, tie the Final Knot at the Deep Well. Death ends the run.
 import * as THREE from "three";
 import { createRenderer } from "../render/renderer";
 import { createWorld } from "../world/world";
 import type { Collider } from "../world/village";
 import layout from "../world/layout.json";
-import { createAjire } from "./ajire";
 import { createInput } from "./input";
-import { createMenu } from "./menu";
 import { Controller } from "./controller";
+import { createPlayer, type Player } from "./player";
+import { createLens } from "./lens";
+import { createHealthOverlay } from "../fx/health";
+import { createHud } from "./hud";
+import { createLinePlay, type LinePlay, type Stretch, type Wound } from "./lineplay";
+import { createEleni, type Kind, type Eleni } from "./enemies";
+import { createScreens, type RunResult } from "./screens";
+import { loadSettings, loadProfile, saveProfile, levelOf, type Settings } from "./settings";
+import { createAudio } from "./audio";
+import { keyName } from "./input";
+import credits from "../../CREDITS.md?raw";
 
-const BODY_R = 0.34; // Ajire's radius against walls and trunks
-const RIM = 232; // m from the Acacia: the mountains start at 215 (layout.mountains)
-const SENS = 0.0022; // radians per pixel of mouse
+const BODY_R = 0.34;
+const RIM = 205;
+const SENS = 0.0022;
+const MAG = 12;
 
-type State = "loading" | "menu" | "play" | "paused";
+type State = "boot" | "menu" | "play" | "paused" | "dying" | "results";
 
 export async function start(p: URLSearchParams): Promise<void> {
-  const menu = createMenu();
+  const settings = loadSettings(), profile = loadProfile();
+  const audio = createAudio();
   const renderer = createRenderer();
-  const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 9000);
-  const world = await createWorld(renderer, camera, { look: Number(p.get("look") || 0) });
-  const { terrain } = world;
-  const ground = terrain.heightAt;
-  const water = terrain.meta.water;
-  const colliders: Collider[] = [...(world.village?.colliders ?? []), ...(world.dressing?.colliders ?? [])];
+  const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.08, 9000);
+  let state: State = "boot";
+  const input = createInput(renderer.domElement, () => { if (state === "play") pause(); });
+  const screens = createScreens({ input, settings, profile, credits: credits.replace(/[#*|`]/g, "").replace(/\n{3,}/g, "\n\n"), onSettings: (s) => applySettings(s), click: () => audio.ui() });
 
-  // ---- Ajire at the door of his hut (A0), facing the Acacia ----
-  const ajire = createAjire();
-  world.scene.add(ajire.root);
+  // ---- boot: an honest bar over every file the loaders fetch ----
+  let files = 0, done = 0, stage = "Raising the land";
+  THREE.DefaultLoadingManager.onStart = (_u, l, t) => { done = l; files = t; screens.progress(done / Math.max(1, files), `${stage}… ${done}/${files}`); };
+  THREE.DefaultLoadingManager.onProgress = (_u, l, t) => { done = l; files = t; screens.progress(0.92 * (done / Math.max(1, files)), `${stage}… ${done}/${files}`); };
+  const world = await createWorld(renderer, camera, { look: Number(p.get("look") || 0) });
+  stage = "Waking Ajire";
+  const H = world.terrain.heightAt, water = world.terrain.meta.water;
+  const colliders: Collider[] = [...(world.village?.colliders ?? []), ...(world.dressing?.colliders ?? [])];
+  const player: Player = await createPlayer(renderer, settings.dagger);
+  world.scene.add(player.root);
+  stage = "Laying the Line";
+  let line: LinePlay = createLinePlay(world.scene, H, world.village?.doors ?? [], colliders);
+  stage = "The Eleni stir";
+  // The Eleni hold this proxy, so a new run's Line is the one they see.
+  const lineProxy = new Proxy({} as LinePlay, { get: (_t, k) => (line as unknown as Record<string | symbol, unknown>)[k] });
+  const eleni = await createEleni(renderer, world.scene, H, colliders, lineProxy);
+  const hud = createHud("herald");
+  hud.show(false);
+  const lens = createLens(camera, { hfov: settings.hfov, edgeWarp: settings.edgeWarp });
+  const overlay = createHealthOverlay();
+  world.post.composer.addPass(lens.warp);
+  world.post.composer.addPass(overlay.pass);
+
+  // ---- the spawn: at Ajire's hut door, facing the Acacia ----
   const hut = layout.buildings.find((b) => b.id === "A0")!;
   const toTree = new THREE.Vector2(-hut.pos[0], -hut.pos[1]).normalize();
   const hutR = colliders.find((c) => Math.hypot(c.x - hut.pos[0], c.z - hut.pos[1]) < 0.5)?.r ?? hut.size / 2;
-  // eslint-disable-next-line prefer-const
-  let ctl: Controller;
-  const pos = new THREE.Vector3(hut.pos[0] + toTree.x * (hutR + 2.5), 0, hut.pos[1] + toTree.y * (hutR + 2.5));
-  pos.y = ground(pos.x, pos.z);
+  const spawn = new THREE.Vector3(hut.pos[0] + toTree.x * (hutR + 2.5), 0, hut.pos[1] + toTree.y * (hutR + 2.5));
+  spawn.y = H(spawn.x, spawn.z);
+  const pos = spawn.clone();
 
-  let state: State = "menu";
-  const input = createInput(renderer.domElement, () => { if (state === "play") pause(); });
-  const play = () => { state = "play"; menu.hide(); input.lock(); };
-  const pause = () => { state = "paused"; menu.showPause(); };
-  menu.onPlay(play);
-  addEventListener("keydown", (e) => {
-    // L: next look (the owner compares the looks in play; plan page "Looks").
-    if (e.code === "KeyL" && !e.repeat) { world.setLook(world.looks.indexOf(world.look) + 1); menu.toast(world.look.label); }
-    // Without pointer lock (drag-to-look), Esc still pauses and resumes.
-    if (e.code === "Escape" && !input.locked()) { if (state === "play") pause(); else if (state === "paused") play(); }
-  });
-
-  // ---- collision: walls and trunks near Ajire (list refreshed every few frames) ----
+  // ---- collision (walls and trunks near Ajire) ----
   let near: Collider[] = [];
   const nearAt = new THREE.Vector2(1e9, 0);
   const refreshNear = () => {
@@ -66,101 +84,523 @@ export async function start(p: URLSearchParams): Promise<void> {
     }
     return [x, z];
   };
-  // The river channel (same curve as tools/terrain.mjs): only there is low ground water.
   const R = layout.river;
   const inRiver = (x: number, z: number) => Math.abs(x - (R.x + Math.sin((z / R.wavelength) * Math.PI * 2) * R.meander)) < R.width / 2 + 2;
-  /** Can Ajire stand at (x, z) coming from his current spot? Not in deep water, not up a cliff, not past the rim. */
   const walkable = (x: number, z: number) => {
     if (Math.hypot(x, z) > RIM) return false;
-    const h = ground(x, z);
-    if (inRiver(x, z) && h < water - 0.55) return false; // wade the shallows, not the channel
+    const h = H(x, z);
+    if (inRiver(x, z) && h < water - 0.55) return false;
     const step = Math.hypot(x - pos.x, z - pos.z);
     return !(h - pos.y > 0.08 && (h - pos.y) / Math.max(step, 1e-3) > 1.1);
   };
   const moveTo = (dx: number, dz: number) => {
-    // Try the full step, then slide along each axis.
     for (const [mx, mz] of [[dx, dz], [dx, 0], [0, dz]]) {
       const [x, z] = pushOut(pos.x + mx, pos.z + mz);
       if (walkable(x, z)) { pos.x = x; pos.z = z; return; }
     }
   };
-  ctl = new Controller(ground, moveTo);
-  ctl.pos = pos; // the controller moves this vector
-  ctl.facing = Math.atan2(toTree.x, toTree.y);
-  ctl.yaw = ctl.viewYaw = ctl.facing + Math.PI; // camera behind him, looking where he looks
+  const ctl = new Controller(H, moveTo);
+  ctl.pos = pos;
+  const faceSpawn = () => { ctl.facing = Math.atan2(toTree.x, toTree.y); ctl.yaw = ctl.viewYaw = ctl.facing + Math.PI; ctl.pitch = ctl.viewPitch = 0.1; };
+  faceSpawn();
 
-  // ---- camera: third person pulls in when a wall, trunk or rock is between it and Ajire; first person at the eye ----
+  // ---- effects: muzzle flash (one light, always present), tracers, sparks ----
+  const flashLight = new THREE.PointLight("#ffc070", 0, 9, 2);
+  world.scene.add(flashLight);
+  const glowTex = (() => {
+    const cv = document.createElement("canvas"); cv.width = cv.height = 64;
+    const g = cv.getContext("2d")!, gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.3, "rgba(255,255,255,.5)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(cv);
+  })();
+  const muzzleSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color("#ffd08a").multiplyScalar(3), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  muzzleSprite.scale.setScalar(0.45); muzzleSprite.visible = false; world.scene.add(muzzleSprite);
+  const tracerGeo = new THREE.BoxGeometry(0.018, 0.018, 1); tracerGeo.translate(0, 0, 0.5);
+  const tracers = Array.from({ length: 6 }, () => {
+    const m = new THREE.Mesh(tracerGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color("#ffe0a0").multiplyScalar(3), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    m.visible = false; world.scene.add(m); return { m, t: 0 };
+  });
+  let tracerI = 0;
+  const sparks: Array<{ s: THREE.Sprite; t: number; v: THREE.Vector3 }> = [];
+  const spark = (p0: THREE.Vector3, col: string, n = 6, size = 0.12) => {
+    for (let i = 0; i < n; i++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(col).multiplyScalar(2.5), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      s.position.copy(p0); s.scale.setScalar(size * (0.6 + Math.random())); world.scene.add(s);
+      sparks.push({ s, t: 0, v: new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9, Math.random() - 0.5).multiplyScalar(4) });
+    }
+  };
+
+  // ---- nav arrow (Phase 0 design, raised: 2.4 m ahead on the camera's side, 1.3 m up) ----
+  const arrow = (() => {
+    const shape = new THREE.Shape(); shape.moveTo(0, 0.09); shape.lineTo(0.06, 0); shape.lineTo(0.022, 0); shape.lineTo(0.022, -0.07); shape.lineTo(-0.022, -0.07); shape.lineTo(-0.022, 0); shape.lineTo(-0.06, 0); shape.lineTo(0, 0.09);
+    const m = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.015, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.004 }),
+      new THREE.MeshStandardMaterial({ color: "#f2b450", emissive: "#f2a030", emissiveIntensity: 2.2, metalness: 0.5, roughness: 0.3 }));
+    m.rotation.x = -Math.PI / 2 + 0.75; m.scale.setScalar(2.1);
+    const g = new THREE.Group(); g.add(m);
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color("#ffb347").multiplyScalar(1.6), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.5 }));
+    halo.scale.setScalar(0.62); g.add(halo);
+    world.scene.add(g); g.visible = false; return g;
+  })();
+
+  // ---- run state ----
+  const run = {
+    t: 0, hp: 100, lastHurt: -99, mag: MAG, reserve: 72, reloadT: -1, fireCd: 0, sinceShot: 99, kills: 0, thread: 0, bound: 0,
+    hold: 0, binding: null as Stretch | null, bindT: 0, mending: null as Wound | null, mendT: 0, meleeT: -1, meleeHit: false,
+    spawnCd: 8, firstKill: false, firstCut: false, firstEnemy: false, untouched: 0, deadT: 0, won: false, said: new Set<string>(), knotT: -1,
+    feed: [] as Array<{ text: string; t: number }>, dmgNums: [] as Array<{ el: HTMLElement; t: number; p: THREE.Vector3 }>, hitMarkT: 0, shake: 0, beatPrev: 0,
+  };
+  let aimK = 0, lastPrompts = "", lastFeed = "";
+  const say = (id: string, line: string, who = "Griot") => {
+    if (run.said.has(id)) return; run.said.add(id);
+    if (!settings.subtitles) return;
+    hud.subtitle(who, line);
+    setTimeout(() => { hud.subtitle(null); }, 5200);
+  };
+  const toast = (title: string, sub = "") => { hud.toast(title, sub); setTimeout(() => hud.toast(null), 2600); };
+  const unlock = (id: string) => { if (!profile.achievements.includes(id)) { profile.achievements.push(id); saveProfile(profile); toast("Achievement", id.replace(/-/g, " ")); } };
+
+  const newRun = () => {
+    eleni.clear();
+    line.dispose();
+    line = createLinePlay(world.scene, H, world.village?.doors ?? [], colliders);
+    Object.assign(run, { t: 0, hp: 100, lastHurt: -99, mag: MAG, reserve: 72, reloadT: -1, fireCd: 0, sinceShot: 99, kills: 0, thread: 0, bound: 0, hold: 0, binding: null, bindT: 0,
+      mending: null, mendT: 0, meleeT: -1, spawnCd: 8, firstKill: false, firstCut: false, firstEnemy: false, untouched: 0, deadT: 0, won: false, said: new Set(), knotT: -1, feed: [], hitMarkT: 0, shake: 0 });
+    for (const d of run.dmgNums) d.el.remove(); run.dmgNums = [];
+    pos.copy(spawn); nearAt.set(1e9, 0); faceSpawn(); ctl.stamina = 4.5; ctl.free = true;
+    player.reset();
+    overlay.setHealth(1);
+    hud.setHealth(100, 0);
+  };
+
+  // ---- settings ----
+  const applySettings = (s: Settings) => {
+    const q = s.quality === "low" ? 0.75 : s.quality === "medium" ? 1 : Math.min(1.5, devicePixelRatio || 1);
+    renderer.setPixelRatio(q * s.resScale);
+    world.setSize(innerWidth, innerHeight);
+    lens.setHfov(s.hfov); lens.settings.edgeWarp = s.edgeWarp;
+    input.setBinds(s.binds);
+    audio.setVolumes({ music: s.music, sfx: s.sfx, voice: s.voice });
+    line.setColourblind(s.colourblind);
+    overlay.setFlashLimit(s.flashLimit ? 0.35 : 1);
+    hud.setMeleeKey(keyName(s.binds.melee));
+    player.setDagger(s.dagger);
+    tintGun(s.gun);
+  };
+  const gunMats = new Map<THREE.MeshStandardMaterial, { c: THREE.Color; r: number; m: number }>();
+  player.pistol.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial; if (m?.isMeshStandardMaterial) gunMats.set(m, { c: m.color.clone(), r: m.roughness, m: m.metalness }); });
+  const tintGun = (f: Settings["gun"]) => {
+    for (const [m, b] of gunMats) {
+      m.color.copy(b.c); m.roughness = b.r; m.metalness = b.m;
+      if (f === "bronze") { m.color.multiply(new THREE.Color("#e0a85a")); m.metalness = 0.85; m.roughness = 0.38; }
+      if (f === "obsidian") { m.color.multiplyScalar(0.25); m.roughness = 0.18; m.metalness = 0.5; }
+    }
+  };
+  applySettings(settings);
+
+  // ---- flow ----
+  const play = () => {
+    state = "play"; screens.menu(false); screens.pause(false); hud.show(true); input.clear(); input.lock();
+    audio.music("explore");
+    if (run.t === 0) setTimeout(() => say("start", "Ajire. Your mother laid this Line. The attack shifted it. Find the tangle by the gold scar and hold E. Pull it back."), 1500);
+  };
+  const pause = () => { if (state !== "play") return; state = "paused"; screens.pause(true); input.unlock(); };
+  const toMenu = () => { state = "menu"; screens.pause(false); screens.hideResults(); hud.show(false); input.unlock(); arrow.visible = false; newRun(); screens.menu(true); audio.music("menu"); };
+  const finish = (win: boolean, reason: string) => {
+    state = "results"; input.unlock(); hud.show(false); arrow.visible = false;
+    const xp = run.kills * 10 + run.bound * 25 + (win ? 500 : 0);
+    profile.runs++; profile.kills += run.kills; profile.restored += run.bound; profile.xp += xp;
+    if (win) { profile.wins++; if (!profile.bestTime || run.t < profile.bestTime) profile.bestTime = run.t; unlock("keeper"); }
+    if (profile.kills >= 100) unlock("hundred");
+    saveProfile(profile);
+    audio.music(win ? "victory" : "defeat");
+    const r: RunResult = { win, time: run.t, kills: run.kills, stretches: run.bound, total: line.stretches.length, integrity: line.integrity(), xp, thread: run.thread, reason };
+    screens.results(r);
+  };
+  screens.on("start", () => { newRun(); play(); });
+  screens.on("resume", play);
+  screens.on("restart", () => { newRun(); play(); });
+  screens.on("again", () => { screens.hideResults(); newRun(); play(); });
+  screens.on("quit", toMenu);
+  addEventListener("keydown", (e) => {
+    if (e.code === "Escape" && !input.locked()) { if (state === "play") pause(); else if (state === "paused") play(); }
+  });
+  renderer.domElement.addEventListener("click", () => { if (state === "play" && !input.locked()) input.lock(); });
+
+  // ---- combat helpers ----
+  const camFwd = new THREE.Vector3(), camRight = new THREE.Vector3();
+  const rayGround = (o: THREE.Vector3, d: THREE.Vector3, max: number) => {
+    let prev = 0;
+    for (let t = 0.5; t <= max; t += 0.5) {
+      const x = o.x + d.x * t, y = o.y + d.y * t, z = o.z + d.z * t;
+      if (y < H(x, z)) { // refine
+        let a = prev, b = t; for (let i = 0; i < 6; i++) { const m = (a + b) / 2; if (o.y + d.y * m < H(o.x + d.x * m, o.z + d.z * m)) b = m; else a = m; }
+        return b;
+      }
+      for (const c of near) if (Math.hypot(x - c.x, z - c.z) < c.r * 0.92 && y < H(c.x, c.z) + 5) return t;
+      prev = t;
+    }
+    return -1;
+  };
+  const project = (v: THREE.Vector3) => { const q = v.clone().project(camera); return { x: (q.x * 0.5 + 0.5) * innerWidth, y: (-q.y * 0.5 + 0.5) * innerHeight, on: q.z < 1 && Math.abs(q.x) < 1.1 && Math.abs(q.y) < 1.1 }; };
+  const fire = () => {
+    run.mag--; run.fireCd = 0.2; run.sinceShot = 0;
+    player.recoil(); audio.shot();
+    run.shake = Math.max(run.shake, 0.25);
+    ctl.pitch -= 0.018; ctl.yaw += (Math.random() - 0.5) * 0.006;
+    camera.getWorldDirection(camFwd);
+    const spread = (1 - aimK) * 0.012 + (ctl.isSprinting ? 0.02 : 0);
+    const dir = camFwd.clone().add(new THREE.Vector3((Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread)).normalize();
+    const o = camera.position.clone();
+    const hitE = eleni.raycast(o, dir, 160);
+    const tg = rayGround(o, dir, 160);
+    const muzzle = player.muzzle(new THREE.Vector3());
+    let end: THREE.Vector3;
+    if (hitE && (tg < 0 || hitE.t < tg)) {
+      end = hitE.p;
+      const dmg = hitE.head ? 85 : 34;
+      const died = eleni.damage(hitE.e, dmg, dir.clone().setY(0).normalize());
+      audio.hitEnemy(hitE.head);
+      spark(end, "#b46bff", hitE.head ? 9 : 5, 0.14);
+      run.hitMarkT = 0.12; hud.hitMarker(true);
+      const sp = project(end);
+      if (sp.on) { const el = hud.damageNumber(sp.x, sp.y, dmg); run.dmgNums.push({ el, t: 0, p: end.clone() }); el.style.color = hitE.head ? "#ffd84a" : ""; }
+      if (died) onKill(hitE.e, false);
+    } else {
+      end = tg > 0 ? o.clone().addScaledVector(dir, tg) : o.clone().addScaledVector(dir, 160);
+      if (tg > 0) spark(end, "#d9b88a", 4, 0.1);
+    }
+    const tr = tracers[tracerI++ % tracers.length];
+    tr.m.position.copy(muzzle); tr.m.lookAt(end); tr.m.scale.set(1, 1, muzzle.distanceTo(end)); tr.m.visible = true; tr.t = 0;
+    muzzleSprite.position.copy(muzzle); muzzleSprite.visible = true; flashLight.position.copy(muzzle); flashLight.intensity = 30;
+    setTimeout(() => { muzzleSprite.visible = false; flashLight.intensity = 0; }, 55);
+    if (run.mag === 0) startReload();
+  };
+  const startReload = () => {
+    if (run.reloadT >= 0 || run.reserve <= 0 || run.mag >= MAG) return;
+    run.reloadT = 0; player.act("reload"); audio.reload();
+  };
+  const onKill = (e: Eleni, blade: boolean) => {
+    run.kills++; audio.enemyDeath();
+    const name = { hunter: "Hunter", severer: "Severer", whisperer: "Whisperer" }[e.kind];
+    run.feed.unshift({ text: `${blade ? "🗡" : "✦"} ${name} destroyed`, t: 0 }); run.feed = run.feed.slice(0, 4);
+    if (!run.firstKill) { run.firstKill = true; unlock("first-blood"); say("kill1", "Good. Watch the Thread: it runs along a lit rope to your feet."); }
+    if (blade) unlock("blade");
+    if (e.kind === "whisperer") unlock("silence");
+    // A little ammo back from each fallen Eleni.
+    run.reserve = Math.min(120, run.reserve + 4);
+  };
+  const hurt = (dmg: number, from: THREE.Vector3) => {
+    if (state !== "play") return;
+    run.hp = Math.max(0, run.hp - dmg); run.lastHurt = run.t; run.untouched = 0;
+    // Where the hit came from, on screen.
+    const d = from.clone().sub(camera.position); d.y = 0; d.normalize();
+    camera.getWorldDirection(camFwd); camFwd.y = 0; camFwd.normalize();
+    camRight.set(-camFwd.z, 0, camFwd.x);
+    overlay.takeDamage(dmg / 100, { x: d.dot(camRight), y: d.dot(camFwd) * 0.6 });
+    audio.hurt(THREE.MathUtils.clamp(d.dot(camRight), -1, 1));
+    run.shake = Math.max(run.shake, 0.6);
+    hud.setHealth(run.hp, 0);
+    if (run.mending) { run.mending = null; line.cancelMend(); player.act("none"); ctl.free = true; }
+    if (run.hp < 35) say("low", "Breathe, Ajire. Get a wall between you and them.");
+    if (run.hp <= 0) { state = "dying"; run.deadT = 0; player.act("dead"); ctl.free = false; input.unlock(); }
+  };
+
+  // ---- director: who rises, and when ----
+  const director = (dt: number) => {
+    run.spawnCd -= dt;
+    const alive = eleni.alive();
+    const cap = Math.min(12, 2 + Math.floor(run.t / 40));
+    if (run.spawnCd > 0 || alive >= cap) return;
+    let kind: Kind = "hunter";
+    if (run.t > 24 && !run.firstCut && !eleni.list.some((e) => e.kind === "severer")) kind = "severer";
+    else { const r = Math.random(); kind = r < 0.5 ? "hunter" : r < 0.78 || run.t < 80 ? "severer" : "whisperer"; if (run.t < 20) kind = "hunter"; }
+    camera.getWorldDirection(camFwd);
+    void eleni.spawn(kind, pos, camFwd).then((e) => { if (e) { audio.spawn(); if (!run.firstEnemy) { run.firstEnemy = true; say("enemy1", "Eleni. Uninvited, as always. Shoot first, Ajire. Ask the ancestors later."); } } });
+    run.spawnCd = Math.max(3.2, 9 - run.t / 50) * (0.7 + Math.random() * 0.6);
+  };
+
+  // ---- camera ----
   const want = new THREE.Vector3();
   let camDist = 2.5;
+  const mendCam = new THREE.Vector3(), mendLook = new THREE.Vector3();
+  let mendBlend = 0;
   const placeCamera = (dt: number) => {
     const v = ctl.view();
     let d = v.dist;
     for (let s = 0.4; s <= v.dist; s += 0.2) {
       want.copy(v.target).addScaledVector(v.look, -s);
-      if (near.some((c) => Math.hypot(want.x - c.x, want.z - c.z) < c.r + 0.25 && want.y < ground(c.x, c.z) + 7)) { d = Math.max(0.6, s - 0.3); break; }
+      if (near.some((c) => Math.hypot(want.x - c.x, want.z - c.z) < c.r + 0.25 && want.y < H(c.x, c.z) + 7)) { d = Math.max(0.6, s - 0.3); break; }
     }
     camDist += (d - camDist) * Math.min(1, dt * (d < camDist ? 20 : 4));
     if (v.dist === 0) camDist = 0;
     want.copy(v.target).addScaledVector(v.look, -camDist);
-    want.y = Math.max(want.y, ground(want.x, want.z) + 0.3, water + 0.3);
+    want.y = Math.max(want.y, H(want.x, want.z) + 0.3, water + 0.3);
+    // Mending: the camera swings low and close beside his hands, so the knot is seen being tied (owner, 14 Dec).
+    const mendingNow = !!run.mending || player.action === "drag";
+    mendBlend += ((mendingNow ? 1 : 0) - mendBlend) * Math.min(1, dt * 3.5);
+    const look = want.clone().add(v.look);
+    if (mendBlend > 0.001) {
+      const focus = run.mending ? line.point(run.mending.s) : run.binding ? line.point((run.binding.s0 + run.binding.s1) / 2) : pos;
+      const side = new THREE.Vector3(Math.cos(ctl.facing), 0, -Math.sin(ctl.facing));
+      mendCam.copy(pos).addScaledVector(side, -1.9).add(new THREE.Vector3(Math.sin(ctl.facing), 0, Math.cos(ctl.facing)).multiplyScalar(1.2)).setY(pos.y + 1.15);
+      mendLook.copy(focus).lerp(pos, 0.45).setY(pos.y + 0.45);
+      want.lerp(mendCam, mendBlend); look.lerp(mendLook, mendBlend);
+    }
+    if (run.shake > 0 && !settings.reducedMotion) want.add(new THREE.Vector3((Math.random() - 0.5) * 0.05, (Math.random() - 0.5) * 0.05, 0).multiplyScalar(run.shake));
     camera.position.copy(want);
-    camera.lookAt(want.clone().add(v.look));
-    if (Math.abs(camera.fov - v.fov) > 0.05) { camera.fov += (v.fov - camera.fov) * Math.min(1, dt * 10); camera.updateProjectionMatrix(); }
-    ajire.root.visible = !ctl.firstPerson;
+    camera.lookAt(look);
+    player.root.visible = !ctl.firstPerson;
   };
 
-  // ---- the frame ----
-  let pose = { speed: 0, stance: 0 as 0 | 1 | 2, air: false, slide: -1, back: false };
+  // ---- the play frame ----
+  let pose = ctl.update({ move: () => ({ x: 0, y: 0 }), down: () => false, hit: () => false }, 0);
   const update = (dt: number) => {
+    run.t += dt; run.sinceShot += dt; run.fireCd -= dt; run.shake = Math.max(0, run.shake - dt * 3);
     const { dx, dy } = input.takeLook();
-    ctl.aim(dx, dy, SENS);
+    const sens = SENS * settings.sens * (1 - aimK * 0.35);
+    ctl.aim(dx, dy * (settings.invertY ? -1 : 1), sens);
     refreshNear();
+    const busy = player.action === "repair" || player.action === "drag" || player.action === "knot" || player.action === "dead";
+    const aiming = input.down("aim") && !busy && player.action !== "melee";
+    aimK += ((aiming ? 1 : 0) - aimK) * Math.min(1, dt * 14);
+    ctl.combat = (aiming || run.sinceShot < 1.5 || run.reloadT >= 0) && !busy;
+    ctl.ads = aimK;
+    ctl.free = !busy;
+    ctl.speedK = player.action === "melee" ? 0.5 : 1;
     pose = ctl.update(input, dt);
-    ajire.root.position.copy(pos);
-    ajire.root.rotation.y = ctl.facing;
-    ajire.animate(pose, dt);
+    if (pose.roll >= 0 && pose.roll < 0.1 && player.action !== "roll") { player.act("roll"); audio.swish(); }
+
+    // Shoot / reload / melee.
+    if (input.down("shoot") && !busy && player.action !== "melee" && player.action !== "roll" && run.reloadT < 0 && run.fireCd <= 0 && state === "play") {
+      if (run.mag > 0) fire(); else { audio.dry(); run.fireCd = 0.3; startReload(); }
+    }
+    if (run.reloadT >= 0) { run.reloadT += dt; if (run.reloadT > 1.35) { const n = Math.min(MAG - run.mag, run.reserve); run.mag += n; run.reserve -= n; run.reloadT = -1; } }
+    if (input.hit("melee") && !busy && player.action !== "melee") { player.act("melee"); run.meleeT = 0; run.meleeHit = false; audio.swish(); }
+    if (run.meleeT >= 0) {
+      run.meleeT += dt;
+      if (!run.meleeHit && run.meleeT > 0.28) {
+        run.meleeHit = true;
+        const f = new THREE.Vector3(Math.sin(ctl.facing), 0, Math.cos(ctl.facing));
+        for (const e of eleni.list) {
+          if (e.state === "dead" || e.state === "rise") continue;
+          const to = e.pos.clone().sub(pos); to.y = 0; const d = to.length();
+          if (d < 2.5 && to.normalize().dot(f) > 0.35) {
+            const died = eleni.damage(e, 75, f); audio.hitEnemy(false); spark(e.pos.clone().setY(e.pos.y + 1.1), "#ffcf7a", 7, 0.13);
+            run.hitMarkT = 0.12; hud.hitMarker(true);
+            if (died) onKill(e, true);
+          }
+        }
+      }
+      if (run.meleeT > 0.7) run.meleeT = -1;
+    }
+
+    // The Line: bind (hold E), mend (R), Final Knot (E at the Well).
+    const prompts: Array<[string, string, boolean?]> = [];
+    const st = !busy ? line.stretchNear(pos) : null;
+    const wound = !busy ? line.woundNear(pos) : null;
+    const [wx, wz] = layout.deepWell;
+    const atWell = Math.hypot(pos.x - wx, pos.z - wz) < 6;
+    const kInteract = keyName(settings.binds.interact), kRepair = keyName(settings.binds.repair);
+    if (st) {
+      prompts.push([kInteract, "Drag Line", true]);
+      if (input.down("interact")) {
+        run.hold += dt;
+        if (run.hold > 0.45) { run.hold = 0; run.binding = st; line.bind(st); player.act("drag"); audio.bind(); ctl.facing = Math.atan2(st.shifted[0].x - pos.x, st.shifted[0].z - pos.z); }
+      } else run.hold = Math.max(0, run.hold - dt * 2);
+    } else run.hold = 0;
+    if (wound) {
+      prompts.push([kRepair, wound.kind === "cut" ? "Repair Line" : "Mend scorch"]);
+      if (input.hit("repair")) { run.mending = wound; run.mendT = 0; player.act("repair"); const q = line.point(wound.s); ctl.facing = Math.atan2(q.x - pos.x, q.z - pos.z); }
+    } else if (input.hit("reload")) startReload();
+    if (atWell && line.allBound() && line.wounds.length === 0 && !busy) {
+      prompts.push([kInteract, "Tie the Final Knot"]);
+      if (input.hit("interact")) { player.act("knot"); run.knotT = 0; audio.knot(); }
+    }
+    if (run.knotT >= 0) { run.knotT += dt; if (run.knotT > 1.6) { run.knotT = -1; run.won = true; finish(true, "The Line runs whole from your hut through the Acacia to the Deep Well."); return; } }
+    if (run.mending) {
+      run.mendT += dt;
+      if (Math.floor(run.mendT * 6) !== Math.floor((run.mendT - dt) * 6)) audio.mendTick();
+      line.mend(run.mending, Math.min(1, run.mendT / 2.2));
+      if (run.mendT >= 2.2) { run.mending = null; player.act("none"); audio.bind(); toast("Line mended"); unlock("mender"); }
+    }
+    const pk = JSON.stringify(prompts);
+    if (pk !== lastPrompts) { lastPrompts = pk; hud.prompts(prompts, (k) => { const a = k === kRepair ? settings.binds.repair : settings.binds.interact; input.set(a, true); setTimeout(() => input.set(a, false), 600); }); }
+
+    // Enemies.
+    if (state === "play") director(dt);
+    const vulnerable = !(pose.roll > 0.1 && pose.roll < 0.75) && state === "play";
+    const ev = eleni.update(dt, run.t, pos, vulnerable);
+    for (const h of ev.hits) hurt(h.dmg, h.from);
+    if (ev.hits.some((h) => h.kind === "whisperer")) line.rope.uniforms.uPulse.value = 9; // the rope flickers
+    for (const s of ev.cuts) {
+      line.cut(s); audio.cut(); toast("The Line is cut", `${kRepair}: repair it`);
+      if (!run.firstCut) { run.firstCut = true; say("cut1", `They cut it! Kneel by the cut and press ${kRepair}. Your mother's knot still lives in your hands.`); }
+    }
+    for (const e of ev.deaths) line.drop(e.pos, 1);
+    if (ev.cast) audio.orbCharge();
+    line.rope.uniforms.uPulse.value += (2.2 - (line.rope.uniforms.uPulse.value as number)) * Math.min(1, dt * 0.5);
+
+    // Line events.
+    const le = line.update(dt, run.t, pos);
+    if (le.thread) { run.thread += le.thread; audio.pickup(); }
+    for (const s of le.landed) {
+      run.bound++; run.binding = null; player.act("none"); run.untouched++;
+      toast("Stretch bound", `${run.bound} / ${line.stretches.length}`);
+      unlock("binder");
+      if (run.untouched >= 5) unlock("untouched");
+      if (run.bound === 1) say("bind1", "There. The glyphs know your hand. The next stretch lies on toward the Acacia. Follow the gold arrow.");
+      void s;
+    }
+    if (line.allBound() && line.wounds.length === 0) say("allbound", "The Line runs whole. Go to the Deep Well and tie the Final Knot.");
+
+    // Health: regenerates after 5 s without a hit.
+    if (run.t - run.lastHurt > 5 && run.hp < 100 && run.hp > 0) { run.hp = Math.min(100, run.hp + dt * 9); hud.setHealth(run.hp, 0); }
+    overlay.setHealth(run.hp / 100);
+    audio.setMuffle(THREE.MathUtils.smoothstep(1 - run.hp / 100, 0.6, 0.98));
+    if (run.hp < 35 && overlay.beat < run.beatPrev) audio.heartbeat(1 - run.hp / 35);
+    run.beatPrev = overlay.beat;
+
+    // Ajire.
+    player.root.position.copy(pos);
+    player.root.rotation.y = ctl.facing;
+    player.update(dt, { speed: pose.speed, stance: pose.stance, air: pose.air, slide: pose.slide, sprint: pose.sprint, moveAngle: pose.moveAngle, aim: Math.max(aimK, run.sinceShot < 1.5 || run.reloadT >= 0 ? 1 : 0.0), pitch: ctl.viewPitch });
+    lens.setAim(aiming); lens.setSprint(pose.sprint);
+    lens.update(dt);
     placeCamera(dt);
-    menu.stamina(ctl.stamina / 4.5);
+    // Music: battle when Eleni are close.
+    const closeFoes = eleni.list.some((e) => e.state !== "dead" && e.pos.distanceTo(pos) < 28);
+    audio.music(closeFoes ? "battle" : "explore");
   };
 
-  // Menu: a slow drift round the village behind the PLAY screen.
-  const menuCamera = (t: number) => {
-    const a = 0.7 + t * 0.025, r = 95;
-    camera.position.set(Math.cos(a) * r, ground(Math.cos(a) * r, Math.sin(a) * r) + 16, Math.sin(a) * r);
-    camera.lookAt(0, 6, 0);
+  const hudFrame = (dt: number) => {
+    hud.setStamina(ctl.stamina / 4.5);
+    hud.setVillage(line.integrity());
+    hud.setPlaque(`${run.thread}`, "Thread");
+    hud.setAmmo(run.mag, run.reserve, run.reloadT >= 0 ? "Reloading…" : "Pistol");
+    const heading = -ctl.viewYaw;
+    const obj = line.objective(pos);
+    const bearing = Math.atan2(obj.p.x - pos.x, -(obj.p.z - pos.z));
+    hud.setCompass(heading, [{ yaw: bearing, icon: obj.kind === "well" ? "◈" : obj.kind === "wound" ? "✕" : "◆", color: obj.kind === "wound" ? "#ff6a4a" : "#f2b450" }]);
+    hud.minimap(pos.x, pos.z, heading);
+    // Enemy bars (damaged or close).
+    const bars: Array<{ x: number; y: number; hp: number }> = [];
+    for (const e of eleni.list) {
+      if (e.state === "dead" || e.state === "rise" || e.pos.distanceTo(pos) > 45) continue;
+      if (e.hp >= e.max && e.pos.distanceTo(pos) > 18) continue;
+      const sp = project(e.pos.clone().setY(e.pos.y + 2.05 * e.fig.root.scale.x));
+      if (sp.on) bars.push({ x: sp.x, y: sp.y, hp: e.hp / e.max });
+    }
+    hud.enemies(bars);
+    if (run.hitMarkT > 0) { run.hitMarkT -= dt; if (run.hitMarkT <= 0) hud.hitMarker(false); }
+    for (let i = run.dmgNums.length - 1; i >= 0; i--) {
+      const d = run.dmgNums[i]; d.t += dt;
+      const sp = project(d.p.clone().setY(d.p.y + d.t * 0.8));
+      d.el.style.left = `${sp.x}px`; d.el.style.top = `${sp.y}px`; d.el.style.opacity = `${Math.max(0, 1 - d.t * 1.3)}`;
+      if (d.t > 0.8) { d.el.remove(); run.dmgNums.splice(i, 1); }
+    }
+    for (const f of run.feed) f.t += dt;
+    run.feed = run.feed.filter((f) => f.t < 5);
+    const fk = run.feed.map((f) => f.text).join("|");
+    if (fk !== lastFeed) { lastFeed = fk; hud.feed(run.feed.map((f) => f.text)); }
+    hud.update();
+    // Nav arrow: ahead of him on the camera's side, pointing at the next objective; hidden when close, aiming or mending.
+    const dObj = Math.hypot(obj.p.x - pos.x, obj.p.z - pos.z);
+    camera.getWorldDirection(camFwd); camFwd.y = 0; camFwd.normalize(); camRight.set(-camFwd.z, 0, camFwd.x);
+    arrow.visible = dObj > 5 && aimK < 0.3 && !ctl.firstPerson && !run.mending && !run.binding && state === "play";
+    if (arrow.visible) {
+      const ap = pos.clone().addScaledVector(camFwd, 2.4).addScaledVector(camRight, -0.7);
+      ap.y = H(ap.x, ap.z) + 1.3 + Math.sin(run.t * 4) * 0.04;
+      arrow.position.copy(ap);
+      arrow.rotation.y = Math.atan2(-(obj.p.x - ap.x), -(obj.p.z - ap.z));
+    }
   };
 
-  addEventListener("resize", () => world.setSize(innerWidth, innerHeight));
-  renderer.info.autoReset = false; // count the whole frame (scene + post passes)
-  let last = performance.now(), fps = 60;
+  const fx = (dt: number) => {
+    for (const tr of tracers) if (tr.m.visible) { tr.t += dt; (tr.m.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - tr.t / 0.07); if (tr.t > 0.07) tr.m.visible = false; }
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const s = sparks[i]; s.t += dt; s.v.y -= dt * 9; s.s.position.addScaledVector(s.v, dt);
+      (s.s.material as THREE.SpriteMaterial).opacity = Math.max(0, 1 - s.t / 0.35);
+      if (s.t > 0.35) { world.scene.remove(s.s); (s.s.material as THREE.SpriteMaterial).dispose(); sparks.splice(i, 1); }
+    }
+  };
+
+  // Menu: Ajire stands at his door on show; the camera frames him on the right third.
+  const menuSpot = new THREE.Vector3(spawn.x + toTree.x * 14, 0, spawn.z + toTree.y * 14);
+  menuSpot.y = H(menuSpot.x, menuSpot.z);
+  const menuFrame = (t: number, dt: number) => {
+    pos.copy(menuSpot); player.root.position.copy(pos);
+    const face = Math.atan2(-toTree.x, -toTree.y) + 0.35; // back toward the hut, the Acacia behind him
+    player.root.rotation.y = face;
+    player.update(dt, { speed: 0, stance: 0, air: false, slide: -1, sprint: false, moveAngle: 0, aim: 0, pitch: 0 });
+    const f = new THREE.Vector3(Math.sin(face), 0, Math.cos(face)), r = new THREE.Vector3(Math.cos(face), 0, -Math.sin(face));
+    // The camera's screen-right is his right (r): shift the camera and its target to his left so he stands right of centre.
+    const cp = pos.clone().addScaledVector(f, 3.6).addScaledVector(r, -1.25 - Math.sin(t * 0.15) * 0.08);
+    cp.y = pos.y + 1.45;
+    camera.position.copy(cp);
+    camera.lookAt(pos.clone().addScaledVector(r, -1.2).setY(pos.y + 1.15));
+    if (Math.abs(camera.fov - 42) > 0.01) { camera.fov = 42; camera.updateProjectionMatrix(); }
+    line.update(dt, t, pos);
+  };
+
+  addEventListener("resize", () => { world.setSize(innerWidth, innerHeight); overlay.setAspect(innerWidth / innerHeight); });
+  overlay.setAspect(innerWidth / innerHeight);
+  renderer.info.autoReset = false;
+  let last = performance.now(), fps = 60, prevFrame = last;
   const t0 = last;
-  const fpsEl = p.has("fps") ? menu.fpsCounter() : null;
-  renderer.setAnimationLoop(() => {
+  const fpsEl = p.has("fps") ? (() => { const f = document.createElement("div"); f.style.cssText = "position:fixed;right:14px;bottom:10px;color:#f1e6d2;font:600 13px ui-monospace,Menlo,monospace;text-shadow:0 1px 3px #000;z-index:50"; document.body.appendChild(f); return f; })() : null;
+  const frame = (dtIn?: number) => {
     const now = performance.now();
-    const dt = Math.min(0.05, (now - last) / 1000);
+    const dt = dtIn ?? Math.min(0.05, (now - last) / 1000);
     last = now;
-    fps += (1 / Math.max(dt, 1e-3) - fps) * 0.05;
-    if (fpsEl) fpsEl.textContent = `${fps.toFixed(0)} fps`;
+    fps += (1000 / Math.max(now - prevFrame, 1) - fps) * 0.05; // real frame rate (dt itself is clamped)
+    prevFrame = now;
     const t = (now - t0) / 1000;
-    if (state === "play") update(dt);
-    else if (state === "menu") menuCamera(t);
+    if (state === "play") { update(dt); hudFrame(dt); }
+    else if (state === "dying") {
+      run.deadT += dt;
+      player.update(dt, { speed: 0, stance: 0, air: false, slide: -1, sprint: false, moveAngle: 0, aim: 0, pitch: 0 });
+      eleni.update(dt, run.t, pos, false);
+      overlay.setHealth(0.02);
+      placeCamera(dt);
+      if (run.deadT > 3) finish(false, "The Eleni brought Ajire down. His Line waits for the next Keeper's hand.");
+    } else if (state === "menu" || state === "boot") menuFrame(t, dt);
+    fx(dt);
+    overlay.update(dt, t);
+    if (fpsEl) fpsEl.textContent = `${fps.toFixed(0)} fps · ${renderer.info.render.calls} calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris`;
     world.update(t);
     renderer.info.reset();
     world.render(t);
-  });
-  state = "menu";
-  menu.ready();
+  };
+  const capture = p.has("step"); // tests step frames by hand (window.__game.frame)
+  if (!capture) renderer.setAnimationLoop(() => frame());
 
-  // Test hook (headless checks drive keys and read where Ajire is).
+  // ---- boot done: wait for the click (starts the sound), then the menu ----
+  screens.progress(1, "Ready");
+  stage = "Ready";
+  if (!p.has("autoplay")) await screens.ready(); else { const b = document.getElementById("s-boot"); b?.classList.remove("on"); }
+  audio.unlock();
+  state = "menu"; screens.menu(true); audio.music("menu");
+  if (p.has("autoplay")) { screens.menu(false); newRun(); play(); }
+
+  // Test hook (headless checks drive keys and read the run).
   (window as unknown as { __game: unknown }).__game = {
-    play, input, colliders: () => colliders,
+    input, play: () => { screens.menu(false); newRun(); play(); }, frame: (dt: number) => frame(dt),
     info: () => ({
-      state, x: +pos.x.toFixed(2), y: +pos.y.toFixed(2), z: +pos.z.toFixed(2), facing: +ctl.facing.toFixed(2), yaw: +ctl.yaw.toFixed(2),
-      speed: +pose.speed.toFixed(2), stance: pose.stance, air: pose.air, slide: +pose.slide.toFixed(2), stamina: +ctl.stamina.toFixed(2), firstPerson: ctl.firstPerson,
-      fps: +fps.toFixed(0), colliders: colliders.length, near: near.length,
-      calls: renderer.info.render.calls, tris: renderer.info.render.triangles,
+      state, x: +pos.x.toFixed(2), z: +pos.z.toFixed(2), hp: +run.hp.toFixed(1), mag: run.mag, reserve: run.reserve, kills: run.kills, thread: run.thread,
+      bound: run.bound, stretches: line.stretches.length, wounds: line.wounds.length, integrity: +line.integrity().toFixed(3), enemies: eleni.alive(),
+      action: player.action, hold: +run.hold.toFixed(2), fps: +fps.toFixed(0), calls: renderer.info.render.calls, tris: renderer.info.render.triangles, lineLen: Math.round(line.length),
     }),
-    teleport(x: number, z: number, f?: number) { pos.set(x, ground(x, z), z); nearAt.set(1e9, 0); if (f !== undefined) { ctl.facing = f; ctl.yaw = ctl.viewYaw = f + Math.PI; } },
+    teleport(x: number, z: number, f?: number) { pos.set(x, H(x, z), z); nearAt.set(1e9, 0); if (f !== undefined) { ctl.facing = f; ctl.yaw = ctl.viewYaw = f + Math.PI; } },
     look(dx: number, dy: number) { ctl.aim(dx, dy, SENS); },
+    spawn: (k: Kind, x?: number, z?: number) => eleni.spawn(k, x !== undefined ? new THREE.Vector3(x, 0, z) : pos, new THREE.Vector3(0, 0, 1)),
+    /** Put a new Eleni exactly at (x, z) (tests). */
+    spawnAt: async (k: Kind, x: number, z: number) => { const e = await eleni.spawn(k, pos, new THREE.Vector3(0, 0, 1)); if (e) { e.pos.set(x, H(x, z), z); e.fig.root.position.copy(e.pos); } return !!e; },
+    hurt: (n: number) => hurt(n, pos.clone().add(new THREE.Vector3(-3, 0, 0))),
+    cut: (s: number) => line.cut(s),
+    stretch: (i: number) => { const s = line.stretches[i]; return s ? { x: s.shifted[0].x, z: s.shifted[0].z, s0: s.s0 } : null; },
+    point: (s: number) => line.point(s).toArray(),
+    setState: (s: State) => { state = s; },
+    hpSet: (n: number) => { run.hp = n; hud.setHealth(n, 0); },
+    screens,
   };
 }

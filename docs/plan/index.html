@@ -35,7 +35,7 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
   <span class="tag">OpenGame Jam #1 entry</span>
   <h1>LOOTLINE: The Last Line-Keeper</h1>
   <p>Ajire wakes after twenty years and reclaims his village house by house. With his mother Valin's dagger he binds the glowing Line, ties knots, summons guards and holds off the Eleni.</p>
-  <div class="now"><b>Building now:</b> <span id="nowText">Done: your Phase 0 picks are recorded (dagger A, Ajire A, the Keeper's blade, Eleni as Nigerian masquerades, mythic guards with an aura, lens 90°). Fixed from your notes: blood on the lens, the camera a little higher, the nav arrow visible. New for your pick: <b>five HUD designs</b> from your HUD prompt and <b>two stylized "Unreal" looks</b> (section "Phase 0", round 2). Play: <code>npm run dev</code>, <b>http://localhost:5181</b>; the pictures live: <b>http://localhost:5181/?dev=design&amp;board=hud</b> (also looks, blood, lens).</span><br><span class="mut">Next build: World rework from your notes (grass from your GLB, desert sand, ground bumps, closer mountains, no rivers, ruins and broken pots, IFE-style gates, downloaded rocks) in the HUD and look you pick · Opus 5.5 · effort xhigh</span></div>
+  <div class="now"><b>Building now:</b> <span id="nowText">Done: <b>Screens</b> (BRIEF §12b) and <b>Phase 1: core feel</b>, with all your picks wired in: Ajire A (African Warrior) with real moves, Valin's leaf dagger, the 90° lens with the raised camera, the raised nav arrow, the <b>H3 Herald's Shield</b> HUD, the new blood on the lens, and Repair Line showing Ajire mending the rope up close. Your look stays as it was (no S1/S2). The world rework and your Dark Evil Cloud are saved for the final polish. Play: <code>npm run dev</code>, <b>http://localhost:5181</b>.</span><br><span class="mut">Next build: Phase 2: depth · Opus 5.5 · effort max (for the guard AI)</span></div>
   <div class="mut">Entries close in</div><div class="clock" id="clock">…</div><div class="mut">Sat 19 Dec, 09:00 WAT · final deploy by Fri 18 Dec evening</div>
  </div>
  <img src="img/map_v1.jpg" alt="Top-down village map: flat village round the Acacia, royal district raised north, river and Deep Well west, mountains at the edge">
@@ -60,16 +60,60 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
  <div class="steps" id="steps"></div>
 </div></section>
 
+
+<section id="phase1"><div class="w">
+ <h2>Screens and Phase 1: core feel</h2>
+ <p class="mut">Built 14–15 Dec. Real screenshots from the game. Play it: <code>npm run dev</code>, <b>http://localhost:5181</b>, click to begin, PLAY, Begin.</p>
+ <h3>Controls</h3>
+ <p><b>WASD</b> move · <b>Mouse</b> look · <b>LMB</b> shoot · <b>RMB</b> aim · <b>Shift</b> sprint · <b>Space</b> jump · <b>C</b> crouch (hold: prone; while sprinting: slide) · <b>Alt</b> dodge roll · <b>F</b> dagger strike · <b>Hold E</b> Drag Line · <b>R</b> Repair Line (or reload when no cut is near) · <b>V</b> first / third person · <b>Esc</b> pause. Every key can be changed in Settings → Controls.</p>
+ <p class="mut">Why these keys: BRIEF lists Space for the roll and V for the dagger, but you asked for your old game's controls (Space jumps, V switches the view, C crouches). So the roll went to Alt and the dagger to F. Say if you want them swapped.</p>
+ <h3>The goal in Phase 1</h3>
+ <p>The attack knocked one stretch of every leg of Valin's Line off its path (23 stretches, 1.3 km of rope from your hut through the Acacia and every house to the Deep Well). Hold E by each tangle: the dagger binds it, it slides back onto its gold scar, and the glyphs relight from your hand along the leg. Severers cut it; kneel and mend it with R. When the whole Line is bound and whole, tie the Final Knot at the Deep Well to win. Death ends the run. Houses, knots and guards come in Phase 2.</p>
+ <h3>Screens beside your old game</h3>
+ <p class="mut">Same flow, a new look (BRIEF §12b): the old game's lobby and results on the left, the new ones on the right.</p>
+ <div class="sg" style="grid-template-columns:1fr"><img src="img/old/cmp_menu.jpg" alt="Old lobby beside the new menu" loading="lazy"><img src="img/old/cmp_results.jpg" alt="Old results beside the new results" loading="lazy"></div>
+ <h3>Every screen</h3>
+ <div class="sg" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
+  <img src="img/p1/s_boot.jpg" alt="Boot: load bar" loading="lazy"><img src="img/p1/s_menu.jpg" alt="Menu: Ajire on show" loading="lazy"><img src="img/p1/s_mode.jpg" alt="Mode select" loading="lazy">
+  <img src="img/p1/s_loadout.jpg" alt="Loadout: dagger and pistol finish" loading="lazy"><img src="img/p1/s_profile.jpg" alt="Profile and achievements" loading="lazy"><img src="img/p1/s_howto.jpg" alt="How to play" loading="lazy">
+  <img src="img/p1/s_settings.jpg" alt="Settings: graphics and lens" loading="lazy"><img src="img/p1/s_controls.jpg" alt="Settings: key binds" loading="lazy"><img src="img/p1/s_credits.jpg" alt="Credits" loading="lazy">
+  <img src="img/p1/s_pause.jpg" alt="Pause" loading="lazy"><img src="img/p1/s_results.jpg" alt="Results" loading="lazy"><img src="img/p1/size_1024.jpg" alt="The menu at 1024 by 640" loading="lazy">
+ </div>
+ <h3>Play</h3>
+ <div class="sg" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
+  <figure><img src="img/p1/g_start.jpg" alt="" loading="lazy"><figcaption>Start: Griot's first line, the shifted Line and the nav arrow</figcaption></figure>
+  <figure><img src="img/p1/g_hunter.jpg" alt="" loading="lazy"><figcaption>A Hunter rises</figcaption></figure>
+  <figure><img src="img/p1/g_aim.jpg" alt="" loading="lazy"><figcaption>Aiming: the camera pulls in over the shoulder</figcaption></figure>
+  <figure><img src="img/p1/g_shoot.jpg" alt="" loading="lazy"><figcaption>First kill: kill feed, achievement, Griot</figcaption></figure>
+  <figure><img src="img/p1/g_binding.jpg" alt="" loading="lazy"><figcaption>Drag Line: the stretch slides back onto its scar</figcaption></figure>
+  <figure><img src="img/p1/g_relit.jpg" alt="" loading="lazy"><figcaption>The glyphs relight along the leg</figcaption></figure>
+  <figure><img src="img/p1/g_cut.jpg" alt="" loading="lazy"><figcaption>A cut: the rope goes dark</figcaption></figure>
+  <figure><img src="img/p1/g_mend.jpg" alt="" loading="lazy"><figcaption>Repair Line: Ajire kneels, the camera comes in close</figcaption></figure>
+  <figure><img src="img/p1/g_mend2.jpg" alt="" loading="lazy"><figcaption>The ends close and relight</figcaption></figure>
+  <figure><img src="img/p1/g_mended.jpg" alt="" loading="lazy"><figcaption>Mended</figcaption></figure>
+  <figure><img src="img/p1/g_melee.jpg" alt="" loading="lazy"><figcaption>Valin's dagger strike</figcaption></figure>
+  <figure><img src="img/p1/g_hurt.jpg" alt="" loading="lazy"><figcaption>Low health: the new blood</figcaption></figure>
+ </div>
+ <h3>Blood on the lens, version 3</h3>
+ <p class="mut">Your note: version 2 was too much and not realistic. Popular shooters keep the centre clear: blood creeps in from the corners as health falls and goes as it returns (Call of Duty), the picture loses colour and the edges darken (Battlefield), each hit flashes red on the side it came from, and a soft pulse follows the heartbeat when low. Health 100 · 60 · 35 · 15 · 5 · a hit from the left:</p>
+ <div class="sg" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))"><img src="img/p1/b3_100.jpg" alt="Health 100" loading="lazy"><img src="img/p1/b3_60.jpg" alt="Health 60" loading="lazy"><img src="img/p1/b3_35.jpg" alt="Health 35" loading="lazy"><img src="img/p1/b3_15.jpg" alt="Health 15" loading="lazy"><img src="img/p1/b3_05.jpg" alt="Health 5" loading="lazy"><img src="img/p1/b3_hit.jpg" alt="A hit from the left" loading="lazy"></div>
+ <h3>Ajire's moves</h3>
+ <p class="mut">From the Universal Animation Library (Quaternius, CC0, free to use), moved onto Ajire's own skeleton in the game: idle with the pistol, aiming, walking, jogging, a side view close up, kneeling to mend the Line.</p>
+ <img src="img/p1/ajire_moves.jpg" alt="Ajire's moves" loading="lazy" style="width:100%">
+ <h3>Notes</h3>
+ <ul>
+  <li><b>Starting gun: the pistol.</b> The free moves hold a pistol, so the pistol is his starting gun; the rifle can come later as a pickup.</li>
+  <li><b>Health</b> comes back after 5 s without a hit, and each fallen Eleni gives a little ammo back. Both are easy to tune.</li>
+  <li><b>Stand-ins:</b> the Eleni are still the painted mannequins and the dagger and arrow are the Phase 0 versions. The masquerade Eleni, mythic guards and every model upgrade come in the world polish, with Meshy or downloads (your rule).</li>
+  <li><b>Speed:</b> about 100 draw calls and 250–340k triangles in play, at the top of the budget; the Phase 4 speed pass brings it down.</li>
+ </ul>
+</div></section>
+
 <section id="phase0"><div class="w">
  <h2>Phase 0: every feature, pictured before it is built</h2>
  <p class="mut">Real renders from the game engine, in the village and the approved look A. Stand-ins are marked. Pick or correct each one; only what you pick gets built. The written version is <code>docs/DESIGN.md</code>.</p>
  <div class="now" style="background:#2a1208"><b>Your picks (14 Dec):</b> dagger <b>A</b> · Ajire <b>A</b> · only a Keeper's blade binds the Line, and <b>Repair Line shows Ajire putting the rope back together</b> · the Eleni become <b>Nigerian masquerades</b>, shorter · the guards get a <b>mythic look with an aura</b> · every model gets a <b>Meshy AI polish</b> (no models made in code from now on) · lens <b>90°</b> with the camera a little higher.
-  <br><b style="display:block;margin-top:.6em">Pick now (round 2, just below):</b>
-  <ol style="margin:.3em 0 0 1.2em;padding:0">
-   <li><b>HUD:</b> H1, H2, H3, H4 or H5 (or a mix: say which parts).</li>
-   <li><b>Graphics look:</b> keep today's look, or S1 (painted golden hour), or S2 (painted blood dusk).</li>
-   <li>Check the blood fixes, the higher camera and the nav arrow.</li>
-  </ol></div>
+  <br><b style="display:block;margin-top:.6em">Round 2 picks (14 Dec):</b> HUD <b>H3 Herald's Shield</b> · look: <b>your old pick stays</b> (no S1/S2) · blood redone like popular shooters · the Dark Evil Cloud joins the world polish.</div>
  <h3 style="margin-top:28px">Round 2 · HUD: five designs from your prompt <span class="rec">Pick one</span></h3>
  <p class="mut">All five use your prompt's layout (round portrait with finials and two diamond nodes top-left, crimson health with a spear tip, emerald stamina, gold pip line, a compact village bar), which is also the HUD in your Return of IFE video. Each is an original drawing in the manner of one game. They keep every HUD hook and add a hit flash, a shaking portrait, a pale drain layer after damage, a red pulse below 25%, and small bars over enemies like the IFE video. The portrait is Ajire (A) rendered in the engine.</p>
  <div class="gal g169" style="grid-template-columns:minmax(0,900px)">
@@ -178,7 +222,7 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
 
 <section><div class="w">
  <h2>Play it now</h2>
- <p class="mut">Run <code>npm run dev</code> in the LOOTLINE folder, open <b>http://localhost:5181</b> and press PLAY (controls under "Realism pass" above; the pictures below are from the first version). Ajire is a stand-in figure for now. He starts at the door of his hut and can walk the whole village. Houses, trees, the well and the shrine block him; he can wade the river's shallows but not cross the channel; the mountains stop him 232 m from the Acacia.</p>
+ <p class="mut">Run <code>npm run dev</code> in the LOOTLINE folder, open <b>http://localhost:5181</b>, click to begin, then PLAY and Begin (controls under "Screens and Phase 1" above; the pictures below are from the first walking version, when Ajire was a stand-in). He starts at the door of his hut and can walk the whole village. Houses, trees, the well and the shrine block him; he can wade the river's shallows but not cross the channel; the mountains stop him 232 m from the Acacia.</p>
  <div class="sg" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))"><img src="img/play_walk.jpg" alt="Ajire walking from his hut toward the village" loading="lazy"><img src="img/play_acacia.jpg" alt="Ajire under the Acacia Tree" loading="lazy"><img src="img/play_river.jpg" alt="Ajire wading at the river's edge" loading="lazy"></div>
  <p>Click PLAY to lock the mouse; if the browser refuses, drag to look. Add <code>?fps</code> to the address to see the frame rate.</p>
  <h3>Your question: what from your folder is in the game</h3>
@@ -213,18 +257,19 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
 <section><div class="w">
  <h2>Waiting on the owner</h2>
  <ul class="todo">
-  <li><b>Round 2 picks:</b> HUD H1–H5 and the look (today, S1 or S2). The deploy rehearsal is Thu 17 Dec, so picks sent today keep the next builds on time.</li>
+  <li><b>Your yes for Phase 2</b> (houses, knots, guards, obelisks, Threat Sense, top-down view). The deploy rehearsal is Thu 17 Dec.</li>
+  <li><b>Controls:</b> roll on Alt and dagger on F (BRIEF had Space and V, which your old controls use). Say if you want them changed.</li>
   <li><b>Meshy spend:</b> the world rework and the masquerade Eleni need new models (gates, fences, broken pots, masquerades). Each batch is priced here for your yes before anything is bought.</li>
   <li><b>Royal houses:</b> you will send a bigger royal house model; it goes in when it arrives.</li>
   <li>Missing asset credits: huts 1–4, stylized_desert_house, grass packs, terrain.glb, <b>untitled.glb (now used; you said you will send it: reminder)</b>, Poly Haven confirmations.</li>
   <li>Characters and gear from your earlier game are in (mannequin, African Warrior, spear, shield, shotel, mask, axe, pistol, rifle), all CC BY 4.0 and credited; the Sketchfab page links for the gear are still to be added.</li>
-  <li>Music: your six tracks are final (art/music); they go in at the step you approve.</li>
+  <li>Music: your tracks are in the game now (menu, explore, battle, victory, defeat), compressed to stream.</li>
   <li>Griot's voice pick, after the reference video's companion voice has been compared.</li>
   <li>A yes before every OpenGame deploy and publish.</li>
  </ul>
 </div></section>
 
-<section class="foot"><div class="w">Updated 14 Dec 2026, 23:00 WAT. The build session republishes this page after every step.</div></section>
+<section class="foot"><div class="w">Updated 15 Dec 2026, 01:00 WAT. The build session republishes this page after every step.</div></section>
 
 <script>{
 const steps=[
@@ -238,13 +283,13 @@ const steps=[
  ["done","Realism pass with your assets","untitled.glb grass and ground hills; your light trees, pines, rocks, stumps, dead trees and village elements placed; granite hills and rock texture on the mountains; compounds with walls and granaries; doorway glows removed; natural look A (no orange) with B and C to compare; the old game's controls rebuilt in new code. Inside the triangle and draw-call budgets.","Opus 5.5 · xhigh"],
  ["done","Phase 0: design pictures","Every feature rendered in the game engine before it is built: the Line in six states, three daggers, Ajire A/B, five guards and the Eleni, blood on the lens, the lens, HUD and nav arrow, top-down view, the opening film in 7 shots, families appearing, dawn to golden hour, modes. Your picks are listed under Phase 0 below.","Opus 5.5 · xhigh"],
  ["done","Your Phase 0 picks, round 2","Picks recorded. Blood, camera height and nav arrow fixed from your notes. Five HUD designs from your HUD prompt and two stylized looks from your graphics prompt, rendered in the engine.","Opus 5.5 · xhigh"],
- ["next","Your picks: HUD and look","H1–H5 and today / S1 / S2.","—"],
- ["later","World rework (your notes)","Grass from your GLB, more and taller near the camera; desert sand and ground bumps; mountains cut and closer; tighter map, no rivers; IFE-style gates and fences; downloaded rocks; broken pots and ruins by the houses. New models from Meshy (real photos) or licensed downloads.","Opus 5.5 · xhigh"],
- ["later","Screens (BRIEF §12b)","Menu → PLAY → play, settings, pause, profile, how to play, results, credits. Rebuilt fresh with a related but new look. Solo only.","Opus 5.5 · xhigh"],
- ["later","Phase 1: core feel","Controller, camera and lens, gun and dagger, the Line with its glyph shader, drag and repair, first Eleni, blood overlay.","Opus 5.5 · max for the Line shader"],
- ["later","Phase 2: depth","Houses and knots, the five guards and their AI, Waking Cost, starving timer, obelisks, Threat Sense, top-down view.","Opus 5.5 · max for guard AI"],
+ ["done","Your picks, round 3","HUD H3 Herald's Shield. Look: your old pick stays (no S1/S2). Blood redone in the style of popular shooters. Your Dark Evil Cloud prompt saved for the world polish.","—"],
+ ["done","Screens (BRIEF §12b)","Boot with an honest load bar, menu with Ajire on show, mode select, loadout, profile and awards, how to play, settings (graphics, controls with key binds, audio, accessibility), pause, results with count-up, credits, error card. All in the H3 Herald style. Solo only, nothing for sale.","Opus 5.5 · xhigh"],
+ ["done","Phase 1: core feel","Ajire (African Warrior) with moves from a free animation library: run, sprint, crouch, jump, roll, aim, reload, kneel, strike. Pistol and Valin's dagger. The Line door to door: drag stretches back (hold E), Severers cut it, mend it (R) with a close-up. Thread slides along the rope to you. Hunters, Severers, Whisperers. New blood, heartbeat, music by state, the H3 HUD, nav arrow, minimap, compass.","Opus 5.5 · xhigh"],
+ ["next","Phase 2: depth","Houses and knots, the five guards and their AI, Waking Cost, starving timer, obelisks and Sabotage, Soul Thieves, Threat Sense, top-down view.","Opus 5.5 · max for guard AI"],
  ["later","Phase 3: story and polish","Opening film, Griot's voice (ElevenLabs), music, families appear, dawn to golden hour, Echoes, Endless and Daily Seed.","Opus 5.5 · max for the film"],
- ["later","Phase 4: ship","Graphics tiers, speed pass, opengame check, deploy rehearsal by Thu 17 Dec, final deploy and publish with the owner's yes.","Opus 5.5 · xhigh"]
+ ["later","Phase 4: ship","Graphics tiers, speed pass, opengame check, deploy rehearsal by Thu 17 Dec, final deploy and publish with the owner's yes.","Opus 5.5 · xhigh"],
+ ["later","World polish and model upgrade (your notes)","Your world notes (grass from your GLB, desert sand, ground bumps, closer mountains, no rivers, ruins and broken pots, IFE gates, downloaded rocks) plus your Dark Evil Cloud over the village while the Line is broken. Every model upgraded with Meshy AI from real photos, or licensed downloads; masquerade Eleni and mythic guards.","Opus 5.5 · xhigh"]
 ];
 const sty=[["A","Dark cinematic (The After Market mood)","Crushed blacks, one hard amber light, teal shadows, film grain, dust, vignette. Moody, but hard to read in fights.",0],
 ["B","Realistic rich tonal","Photoreal AAA look, deep light-to-shadow range, god rays, detailed materials. Most realistic, and heaviest on weak laptops.",0],

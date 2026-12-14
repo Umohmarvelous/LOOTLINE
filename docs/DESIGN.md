@@ -62,6 +62,50 @@ Already in the renderer before the prompt: sRGB output, soft sun shadows from a 
 image-based light from the sky, height fog that scatters toward the sun, bloom on bright sources only, SMAA, vignette and
 grain, pixel ratio capped at 1.5. The rim light adds no draw calls.
 
+## Round 3 picks and the build order (owner, 14 Dec, late)
+
+- **Build order:** the world rework is on hold. Screens (BRIEF §12b) → Phase 1 → Phase 2 → Phase 3 → Phase 4, then a
+  thorough polish of the whole world and a serious upgrade of every model. The world notes below are built in that
+  last step.
+- **HUD:** H3 "Herald's Shield".
+- **Look:** none of S1/S2. The owner's old pick stays (look A, from the style E2 line). Added for the world polish: the
+  **Dark Evil Cloud** over the village while the Line is broken, red and black light only, golden sky back when it is
+  restored. The owner's prompt is kept word for word in `docs/specs/dark_evil_cloud.md`; the reference video is in
+  `work/ref/` (git-ignored, never shipped).
+- **Blood on the lens:** version 2 was "too much on the screen" and not realistic. Version 3 follows popular shooters
+  (section 5).
+
+## Screens and Phase 1 (built 15 Dec)
+
+- **Screens** in the H3 Herald style (gold and bronze frames, emerald gem, chamfered corners, Trajan-like capitals):
+  boot with a load bar counting every fetched file, then "Click to begin" (starts the sound); menu with Ajire on show;
+  mode select (Reclaim playable; Daily Seed and Endless shown as coming); loadout (dagger: leaf, curved, cross; pistol
+  finish: steel, bronze, obsidian); profile with level, XP and 8 achievements in localStorage; how to play; settings
+  (quality, resolution scale, FOV 70–110 with presets, edge warp; sensitivity, invert, every key rebindable; music,
+  effects, voice, subtitles; colour-blind gold/blue, reduced motion, flash limit); pause; results with counting rewards;
+  credits from CREDITS.md; an error card. Same flow as the old game, a different look (comparison on the plan page).
+  Screens scale with the window height.
+- **Ajire:** the African Warrior with clips from the Universal Animation Library (Quaternius, CC0) moved onto his Mixamo
+  rig in the game (`src/game/retarget.ts`: world-space deltas between T-poses, baked once at 30 fps). Lower body
+  (idle, walk, jog, crouch) and upper body (pistol held, aimed up, level or down, reload) are separate layers; sprint,
+  jump, roll, hit, death, kneel, haul and strike are full-body. In combat he faces the aim and strafes; the hips turn
+  toward the way he moves.
+- **Controls:** the owner's old scheme stays (Space jump, C crouch, V view), so the roll is on **Alt** and the dagger
+  on **F** (BRIEF §7 had Space and V). Hold E drags the Line, R repairs it (or reloads when no cut is near).
+- **Gun:** the pistol (the clips hold a pistol). Hitscan from the camera through the crosshair, tracer from the muzzle,
+  12-round magazine, 34 body / 85 head damage, hip spread, a flick of the gun arm and the view on each shot.
+- **The Line in play** (`src/game/lineplay.ts`): one rope mesh door to door along layout.linePath (1.3 km, ~35k
+  triangles) with a 4096-texel state strip (shown, health, glow), so binding, cutting and mending change texels, not
+  geometry. One shifted stretch per leg (23). Hold E: the stretch slides back onto its scar and a relight front runs
+  along the leg. Cuts open a gap; R kneels him by it, the camera comes in close beside his hands and a finely made
+  piece of rope closes over the gap. Thread from fallen Eleni hops onto a lit rope and slides to his feet.
+- **The Eleni:** Hunters chase and claw; Severers run to a lit stretch near him and hack it for 2.4 s; Whisperers hold
+  15–20 m off near a wall, charge a violet orb for 2 s and fire it (a miss that lands on the rope scorches it). They
+  rise from the ground on the side of the nearest obelisk. At most 12, ramping up over the run.
+- **Phase 1 goal:** bind every stretch, keep the Line whole, tie the Final Knot at the Deep Well. Death ends the run.
+- **Sound:** the owner's tracks by state (menu, explore, battle near Eleni, victory, defeat), streamed as 80 kbps AAC
+  (4.8 MB); effects made in WebAudio; a heartbeat below 35% and the world muffled toward 450 Hz near death.
+
 ## World notes for the next build (owner, 14 Dec)
 
 - **Grass:** use the grass from the owner's GLB exactly as modelled, each blade standing where it stands (no star-shaped
@@ -141,6 +185,11 @@ soul-piece), Nestling (small). Behind them, an **obelisk**: black stone with vio
 Ngome's Eleni version has no role yet: proposed as Majan's elite guard.
 
 ## 5. Blood on the lens (BRIEF §10, prompt C)
+
+**Version 3 (15 Dec, in the game):** the centre always stays clear. Dark, wet, translucent smears creep in from the
+corners and sides as health falls (from about 78%), with a few runs down from the top corners when low; the picture
+loses colour and the edges darken; each hit flashes red at the edge on the attacker's side; below 30% a red pulse at
+the edge follows the heartbeat. Earlier versions below.
 
 `blood_100/60/35/15/05.jpg` and `blood_hit.jpg`. One full-screen pass: droplets on the lens from the edges inward (each
 bends the view behind it), drips, splatter, crimson veins pulsing with the heartbeat below 35%, edges losing colour and

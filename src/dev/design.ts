@@ -305,7 +305,7 @@ async function boardBlood(c: Ctx): Promise<Board> {
       lens.snap({ ads: 0, sprint: false });
       ov.setHealth((o.health as number) ?? 1);
       ov.setAspect(innerWidth / innerHeight);
-      ov.set({ flash: (o.hit as number) ?? 0, pulse: (o.pulse as number) ?? 0.8, seed: 2.3 });
+      ov.set({ flash: (o.hit as number) ?? 0, pulse: (o.pulse as number) ?? 0.8, seed: 2.3, dir: o.hit ? [-1, 0] : [0, 0] });
       g.rope.update(t);
       render(c, t);
     },
@@ -792,7 +792,7 @@ export async function start(p: URLSearchParams): Promise<void> {
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 9000);
   const world = await createWorld(renderer, camera, { look: 0 });
   renderer.info.autoReset = false;
-  const clips = await loadClips(renderer, ["./assets/chars/mannequin.glb", "/work/anim/ual2.glb"]);
+  const clips = await loadClips(renderer, ["./assets/chars/mannequin.glb", "./assets/anim/ual2.glb"]);
   const c: Ctx = { renderer, camera, world, H: world.terrain.heightAt, clips };
   const name = p.get("board") ?? "line";
   const boards: Record<string, () => Promise<Board>> = {
