@@ -28,6 +28,9 @@ Read all of it before touching code. When this file and an older note disagree, 
 - **Live plan page.** Everything else (the plan, the step being built, what's done, and every picture) goes on the live plan artifact, slug `00372e0a-a490-48bb-b07b-0c178043d79a`, at https://claude.ai/artifact/12YYDMuoUBAVauAVZcFxTT.
   - Its source is `docs/plan/` (index.html plus img/).
   - After every step: update the `steps` array and the "Building now" box, add the step's pictures to img/ (JPEG, at most about 900 px), then republish with `publish_files`. Keep the slug and pass base_version from `get_artifact`.
+- **Pictures before every build (owner, 14 Dec).** Before building anything, put images of the options on the live plan page. The owner picks, and only the picked option is built.
+- **Look on hold (owner, 14 Dec).** The hand-painted look is withdrawn. The new target is a mix of realistic, rich tonal shading and stylized PBR, referencing The After Market, Borderlands and Fortnite. Style boards (styles A–E) are on the plan page for the owner to pick from. Do no shading, material or grade work until the owner picks.
+- **No OpenGame deploy until the owner says the game is right (14 Dec).** `opengame check` locally is fine.
 - **Commit and push every build:** after each finished build or step, run `git commit -- <paths>` and then `git push`.
 - **Playable from the start (owner, 14 Dec).** Next, with the owner's yes, build a minimal walking skeleton: index.html → PLAY screen → walk Ajire around the current terrain and village, with placeholder art. After that, `npm run dev` (port 5181) must always run. Each stop gives the owner the URL and the controls.
 - **Screens are allowed.** OpenGame's "static" rule means static files with index.html at the root and no server; menus, settings and modals are fine (§12b stays).
