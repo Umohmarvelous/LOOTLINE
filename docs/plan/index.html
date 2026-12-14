@@ -25,6 +25,7 @@ figure{margin:0;background:var(--band);border:1px solid var(--line);border-radiu
 figure img{width:100%;display:block;aspect-ratio:1;object-fit:cover;background:#d9d9d9}
 figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:var(--ink)}
 .todo li{margin:6px 0}.foot{font-size:13px;color:var(--mut);border-top:1px solid var(--line)}
+.srow{margin:26px 0}.srow h3{color:var(--gold)}.srow p{color:var(--mut);margin:.2em 0 10px}.sg{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}.sg img{width:100%;border-radius:6px;display:block;border:1px solid var(--line)}.rec{font-size:12px;background:var(--red);color:#fff;padding:2px 8px;border-radius:99px;margin-left:8px;vertical-align:middle;font-family:Inter,sans-serif}
 @media(max-width:820px){.hgrid{grid-template-columns:1fr}.st{grid-template-columns:1fr}.st .set{text-align:left}}
 </style></head><body>
 
@@ -33,12 +34,17 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
   <span class="tag">OpenGame Jam #1 entry</span>
   <h1>LOOTLINE: The Last Line-Keeper</h1>
   <p>Ajire wakes after twenty years and reclaims his village house by house. With his mother Valin's dagger he binds the glowing Line, ties knots, summons guards and holds off the Eleni.</p>
-  <div class="now"><b>Building now:</b> <span id="nowText">Terrain Phase 2: the real ground, river, mountains and village, placed from the approved map. The four Meshy assets are done (pictures below).</span><br><span class="mut">Settings: Opus 5.5 · effort max</span></div>
+  <div class="now"><b>Building now:</b> <span id="nowText">Paused for your pick: choose a look (A–E) below. Terrain geometry may continue; no shading until you choose.</span><br><span class="mut">Next build: Terrain Phase 2 in your chosen look · Opus 5.5 · effort max</span></div>
   <div class="mut">Entries close in</div><div class="clock" id="clock">…</div><div class="mut">Sat 19 Dec, 09:00 WAT · final deploy by Fri 18 Dec evening</div>
  </div>
  <img src="img/map_v1.jpg" alt="Top-down village map: flat village round the Acacia, royal district raised north, river and Deep Well west, mountains at the edge">
 </div></section>
 
+<section id="styles"><div class="w">
+ <h2>Pick the look: five styles</h2>
+ <p class="mut">The same village scene drawn in five styles, 4 versions each, made with ElevenLabs images. Tell me a letter, or a letter and a number (e.g. "E2", or "E with C's colours"). The game will be built to match as closely as a fast browser game can. These are targets, not in-game renders.</p>
+ <div id="styleRows"></div>
+</div></section>
 <section><div class="w">
  <h2>The plan, step by step</h2>
  <p class="mut">The build session waits for the owner's yes before each step and names the next one and its settings. Every finished build is committed and pushed.</p>
@@ -61,7 +67,7 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
  </ul>
 </div></section>
 
-<section class="foot"><div class="w">Updated 14 Dec 2026, 10:05 WAT. The build session republishes this page after every step.</div></section>
+<section class="foot"><div class="w">Updated 14 Dec 2026, 11:00 WAT. The build session republishes this page after every step.</div></section>
 
 <script>{
 const steps=[
@@ -77,6 +83,12 @@ const steps=[
  ["later","Phase 3: story and polish","Opening film, Griot's voice (ElevenLabs), music, families appear, dawn to golden hour, Echoes, Endless and Daily Seed.","Opus 5.5 · max for the film"],
  ["later","Phase 4: ship","Graphics tiers, speed pass, opengame check, deploy rehearsal by Thu 17 Dec, final deploy and publish with the owner's yes.","Opus 5.5 · xhigh"]
 ];
+const sty=[["A","Dark cinematic (The After Market mood)","Crushed blacks, one hard amber light, teal shadows, film grain, dust, vignette. Moody, but hard to read in fights.",0],
+["B","Realistic rich tonal","Photoreal AAA look, deep light-to-shadow range, god rays, detailed materials. Most realistic, and heaviest on weak laptops.",0],
+["C","Stylized PBR (Fortnite-like)","Chunky readable shapes, clean saturated colour, crisp highlights, bright. Most readable and lightest to run.",0],
+["D","Comic cel-shaded (Borderlands-like)","Ink outlines, hatched shadows, flat comic colour. Bold and distinctive.",0],
+["E","The mix (recommended)","Realistic forms with stylized PBR materials, rich tonal shading, amber key light against teal shadows, deep warm shadows, light grain and embers. Matches what you described.",1]];
+document.getElementById('styleRows').innerHTML=sty.map(([k,t,d,r])=>`<div class="srow"><h3>${k}. ${t}${r?'<span class="rec">Recommended</span>':''}</h3><p>${d}</p><div class="sg">${[1,2,3,4].map(i=>`<img src="img/style/${k}${i}.jpg" alt="Style ${k}, version ${i}" loading="lazy">`).join('')}</div></div>`).join('');
 const lab={done:"Done",now2:"Building now",next:"Next",later:"Later"};
 document.getElementById('steps').innerHTML=steps.map(([c,t,d,s])=>`<div class="st ${c}"><div class="s">${lab[c]}</div><div><h3>${t}</h3><p>${d}</p></div><div class="set">${s}</div></div>`).join('');
 const gal=[["acacia","Acacia"],["baobab","Baobab"],["well","Deep Well"],["shrine","Shrine"]].flatMap(([k,n])=>[[`img/${k}_concept.jpg`,`<b>${n}</b> · concept`],[`img/${k}_model.jpg`,`<b>${n}</b> · Meshy 3D model`]]);
