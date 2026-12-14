@@ -1,0 +1,16 @@
+*.glb binary
+*.gltf -text
+*.ktx2 binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.mp4 binary
+*.wasm binary
+*.f32 binary
+*.bin binary
+*.exr binary
+*.hdr binary
+*.mp3 binary
+*.ogg binary
+*.wav binary

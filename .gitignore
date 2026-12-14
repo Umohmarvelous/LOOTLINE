@@ -6,3 +6,6 @@ dist/
 .opengame/
 work/
 !.env.example
+
+# Reproducible intermediates of the Meshy import
+art/meshy/*/03_graded_colour.png
