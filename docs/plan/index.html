@@ -23,6 +23,7 @@ section{padding:40px 16px}.w{max-width:1240px;margin:0 auto}
 .gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
 figure{margin:0;background:var(--band);border:1px solid var(--line);border-radius:8px;overflow:hidden}
 figure img{width:100%;display:block;aspect-ratio:1;object-fit:cover;background:#d9d9d9}
+.g169{grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}.g169 figure img{aspect-ratio:16/9}
 figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:var(--ink)}
 .todo li{margin:6px 0}.foot{font-size:13px;color:var(--mut);border-top:1px solid var(--line)}
 .srow{margin:26px 0}.srow h3{color:var(--gold)}.srow p{color:var(--mut);margin:.2em 0 10px}.sg{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}.sg img{width:100%;border-radius:6px;display:block;border:1px solid var(--line)}.rec{font-size:12px;background:var(--red);color:#fff;padding:2px 8px;border-radius:99px;margin-left:8px;vertical-align:middle;font-family:Inter,sans-serif}
@@ -34,7 +35,7 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
   <span class="tag">OpenGame Jam #1 entry</span>
   <h1>LOOTLINE: The Last Line-Keeper</h1>
   <p>Ajire wakes after twenty years and reclaims his village house by house. With his mother Valin's dagger he binds the glowing Line, ties knots, summons guards and holds off the Eleni.</p>
-  <div class="now"><b>Building now:</b> <span id="nowText">Paused for your pick: choose a look (A–E) below. Terrain geometry may continue; no shading until you choose.</span><br><span class="mut">Next build: Terrain Phase 2 in your chosen look · Opus 5.5 · effort max</span></div>
+  <div class="now"><b>Building now:</b> <span id="nowText">Paused for your pick: choose a look (A–E) below. Terrain Phase 2 geometry and placement are built and pushed; the pictures are further down, and the look in them is a placeholder. No shading until you choose.</span><br><span class="mut">Next build: Terrain Phase 2 in your chosen look · Opus 5.5 · effort max</span></div>
   <div class="mut">Entries close in</div><div class="clock" id="clock">…</div><div class="mut">Sat 19 Dec, 09:00 WAT · final deploy by Fri 18 Dec evening</div>
  </div>
  <img src="img/map_v1.jpg" alt="Top-down village map: flat village round the Acacia, royal district raised north, river and Deep Well west, mountains at the edge">
@@ -57,9 +58,25 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
  <div class="gal" id="gal"></div>
 </div></section>
 
+
+<section><div class="w">
+ <h2>Terrain Phase 2: what was built</h2>
+ <p class="mut"><b>The look here is a placeholder</b>: shading waits for the owner's style pick. Review the ground shape, river, mountains and where everything stands. Before/after: the 2.88M-triangle surface vs the 29,000-triangle game mesh with its baked normal map.</p>
+ <div class="gal g169" id="gal2"></div>
+ <h3 style="margin-top:24px">Numbers</h3>
+ <ul class="todo">
+  <li>Ground 28,999 triangles; mountains 5,991; river 4,200; collider 1 m grid taken from the ground mesh itself.</li>
+  <li>Houses: interior stripping removes only 1–6% because the insides show through the doors. A distance LOD gives 26–28%. <b>Option:</b> a dark card in each doorway would let stripping remove about 45%.</li>
+  <li><b>Known issue:</b> 1.0–1.2M triangles per frame with shadows, against a 150k–300k budget. Most is 71 acacias at full detail. Fix next: tree LODs, shadows from near trees only.</li>
+  <li>X video: per-asset clips (prompt → concept → Meshy model turning with its triangle count → game model) and a rough cut in <code>docs/evidence/meshy/</code>. Village fly-ins wait for the style pick.</li>
+ </ul>
+</div></section>
+
 <section><div class="w">
  <h2>Waiting on the owner</h2>
  <ul class="todo">
+  <li><b>Style pick</b>: realistic tonal shading with stylised PBR (The After Market, Borderlands, Fortnite). Boards come from the briefing session.</li>
+  <li>Doorway card for the huts (more interior stripping): yes or no.</li>
   <li>Missing asset credits: huts 1–4, stylized_desert_house, grass packs, terrain.glb, Poly Haven confirmations.</li>
   <li>A yes to make three music tracks with ElevenLabs Music (explore, battle, Griot/menu) in the mood of the reference video.</li>
   <li>Griot's voice pick, after the reference video's companion voice has been compared.</li>
@@ -74,8 +91,9 @@ const steps=[
  ["done","Briefing, brief and repo","Contest rules, BRIEF.md, Vite + Three.js setup, credits list, OpenGame draft deleted.","—"],
  ["done","Terrain Phase 1: the map","Desert terrain and terrain.glb merged into one 28,800-triangle ground plan; village layout approved.","—"],
  ["done","Meshy assets","Acacia, baobab, well and shrine: concept → 3D → cleaned game files.","—"],
- ["now2","Terrain Phase 2: ground and village","Ground mesh, textures, river and mountains, houses slimmed inside, every building placed. Renders for approval.","Opus 5.5 · max"],
- ["next","Playable from the start","PLAY screen → walk Ajire round the village. After this, the game always runs locally (npm run dev, port 5181).","Opus 5.5 · xhigh"],
+ ["done","Terrain Phase 2: ground and village","Ground 2.88M → 29,000 triangles with a baked normal map, 5 ground layers, river, mountain ring, collider. All 23 houses, the Acacia, well, shrine and trees placed from the map. Look is a placeholder until the style pick. Pictures below.","Opus 5.5 · max"],
+ ["next","Terrain Phase 2 in your chosen look","Shade the ground, houses, trees, water and sky in the style you pick (A–E). Then tree LODs to get back under budget, and village props (rocks, pots, fences) if you say yes.","Opus 5.5 · max"],
+ ["later","Playable from the start","PLAY screen → walk Ajire round the village. After this, the game always runs locally (npm run dev, port 5181).","Opus 5.5 · xhigh"],
  ["later","Phase 0: design renders","Pictures of every feature before it is built: styles, hut film shots, rope and dagger, guards, Eleni, HUD, blood overlay, lens.","Opus 5.5 · xhigh"],
  ["later","Screens (BRIEF §12b)","Menu → PLAY → play, settings, pause, profile, how to play, results, credits. Rebuilt fresh with a related but new look. Solo only.","Opus 5.5 · xhigh"],
  ["later","Phase 1: core feel","Controller, camera and lens, gun and dagger, the Line with its glyph shader, drag and repair, first Eleni, blood overlay.","Opus 5.5 · max for the Line shader"],
@@ -93,6 +111,8 @@ const lab={done:"Done",now2:"Building now",next:"Next",later:"Later"};
 document.getElementById('steps').innerHTML=steps.map(([c,t,d,s])=>`<div class="st ${c}"><div class="s">${lab[c]}</div><div><h3>${t}</h3><p>${d}</p></div><div class="set">${s}</div></div>`).join('');
 const gal=[["acacia","Acacia"],["baobab","Baobab"],["well","Deep Well"],["shrine","Shrine"]].flatMap(([k,n])=>[[`img/${k}_concept.jpg`,`<b>${n}</b> · concept`],[`img/${k}_model.jpg`,`<b>${n}</b> · Meshy 3D model`]]);
 document.getElementById('gal').innerHTML=gal.map(([s,c])=>`<figure><img src="${s}" alt="" loading="lazy"><figcaption>${c}</figcaption></figure>`).join('');
+const gal2=[["t2_overview","Village from the south-east, golden hour"],["t2_top","Top-down: village, river (west), mountain rim"],["t2_spawn","Ground level near Ajire's hut, with grass"],["t2_acacia_dawn","The Acacia Tree at dawn"],["t2_river","River, baobab and the Deep Well"],["t2_royal","Toward the royal district (north)"],["t2_terrain_before","Before: 2.88M-triangle surface"],["t2_terrain_after","After: 29,000 triangles + baked normal map"]];
+document.getElementById('gal2').innerHTML=gal2.map(([k,c])=>`<figure><img src="img/${k}.jpg" alt="${c}" loading="lazy"><figcaption>${c}</figcaption></figure>`).join('');
 const end=Date.UTC(2026,11,19,8,0,0),el=document.getElementById('clock');
 const tick=()=>{let m=Math.max(0,end-Date.now())/6e4|0;el.textContent=`${m/1440|0}d ${(m%1440)/60|0}h ${m%60}m`};tick();setInterval(tick,30000);
 }</script>
