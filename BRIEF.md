@@ -22,10 +22,13 @@ Read all of it before touching code. When this file and an older note disagree, 
   the opening film and the terrain merge, and back to xhigh afterwards. We can't change it ourselves, so say it in one line
   at the start of each piece. Keep usage lean: no subagents unless needed, small file reads, batch tool calls, short replies.
 - Owner prefers short replies, plain words, one task at a time.
-- **Approval gate (owner's standing rule, 14 Dec).** Never start the next step or phase without the owner's yes. At every stop, tell the owner three things:
-  1. what was just built, with images;
-  2. which build or phase is next;
-  3. the settings for it: model and effort level (for example Opus 5.5 at xhigh, or max).
+- **Approval gate (owner's standing rule, 14 Dec).** Never start the next step or phase without the owner's yes. At every stop, tell the owner **only two things in chat**:
+  1. which build or phase is next;
+  2. the model and effort level for it (for example Opus 5.5 at xhigh, or max).
+- **Live plan page.** Everything else (the plan, the step being built, what's done, and every picture) goes on the live plan artifact, slug `00372e0a-a490-48bb-b07b-0c178043d79a`, at https://claude.ai/artifact/12YYDMuoUBAVauAVZcFxTT.
+  - Its source is `docs/plan/` (index.html plus img/).
+  - After every step: update the `steps` array and the "Building now" box, add the step's pictures to img/ (JPEG, at most about 900 px), then republish with `publish_files`. Keep the slug and pass base_version from `get_artifact`.
+- **Commit and push every build:** after each finished build or step, run `git commit -- <paths>` and then `git push`.
 - **Playable from the start (owner, 14 Dec).** Next, with the owner's yes, build a minimal walking skeleton: index.html → PLAY screen → walk Ajire around the current terrain and village, with placeholder art. After that, `npm run dev` (port 5181) must always run. Each stop gives the owner the URL and the controls.
 - **Screens are allowed.** OpenGame's "static" rule means static files with index.html at the root and no server; menus, settings and modals are fine (§12b stays).
 

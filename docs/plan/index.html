@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LOOTLINE build plan</title>
+<meta name="claude:search" content="Live build plan for LOOTLINE: The Last Line-Keeper, a browser game jam entry set in an African savanna village. Shows what is being built now, the phases still to come with the model and effort for each, the countdown to the deadline, and pictures of every finished piece such as the village map and generated trees, well and shrine.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#160b05;--band:#2a1208;--ink:#f3e6d4;--mut:#c9a98a;--gold:#f2b544;--red:#d94a2b;--ok:#8fc46b;--line:#4a2614}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Cinzel,Georgia,serif;line-height:1.08;margin:0 0 .4em}
+h1{font-size:clamp(32px,5vw,52px);color:var(--gold)}h2{font-size:28px;color:var(--gold);margin-top:8px}h3{font-size:18px}
+section{padding:40px 16px}.w{max-width:1240px;margin:0 auto}
+.hero{background:radial-gradient(ellipse at 70% 20%,#7a2a10 0,#2a1208 55%,#160b05 100%);padding-top:48px}
+.hgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:32px;align-items:center}
+.hero img{width:100%;border-radius:10px;border:1px solid var(--line)}
+.now{background:#3a160a;border:1px solid var(--red);border-radius:10px;padding:16px 18px;margin:18px 0}
+.now b{color:var(--gold)}.tag{display:inline-block;font-size:13px;font-weight:600;padding:2px 10px;border-radius:99px;background:var(--gold);color:#1a0c04}
+.clock{font:700 34px Cinzel,serif;color:var(--ink)}.mut{color:var(--mut)}
+.steps{display:grid;gap:10px}
+.st{display:grid;grid-template-columns:110px minmax(0,1fr) 170px;gap:14px;padding:14px 16px;border-radius:8px;background:var(--band);border:1px solid var(--line);align-items:start}
+.st .s{font-weight:600;font-size:14px}.done .s{color:var(--ok)}.now2{border-color:var(--red);background:#3a160a}.now2 .s{color:var(--red)}.next .s{color:var(--gold)}.later .s{color:var(--mut)}
+.st .set{font-size:14px;color:var(--mut);text-align:right}.st p{margin:.2em 0 0;color:var(--mut);font-size:15px}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+figure{margin:0;background:var(--band);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+figure img{width:100%;display:block;aspect-ratio:1;object-fit:cover;background:#d9d9d9}
+figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:var(--ink)}
+.todo li{margin:6px 0}.foot{font-size:13px;color:var(--mut);border-top:1px solid var(--line)}
+@media(max-width:820px){.hgrid{grid-template-columns:1fr}.st{grid-template-columns:1fr}.st .set{text-align:left}}
+</style></head><body>
+
+<section class="hero"><div class="w hgrid">
+ <div>
+  <span class="tag">OpenGame Jam #1 entry</span>
+  <h1>LOOTLINE: The Last Line-Keeper</h1>
+  <p>Ajire wakes after twenty years and reclaims his village house by house. With his mother Valin's dagger he binds the glowing Line, ties knots, summons guards and holds off the Eleni.</p>
+  <div class="now"><b>Building now:</b> <span id="nowText">Terrain Phase 2: the real ground, river, mountains and village, placed from the approved map. The four Meshy assets are done (pictures below).</span><br><span class="mut">Settings: Opus 5.5 · effort max</span></div>
+  <div class="mut">Entries close in</div><div class="clock" id="clock">…</div><div class="mut">Sat 19 Dec, 09:00 WAT · final deploy by Fri 18 Dec evening</div>
+ </div>
+ <img src="img/map_v1.jpg" alt="Top-down village map: flat village round the Acacia, royal district raised north, river and Deep Well west, mountains at the edge">
+</div></section>
+
+<section><div class="w">
+ <h2>The plan, step by step</h2>
+ <p class="mut">The build session waits for the owner's yes before each step and names the next one and its settings. Every finished build is committed and pushed.</p>
+ <div class="steps" id="steps"></div>
+</div></section>
+
+<section style="background:var(--band)"><div class="w">
+ <h2>Pictures</h2>
+ <p class="mut">Village assets generated with Meshy: concept image first, then the 3D model (smart topology, about 5,000 triangles each). Spend: 96 credits.</p>
+ <div class="gal" id="gal"></div>
+</div></section>
+
+<section><div class="w">
+ <h2>Waiting on the owner</h2>
+ <ul class="todo">
+  <li>Missing asset credits: huts 1–4, stylized_desert_house, grass packs, terrain.glb, Poly Haven confirmations.</li>
+  <li>A yes to make three music tracks with ElevenLabs Music (explore, battle, Griot/menu) in the mood of the reference video.</li>
+  <li>Griot's voice pick, after the reference video's companion voice has been compared.</li>
+  <li>A yes before every OpenGame deploy and publish.</li>
+ </ul>
+</div></section>
+
+<section class="foot"><div class="w">Updated 14 Dec 2026, 10:05 WAT. The build session republishes this page after every step.</div></section>
+
+<script>{
+const steps=[
+ ["done","Briefing, brief and repo","Contest rules, BRIEF.md, Vite + Three.js setup, credits list, OpenGame draft deleted.","—"],
+ ["done","Terrain Phase 1: the map","Desert terrain and terrain.glb merged into one 28,800-triangle ground plan; village layout approved.","—"],
+ ["done","Meshy assets","Acacia, baobab, well and shrine: concept → 3D → cleaned game files.","—"],
+ ["now2","Terrain Phase 2: ground and village","Ground mesh, textures, river and mountains, houses slimmed inside, every building placed. Renders for approval.","Opus 5.5 · max"],
+ ["next","Playable from the start","PLAY screen → walk Ajire round the village. After this, the game always runs locally (npm run dev, port 5181).","Opus 5.5 · xhigh"],
+ ["later","Phase 0: design renders","Pictures of every feature before it is built: styles, hut film shots, rope and dagger, guards, Eleni, HUD, blood overlay, lens.","Opus 5.5 · xhigh"],
+ ["later","Screens (BRIEF §12b)","Menu → PLAY → play, settings, pause, profile, how to play, results, credits. Rebuilt fresh with a related but new look. Solo only.","Opus 5.5 · xhigh"],
+ ["later","Phase 1: core feel","Controller, camera and lens, gun and dagger, the Line with its glyph shader, drag and repair, first Eleni, blood overlay.","Opus 5.5 · max for the Line shader"],
+ ["later","Phase 2: depth","Houses and knots, the five guards and their AI, Waking Cost, starving timer, obelisks, Threat Sense, top-down view.","Opus 5.5 · max for guard AI"],
+ ["later","Phase 3: story and polish","Opening film, Griot's voice (ElevenLabs), music, families appear, dawn to golden hour, Echoes, Endless and Daily Seed.","Opus 5.5 · max for the film"],
+ ["later","Phase 4: ship","Graphics tiers, speed pass, opengame check, deploy rehearsal by Thu 17 Dec, final deploy and publish with the owner's yes.","Opus 5.5 · xhigh"]
+];
+const lab={done:"Done",now2:"Building now",next:"Next",later:"Later"};
+document.getElementById('steps').innerHTML=steps.map(([c,t,d,s])=>`<div class="st ${c}"><div class="s">${lab[c]}</div><div><h3>${t}</h3><p>${d}</p></div><div class="set">${s}</div></div>`).join('');
+const gal=[["acacia","Acacia"],["baobab","Baobab"],["well","Deep Well"],["shrine","Shrine"]].flatMap(([k,n])=>[[`img/${k}_concept.jpg`,`<b>${n}</b> · concept`],[`img/${k}_model.jpg`,`<b>${n}</b> · Meshy 3D model`]]);
+document.getElementById('gal').innerHTML=gal.map(([s,c])=>`<figure><img src="${s}" alt="" loading="lazy"><figcaption>${c}</figcaption></figure>`).join('');
+const end=Date.UTC(2026,11,19,8,0,0),el=document.getElementById('clock');
+const tick=()=>{let m=Math.max(0,end-Date.now())/6e4|0;el.textContent=`${m/1440|0}d ${(m%1440)/60|0}h ${m%60}m`};tick();setInterval(tick,30000);
+}</script>
+</body></html>
