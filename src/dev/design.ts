@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { createRenderer, gltfLoader } from "../render/renderer";
 import { createWorld, type World } from "../world/world";
-import { DAWN, LOOKS, lerpLook } from "../world/sky";
+import { DAWN, LOOKS, STYLIZED, lerpLook, sunDirection } from "../world/sky";
 import layout from "../world/layout.json";
 import { exposeCapture } from "./capture";
 import { createLine, createScar, drape, shiftedPath, smoothPath, type Line } from "../fx/line";
@@ -12,7 +12,7 @@ import { createFigure, createWarrior, loadClips, obelisk, type Figure, type Guar
 import { createDagger, type DaggerKind } from "../fx/dagger";
 import { createHealthOverlay } from "../fx/health";
 import { createLens } from "../game/lens";
-import { createHud } from "../game/hud";
+import { createHud, type SkinId } from "../game/hud";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 
 type Opts = Record<string, unknown>;
@@ -61,6 +61,16 @@ async function ajireA(c: Ctx, x: number, z: number, yaw: number, clip = "Idle", 
   put(c, w.root, x, z, yaw);
   blob(c, x, z, 0.45);
   return w;
+}
+
+let haloT: THREE.CanvasTexture | null = null;
+function haloTex() {
+  if (haloT) return haloT;
+  const cv = document.createElement("canvas"); cv.width = cv.height = 64;
+  const g = cv.getContext("2d")!, gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.35, "rgba(255,255,255,.35)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  return (haloT = new THREE.CanvasTexture(cv));
 }
 
 async function figure(c: Ctx, kind: GuardKind | "ajire-mannequin", x: number, z: number, yaw: number, clip: string, t: number, eleni = false, ek?: Parameters<typeof createFigure>[4]): Promise<Figure> {
@@ -274,12 +284,13 @@ async function gameplayView(c: Ctx) {
   const camAt = (hfov = 90, ads = 0) => {
     // Over the right shoulder, 2.5 m back (the controller's third-person rig); ADS pulls in to 1.2 m.
     const back = THREE.MathUtils.lerp(2.6, 1.9, ads), right = THREE.MathUtils.lerp(0.55, 1.05, ads);
-    const p: [number, number, number] = [ax - TO_TREE.x * back - SIDE.x * right, 1.62, az - TO_TREE.y * back - SIDE.y * right];
+    // Owner (14 Dec): the camera a little higher, so it is 0.35 m above the eye (1.95 m) and looks a touch down.
+    const p: [number, number, number] = [ax - TO_TREE.x * back - SIDE.x * right, THREE.MathUtils.lerp(1.97, 1.75, ads), az - TO_TREE.y * back - SIDE.y * right];
     const [tx, tz] = at(18, 0.6);
-    setCam(c, p, [tx, 1.5, tz], 60);
+    setCam(c, p, [tx, 1.15, tz], 60);
     void hfov;
   };
-  return { rope, camAt, aj };
+  return { rope, camAt, aj, rifle: rg };
 }
 
 /** Blood on the lens at health 100/60/35/15/5 and a hit. */
@@ -307,7 +318,7 @@ async function boardLens(c: Ctx): Promise<Board> {
   const lens = createLens(c.camera, { hfov: 90, edgeWarp: true });
   c.world.post.composer.addPass(lens.warp);
   const hud = createHud();
-  hud.el.querySelectorAll(".tl,.tr,.bl,.br,.compass").forEach((e) => ((e as HTMLElement).style.display = "none"));
+  hud.el.querySelectorAll(".tl,.tr,.br,.compass,.souls").forEach((e) => ((e as HTMLElement).style.display = "none"));
   return {
     frame(t, o) {
       const ads = (o.ads as number) ?? 0;
@@ -320,27 +331,36 @@ async function boardLens(c: Ctx): Promise<Board> {
   };
 }
 
-/** The HUD over play, with the nav arrow 20 cm in front of Ajire. */
+/** The HUD over play, with the nav arrow floating ahead of Ajire. */
 async function boardHud(c: Ctx): Promise<Board> {
   const g = await gameplayView(c);
   const lens = createLens(c.camera, { hfov: 90, edgeWarp: true });
-  // Nav arrow: a small gold arrow, bouncing 20 cm in front of Ajire at chest height, pointing the way.
+  // Nav arrow: a small gold arrow, bobbing ahead of Ajire, pointing the way.
   const shape = new THREE.Shape(); shape.moveTo(0, 0.09); shape.lineTo(0.06, 0); shape.lineTo(0.022, 0); shape.lineTo(0.022, -0.07); shape.lineTo(-0.022, -0.07); shape.lineTo(-0.022, 0); shape.lineTo(-0.06, 0); shape.lineTo(0, 0.09);
   const arrow = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.015, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.004 }),
     new THREE.MeshStandardMaterial({ color: "#f2b450", emissive: "#f2a030", emissiveIntensity: 2.2, metalness: 0.5, roughness: 0.3 }));
-  arrow.rotation.x = -Math.PI / 2;
+  // Tilted up toward the camera so its face reads from behind Ajire (a flat arrow is edge-on from 2 m up).
+  arrow.rotation.x = -Math.PI / 2 + 0.75;
   const holder = new THREE.Group(); holder.add(arrow);
-  // BRIEF says 20 cm ahead; from the third-person camera that is hidden behind his body, so it is shown 70 cm ahead,
-  // at waist height and a little to his left (a proposal on the plan page).
-  const ap = g.aj.root.position.clone().add(new THREE.Vector3(TO_TREE.x * 0.7 - SIDE.x * 0.3, 0.95, TO_TREE.y * 0.7 - SIDE.y * 0.3));
-  arrow.scale.setScalar(1.6);
+  // Owner (14 Dec): the arrow must be visible and a little higher. BRIEF says 20 cm ahead, which the body hides from the
+  // third-person camera, so it floats 2.4 m ahead and 0.7 m to the side away from the camera's shoulder, at 1.3 m
+  // (waist to chest height), where it clears his head and headdress in the frame.
+  const ap = g.aj.root.position.clone().add(new THREE.Vector3(TO_TREE.x * 2.4 - SIDE.x * 0.7, 1.3, TO_TREE.y * 2.4 - SIDE.y * 0.7));
+  arrow.scale.setScalar(2.1);
   holder.position.copy(ap);
-  holder.rotation.y = FACE_TREE + 0.5;
+  holder.rotation.y = FACE_TREE + Math.PI + 0.45; // its tip (−z) points up the street toward the next knot, a little left
+  // A soft gold halo behind it.
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex(), color: new THREE.Color("#ffb347").multiplyScalar(1.6), transparent: true,
+    depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 }));
+  halo.scale.setScalar(0.62);
+  holder.add(halo);
   c.world.scene.add(holder);
   const hud = createHud();
   hud.setSouls(14, 78);
   hud.setVillage(0.38);
   hud.setHealth(72, 40);
+  hud.setStamina(0.64);
+  hud.setNodes(true, true);
   hud.setAmmo(18, 96, "Keeper's rifle");
   const yaw = Math.atan2(TO_TREE.x, -TO_TREE.y);
   const E1 = layout.buildings.find((b) => b.id === "E1")!;
@@ -356,12 +376,19 @@ async function boardHud(c: Ctx): Promise<Board> {
   hud.feed(["Ajire ✕ <b>Hunter</b>", "Askari ✕ <b>Nestling</b>"]);
   hud.hitMarker(true);
   hud.damageNumber(innerWidth * 0.58, innerHeight * 0.4, 34);
+  // Small health bars over the two Eleni down the street (IFE style), projected each frame.
+  const heads = [at(22, 3), at(30, -4)].map(([x, z], i) => new THREE.Vector3(x, c.H(x, z) + (i ? 2.2 : 2.05), z));
+  let skin = "";
   return {
-    frame(t) {
+    frame(t, o) {
+      const want = (o.skin as SkinId) ?? "ori";
+      if (want !== skin) { hud.setSkin(want); skin = want; }
       g.camAt();
       lens.snap({});
       holder.position.y = ap.y + Math.sin(t * 4) * 0.03;
       g.rope.update(t);
+      c.camera.updateMatrixWorld();
+      hud.enemies(heads.map((h, i) => { const p = h.clone().project(c.camera); return { x: (p.x * 0.5 + 0.5) * innerWidth, y: (0.5 - p.y * 0.5) * innerHeight, hp: i ? 0.35 : 0.8 }; }));
       render(c, t);
     },
   };
@@ -538,7 +565,7 @@ async function boardFilm(c: Ctx): Promise<Board> {
   c.world.scene.add(griot.root);
   c.world.scene.updateMatrixWorld(true);
   const gHead = new THREE.Vector3().setFromMatrixPosition(griot.bones["head"].matrixWorld).add(new THREE.Vector3(0, 0.08, 0));
-  const ajHeadBone = aj.bones["mixamorig:Head"];
+  const ajHeadBone = aj.bones["mixamorigHead"] ?? aj.bones["mixamorig:Head"];
   const ajHead = ajHeadBone ? new THREE.Vector3().setFromMatrixPosition(ajHeadBone.matrixWorld) : new THREE.Vector3(O.x - 1.4, O.y + 0.3, O.z - 0.9);
   c.world.post.setExposure(1.9);
   const dagger = createDagger("leaf");
@@ -707,6 +734,59 @@ async function boardModes(c: Ctx): Promise<Board> {
   };
 }
 
+/** Graphics look options: the current look (A) against the two stylized looks, in three views (play, village, hero). */
+async function boardLooks(c: Ctx): Promise<Board> {
+  const g = await gameplayView(c);
+  const looks: Record<string, typeof LOOKS[number]> = { now: LOOKS[0], s1: STYLIZED[0], s2: STYLIZED[1] };
+  let cur = "";
+  const [ax, az] = at(0.5, 1.6);
+  return {
+    frame(t, o) {
+      const want = (o.look as string) ?? "now";
+      if (want !== cur) { c.world.useLook(looks[want]); cur = want; }
+      const view = (o.view as string) ?? "play";
+      c.world.setHaze(1);
+      g.rifle.visible = view !== "hero"; // placed in the world for the back view only
+      if (view === "play") g.camAt();
+      else if (view === "village") setCam(c, [-112, 4, 26], [30, 6, -6], 58);
+      else { // hero: in front of Ajire, three-quarter, full figure
+        const p: [number, number, number] = [ax + TO_TREE.x * 3.4 + SIDE.x * 1.3, 1.45, az + TO_TREE.y * 3.4 + SIDE.y * 1.3];
+        setCam(c, p, [ax, 1.05, az], 42);
+      }
+      g.rope.update(t);
+      render(c, t);
+    },
+  };
+}
+
+/** Ajire's HUD portrait: his face (option A, the African Warrior) in the sunset key light against a dark backdrop. */
+async function boardPortrait(c: Ctx): Promise<Board> {
+  const [x, z] = [-40, 30];
+  const sd = sunDirection(c.world.look);
+  const yaw = Math.atan2(sd.x, sd.z) - 0.55; // three-quarter: the low sun rakes across his face
+  const w = await ajireA(c, x, z, yaw, "Idle", 0.4);
+  const head = w.bones["mixamorigHead"] ?? w.bones["mixamorig:Head"];
+  // A dark warm backdrop 1.6 m behind him.
+  const bd = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color("#1a0d08") }));
+  c.world.scene.add(bd);
+  const rim = new THREE.DirectionalLight("#ff9a5a", 2.2);
+  c.world.scene.add(rim, rim.target);
+  return {
+    frame(t) {
+      w.root.updateMatrixWorld(true);
+      const hp = head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, -0.1, 0)); // the face, below the bone
+      const f = new THREE.Vector3(Math.sin(yaw + 0.35), 0, Math.cos(yaw + 0.35));
+      c.camera.position.copy(hp).addScaledVector(f, 1.3).add(new THREE.Vector3(0, 0.03, 0));
+      c.camera.lookAt(hp.x, hp.y, hp.z);
+      c.camera.fov = 26; c.camera.updateProjectionMatrix();
+      bd.position.copy(hp).addScaledVector(f, -1.6); bd.lookAt(c.camera.position);
+      rim.position.copy(hp).add(new THREE.Vector3(-f.z * 2, 1.2, f.x * 2).addScaledVector(f, -2)); rim.target.position.copy(hp);
+      c.world.setHaze(0);
+      render(c, t);
+    },
+  };
+}
+
 export async function start(p: URLSearchParams): Promise<void> {
   const renderer = createRenderer();
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.05, 9000);
@@ -719,6 +799,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     line: () => boardLine(c), dagger: () => boardDagger(c), ajire: () => boardAjire(c), guards: () => boardGuards(c), eleni: () => boardGuards(c, true),
     blood: () => boardBlood(c), lens: () => boardLens(c), hud: () => boardHud(c), topdown: () => boardTop(c), film: () => boardFilm(c),
     outside: () => boardOutside(c), families: () => boardFamilies(c), day: () => boardDay(c), modes: () => boardModes(c),
+    portrait: () => boardPortrait(c), looks: () => boardLooks(c),
   };
   const board = await boards[name]();
   addEventListener("resize", () => world.setSize(innerWidth, innerHeight));

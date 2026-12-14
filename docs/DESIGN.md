@@ -9,6 +9,78 @@ dagger, blood overlay, lens, HUD) are the start of Phase 1.
 
 ---
 
+## Owner's picks (14 Dec)
+
+1. **Dagger: A, the leaf blade.**
+2. **Ajire: A, the African Warrior.** His missing moves are moved over from the mannequin library in Phase 1.
+3. **Only a Keeper's blade can bind the Line: yes.** Added: when the player presses **Repair Line**, the game shows Ajire
+   kneeling and putting the rope back together (a short in-game action with the dagger), not a bar filling.
+4. **Guards and Eleni: yes, with changes.**
+   - The Eleni become **Nigerian masquerades** (layered cloth panels, carved or woven faces, as in Egungun and Mmanwu
+     masquerades), and **shorter** than now.
+   - The guards get a more **mythic look with an aura**.
+   - All models get a **polish pass with Meshy AI** (from real-life photo references) instead of code. No new models
+     are made in code from now on; they come from Meshy or from licensed downloads.
+5. **Lens: 90°**, with the third-person camera **a little higher** (now 0.35 m above the eye: 1.95 m).
+6. **Blood on the lens:** good, with three fixes, all done in round 2: no dark outline round the drops; the blood and
+   veins keep one colour at every health level (60% was turning pink); from 15% to 5% the whole view darkens evenly
+   (the centre no longer stays clear and the edges are no longer much darker).
+7. **Nav arrow:** must be visible and a little higher. Now 2.4 m ahead of Ajire on the camera's side, at 1.3 m, tilted toward
+   the camera with a soft glow.
+8. **HUD:** the first design was too plain. The owner's HUD prompt (an ornate dark-fantasy unit frame top-left: round
+   portrait with compass finials and two diamond nodes, crimson health with a spear tip, emerald stamina, a gold pip
+   line, a compact charge bar) is now the HUD spec. It matches the HUD in the owner's "Return of IFE" video. Five
+   original designs in that layout are in round 2 below.
+9. **Graphics:** the owner's "Unreal Engine 5 stylized" prompt, with a touch of the current look. Two options in round 2.
+10. **World notes** (the next build, listed below).
+
+## Round 2 pictures (14 Dec)
+
+**HUD, five designs** (`hud_ori`, `hud_medallion`, `hud_herald`, `hud_arch`, `hud_ink`; the five frames at twice the size in `hud_frames`). All five use the prompt's
+layout and keep every HUD hook (health and shield, stamina, village, souls, ammo, compass, minimap, prompts, subtitles,
+toasts, kill feed, hit marker, damage numbers), plus a hit flash, a shaking portrait, a pale "drain" layer that
+catches up after damage, a red pulse below 25%, and small health bars over enemies as in the IFE video. Each is an
+original drawing in the visual language of one game:
+
+| Design | In the manner of | Frame and bars |
+|---|---|---|
+| H1 Bronze Ori | the owner's prompt and the IFE frame | aged bronze ring, compass finials, diamond nodes, spear-tip bars |
+| H2 Keeper's Medallion | The Witcher 3 | notched steel medallion, thin blade bars, three charge sockets |
+| H3 Herald's Shield | Dragon Age: Inquisition | kite-shield portrait with an emerald, chamfered segmented bars |
+| H4 Carved Arch | Baldur's Gate 3 | stone arch with gold filigree, rounded bars, HP as numbers |
+| H5 Ink and Gold | Black Myth: Wukong | ink-wash portrait, brush-stroke bars, cowrie pips, red seal |
+
+The portrait is an in-engine render of Ajire (option A), `public/assets/ui/ajire_portrait.jpg`.
+
+**Graphics, two stylized looks** (`look_<now|s1|s2>_<play|village|hero>`), each beside the current look:
+
+- **S1 Painted golden hour:** today's sky and scans with ACES filmic tone mapping, a cool sky and warm ground fill (warm
+  light, cool shadows), a cool rim light opposite the sun, richer colour, softer contrast, a little more bloom and haze.
+- **S2 Painted blood dusk:** the same treatment under the IFE-style red-orange sunset.
+
+Already in the renderer before the prompt: sRGB output, soft sun shadows from a cached 4096 map, sky light and
+image-based light from the sky, height fog that scatters toward the sun, bloom on bright sources only, SMAA, vignette and
+grain, pixel ratio capped at 1.5. The rim light adds no draw calls.
+
+## World notes for the next build (owner, 14 Dec)
+
+- **Grass:** use the grass from the owner's GLB exactly as modelled, each blade standing where it stands (no star-shaped
+  cards). Much more of it: tall near the camera, short far away. Tall and short clumps by every house, as in the IFE
+  video (dense golden tall-grass patches, dark rocks, leaning post-and-rail fences, torches on posts).
+- **Ground:** real bumps and dips in the village (not smooth), desert sand instead of dry earth everywhere, rougher in
+  some places than others.
+- **Mountains:** cut the parts that are never seen (fewer triangles) and bring them a little closer.
+- **Map:** a little tighter; **remove the rivers.**
+- **Village:** looks larger, with more depth and detail; rocks and grasses near every house.
+- **Disaster dressing:** broken pots, broken things with leaves growing in them, scattered near the houses. The village
+  is not tidy: something terrible happened here.
+- **Gates:** wooden gate constructions like the IFE video's, not the code-built ones.
+- **Rocks:** more low-poly rocks, downloaded (not made in code).
+- **Source of every new model:** Meshy AI from a real photo, or a licensed download. Paid Meshy batches are priced and
+  agreed first.
+
+---
+
 ## 1. The Line (BRIEF §2, §4, §5)
 
 A braided fibre rope, 12 cm thick, lying on the ground. Glyphs run along it as a scrolling emissive texture (16
@@ -24,7 +96,7 @@ or a repair changes data, not geometry.
 | Burn | `line_burn.jpg` | An Eleni crossing a healthy stretch: a white-gold flare burns and slows it. |
 | Relight | `line_relight.jpg` | Repair: a hot front runs from the dagger's touch; lit behind, dark ahead. |
 
-**Proposal to confirm (BRIEF §3.4):** the Line already lies on the ground outside the hut; **only a Keeper's blade can
+**Confirmed by the owner (14 Dec):** the Line already lies on the ground outside the hut; **only a Keeper's blade can
 bind it.** The dagger drags the Line, ties knots and repairs cuts, and is Ajire's melee weapon. Valin's name glows along
 the blade each time he ties a knot.
 
@@ -83,13 +155,14 @@ optional edge warp and colour fringe tidy the stretched corners; the centre stay
 
 ## 7. HUD and prompts (BRIEF §7, §10, §12b)
 
-`hud.jpg`. Smoked glass, bone-white type, Keeper gold for the Line, Eleni violet for threats:
+First version (replaced in round 2 by the five designs above). Smoked glass, bone-white type, Keeper gold for the Line, Eleni violet for threats:
 Souls Safe and the village meter (violet → gold) top-left; compass with markers top-centre; minimap with the Line's
 path and knots top-right, kill feed under it; portrait, shield (blue) and health (green) bottom-left; ammo and weapon
 slots bottom-right; minimal crosshair with hit marker and damage numbers; contextual prompt chips (press the key or
 click the chip; "hold" chips fill); Griot's subtitle low and centred with her name above; toasts for knots and houses.
-The **nav arrow** is a small gold 3D arrow, bouncing. **Proposal:** BRIEF says 20 cm in front of Ajire, but from the
-third-person camera that hides it behind his body, so it is drawn 70 cm ahead at waist height, a little to his left.
+The **nav arrow** is a small gold 3D arrow with a soft glow, bobbing. BRIEF says 20 cm in front of Ajire, but the
+third-person camera sees it behind his body there, so (owner, 14 Dec: visible and a little higher) it floats 2.4 m ahead,
+0.7 m to the camera's side, at 1.3 m, tilted toward the camera.
 
 ## 8. Top-down view (BRIEF §7)
 

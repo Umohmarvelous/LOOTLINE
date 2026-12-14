@@ -62,6 +62,8 @@ export async function createWorld(renderer: THREE.WebGLRenderer, camera: THREE.P
     post.atmos.set({ ...atmos, density: atmos.density * haze });
     post.setGrade(gradeOf(look));
     post.setExposure(look.exposure);
+    post.setTone(look.tone ?? 0);
+    post.bloom.strength = look.bloom ?? 0.42;
   };
   applyPost();
   const fwd = new THREE.Vector3(), centre = new THREE.Vector3();

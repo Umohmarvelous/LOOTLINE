@@ -113,14 +113,31 @@ const GradeShader = {
     }`,
 };
 
-/** Hue-preserving tone curve in linear HDR (replaces ACES, whose toe turned every dark red-brown pure red). */
+/**
+ * Tone curve in linear HDR. Mode 0: hue-preserving (replaced ACES in the realism pass, whose toe turned every dark
+ * red-brown pure red). Mode 1 (the stylized looks, owner's "Unreal" prompt, 14 Dec): ACES filmic (Hill's fit), blended
+ * with the hue-preserving curve by uAcesHue so the darkest red-browns keep some of their hue.
+ */
 const ToneShader = {
-  uniforms: { tDiffuse: { value: null }, uExposure: { value: 1 }, uKnee: { value: 0.6 }, uBleach: { value: 0.55 } },
+  uniforms: { tDiffuse: { value: null }, uExposure: { value: 1 }, uKnee: { value: 0.6 }, uBleach: { value: 0.55 }, uMode: { value: 0 }, uAcesHue: { value: 0.3 } },
   vertexShader: quadVS,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uExposure, uKnee, uBleach; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uExposure, uKnee, uBleach, uMode, uAcesHue; varying vec2 vUv;
+    // ACES filmic, Stephen Hill's fit (sRGB -> ACEScg-ish input matrix, RRT+ODT fit, output matrix).
+    vec3 rrtOdt(vec3 v){ vec3 a = v * (v + 0.0245786) - 0.000090537; vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081; return a / b; }
+    vec3 aces(vec3 c){
+      const mat3 inM = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
+      const mat3 outM = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
+      return clamp(outM * rrtOdt(inM * c), 0.0, 1.0);
+    }
     void main(){
       vec3 c = max(texture2D(tDiffuse, vUv).rgb * uExposure, 0.0);
+      if (uMode > 0.5) {
+        vec3 a = aces(c * 1.25);
+        float m = max(max(c.r, c.g), c.b), ma = max(max(a.r, a.g), a.b);
+        vec3 h = c * (ma / max(m, 1e-5));                     // the same brightness, the scene's own hue
+        gl_FragColor = vec4(mix(a, h, uAcesHue * (1.0 - smoothstep(0.2, 0.8, ma))), 1.0); return;
+      }
       float m = max(max(c.r, c.g), c.b);
       float mt = m < uKnee ? m : uKnee + (1.0 - uKnee) * (1.0 - exp(-(m - uKnee) / (1.0 - uKnee)));
       vec3 t = c * (mt / max(m, 1e-5));
@@ -156,6 +173,8 @@ export function createPost(renderer: THREE.WebGLRenderer, scene: THREE.Scene, ca
   return {
     composer, bloom, grade, atmos, tone,
     setExposure(e: number) { tone.uniforms.uExposure.value = e; },
+    /** 0: the hue-preserving curve; 1: ACES filmic (stylized looks). */
+    setTone(mode: number) { tone.uniforms.uMode.value = mode; },
     setGrade(g: Partial<Grade>) {
       const u = grade.uniforms;
       if (g.crush !== undefined) u.uCrush.value = g.crush;

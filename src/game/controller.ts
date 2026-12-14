@@ -5,7 +5,7 @@
 //   pushing back while the camera looks ahead backpedals, facing forward, at 0.6 of the pace and never sprints;
 //   brakes harder than it accelerates (28 vs 18 m/s²); Space jumps 2.0 m (gravity 36 m/s²), weak steering in the air;
 //   C crouches (1.5 m/s), held for 0.35 s goes prone (0.5 m/s); C while sprinting slides 0.95 s, a little faster than the
-//   sprint, without steering; V switches third person (65°, 2.5 m back, 0.5 m shoulder) and first person (75°);
+//   sprint, without steering; V switches third person (65°, 2.5 m back, 0.5 m shoulder, 0.35 m above the eye) and first person (75°);
 //   pitch ±60°, the view chases the mouse a little for smoothness; eye at 1.6 / 1.05 / 0.45 m by stance.
 import * as THREE from "three";
 
@@ -13,7 +13,7 @@ export const MOVE = {
   run: 6, sprint: 9, back: 0.6, backAt: 1.95, crouch: 1.5, prone: 0.5, accel: 18, decel: 28, airAccel: 4,
   gravity: 36, jumpHeight: 2.0, sprintFor: 4.5, sprintRefill: 3.2, refillDelay: 0.8, sprintMin: 0.2,
   slideTime: 0.95, slideBoost: 1.08, proneHold: 0.35,
-  eye: [1.6, 1.05, 0.45], shoulder: 0.5, dist: 2.5, fov3: 65, fov1: 75, pitchMax: (60 * Math.PI) / 180,
+  eye: [1.6, 1.05, 0.45], shoulder: 0.5, lift: 0.35, dist: 2.5, fov3: 65, fov1: 75, pitchMax: (60 * Math.PI) / 180,
 };
 
 export type Stance = 0 | 1 | 2; // standing, crouching, prone
@@ -139,6 +139,8 @@ export class Controller {
     const right = new THREE.Vector3(Math.cos(this.viewYaw), 0, -Math.sin(this.viewYaw));
     const eye = new THREE.Vector3(this.pos.x, this.pos.y + this.eyeY, this.pos.z);
     if (this.firstPerson) return { target: eye.addScaledVector(look, 0.15), look, dist: 0, fov: MOVE.fov1 };
+    // Third person sits a little above the eye (owner, 14 Dec: "move the camera to the top a little").
+    eye.y += MOVE.lift;
     return { target: eye.addScaledVector(right, MOVE.shoulder), look, dist: MOVE.dist, fov: MOVE.fov3 };
   }
 }

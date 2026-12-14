@@ -23,6 +23,8 @@ export interface SkyLook {
   water: { shallow: string; deep: string; foam: string; light: number };
   embers: number; // ember brightness
   fire: number;   // hearth glow strength (the doorway glows were removed, 14 Dec)
+  // Stylized looks only (owner's "Unreal" prompt, 14 Dec): ACES tone curve, a rim light opposite the sun, bloom.
+  tone?: number; rim?: number; rimColor?: string; bloom?: number;
 }
 
 /**
@@ -93,6 +95,39 @@ export const DAWN: SkyLook = {
   water: { shallow: "#555450", deep: "#1a2026", foam: "#c8c6c0", light: 0.6 },
   embers: 0, fire: 0,
 };
+
+/**
+ * Stylized looks (owner, 14 Dec: the "Unreal Engine 5 stylized / hand-painted AAA" prompt, "with a touch of the
+ * existing graphics art"). On top of look A's sky and the scans: ACES filmic, a cool sky / warm ground fill for
+ * warm-versus-cool shadows, a cool rim light opposite the sun, richer colour, softer contrast, a little more bloom and
+ * depth haze. Shown on the plan page first; not in the L cycle until the owner picks one.
+ */
+export const STYLIZED: SkyLook[] = [
+  {
+    ...LOOKS[0],
+    label: "S1 · Painted golden hour",
+    zenith: "#1452a8", mid: "#5a9ee6", horizonSun: "#ffcf86", horizonAway: "#a6d0f2", skyGain: 1.15,
+    cloudLit: "#ffe6b8", cloudDark: "#5a6e9a",
+    sun: "#ffc47a", sunIntensity: 5.0,
+    hemiSky: "#78b2f0", hemiGround: "#b06a38", hemi: 1.05, env: 0.7, exposure: 1.18,
+    atmos: { density: 0.00005, falloff: 0.006, away: "#9cc4ec", toward: "#ffd59c", glow: 0.4, skyBlend: 0.14 },
+    grade: { crush: 0.004, contrast: 1.06, saturation: 1.45, shadow: [0.74, 0.95, 1.2], high: [1.08, 0.93, 0.76], split: 0.14, vignette: 0.34, grain: 0.012 },
+    groundTint: [1.06, 0.96, 0.86], wallTint: [1.05, 0.95, 0.88],
+    tone: 1, rim: 2.0, rimColor: "#a8d0ff", bloom: 0.6,
+  },
+  {
+    ...LOOKS[1],
+    label: "S2 · Painted blood dusk (IFE sunset)",
+    zenith: "#2a1a3a", mid: "#9a4a3a", horizonSun: "#ff8a3a", horizonAway: "#5a4660", skyGain: 1.05,
+    cloudLit: "#ff9a5a", cloudDark: "#3a2a40",
+    sun: "#ff9a58", sunIntensity: 3.8, elevation: 9,
+    hemiSky: "#6a86b8", hemiGround: "#8a4426", hemi: 0.9, env: 0.5, exposure: 1.08,
+    atmos: { density: 0.00009, falloff: 0.006, away: "#6a6688", toward: "#ff9a62", glow: 0.5, skyBlend: 0.16 },
+    grade: { crush: 0.008, contrast: 1.05, saturation: 1.26, shadow: [0.74, 0.9, 1.15], high: [1.08, 0.86, 0.7], split: 0.12, vignette: 0.36, grain: 0.015 },
+    groundTint: [0.92, 0.82, 0.78], wallTint: [0.95, 0.86, 0.8],
+    tone: 1, rim: 1.4, rimColor: "#8fb8ff", bloom: 0.7, embers: 0.6,
+  },
+];
 
 /** A look between two (t 0..1): colours blend in linear light, numbers linearly; the sun arcs up and over between them. */
 export function lerpLook(a: SkyLook, b: SkyLook, t: number, arc = 34): SkyLook {
@@ -198,6 +233,9 @@ export function createSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
   scene.add(sun, sun.target);
   const hemi = new THREE.HemisphereLight(0xffffff, 0x000000, 0.6);
   scene.add(hemi);
+  // Rim / back light opposite the sun, a little above the horizon, no shadows (off unless a look sets it).
+  const rim = new THREE.DirectionalLight(0xffffff, 0);
+  scene.add(rim, rim.target);
   scene.fog = null; // haze is a post pass (render/post.ts) so it can scatter toward the sun
 
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -229,6 +267,10 @@ export function createSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
     hemi.color.copy(col(look.hemiSky));
     hemi.groundColor.copy(col(look.hemiGround));
     hemi.intensity = look.hemi;
+    rim.intensity = look.rim ?? 0;
+    rim.color.copy(col(look.rimColor ?? "#9ec4ff"));
+    rim.target.position.copy(focus);
+    rim.position.copy(focus).add(new THREE.Vector3(-dir.x, 0, -dir.z).normalize().setY(0.45).multiplyScalar(600));
     renderer.toneMappingExposure = look.exposure; // read by the post chain's tone curve (render/post.ts)
     GROUND_TINT.value.setRGB(...look.groundTint);
     WALL_TINT.value.setRGB(...look.wallTint);
@@ -245,5 +287,5 @@ export function createSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
     scene.environment = envRT.texture;
     scene.environmentIntensity = look.env;
   }
-  return { dome, sun, hemi, apply, uniforms };
+  return { dome, sun, hemi, rim, apply, uniforms };
 }

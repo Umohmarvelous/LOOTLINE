@@ -30,7 +30,7 @@ const HealthShader = {
       float e = edgeOf(vUv);
 
       // ---- droplets on the lens: three layers of cells, each drop refracts what is behind it
-      vec2 off = vec2(0.0); float drop = 0.0, rim = 0.0, glint = 0.0;
+      vec2 off = vec2(0.0); float drop = 0.0, glint = 0.0;
       for (int L = 0; L < 3; L++){
         float sc = 6.0 + float(L) * 7.0;
         vec2 p = vUv * asp * sc;
@@ -44,8 +44,7 @@ const HealthShader = {
         if (d < 1.0 && cov > 0.5 && h1(id + 2.7 + float(L)) < 0.45 + 0.4 * dmg){
           float h = sqrt(1.0 - d * d);
           off -= dv / sc / asp * (1.0 - h) * 1.6;               // lens: the view behind bends inward
-          drop = max(drop, smoothstep(1.0, 0.82, d));
-          rim = max(rim, smoothstep(0.62, 0.98, d) * smoothstep(1.0, 0.93, d));
+          drop = max(drop, smoothstep(1.0, 0.86, d));
           glint = max(glint, smoothstep(0.22, 0.0, length(dv / max(rad, 1e-3) - vec2(-0.32, 0.36))));
         }
       }
@@ -64,33 +63,45 @@ const HealthShader = {
         float bead = 1.0 - smoothstep(0.0, 0.22, length(vec2(fx * 0.9, (vUv.y - y0) * cols * 0.55)));
         drip = max(body, bead * step(0.001, len)) * step(0.78, r);
       }
+      // Owner's notes (14 Dec): no dark outline on the blood; the blood and veins keep one colour at every health level;
+      // from 15% down to 5% the whole view darkens evenly (the centre is not left clear, the edges are not much darker).
+      // So the scene is graded for damage first, and the blood is laid over it in one fixed colour.
       vec3 col = texture2D(tDiffuse, vUv + off).rgb;
-      vec3 blood = vec3(0.5, 0.02, 0.025);
-      col = mix(col, col * vec3(1.15, 0.22, 0.2) + blood * 0.12, drop * 0.85);
-      col *= 1.0 - rim * 0.55;
-      col += glint * drop * vec3(1.0, 0.75, 0.7) * 0.35;
-      col = mix(col, col * vec3(0.9, 0.12, 0.1) + blood * 0.25, drip * 0.9);
+      float crit = 1.0 - smoothstep(0.05, 0.35, uHealth);          // 0 at 35% and above, 1 at 5%
+      float low = 1.0 - smoothstep(0.15, 0.35, uHealth);           // veins and heartbeat below 35%
 
-      // ---- splatter: organic blobs reaching in from the edges
+      // ---- the scene under the blood: loses colour and light as health falls, evenly near death
+      float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      float des = smoothstep(0.0, 0.8, dmg) * mix(smoothstep(0.15, 0.95, e), 1.0, crit);
+      col = mix(col, vec3(l) * vec3(1.0, 0.93, 0.9), des * 0.7);
+      col *= 1.0 - smoothstep(0.2, 1.0, dmg) * 0.16 * smoothstep(0.45, 1.3, e) * (1.0 - crit);
+      col *= 1.0 - crit * 0.34;
+      col *= 1.0 - 0.24 * (1.0 - smoothstep(0.05, 0.15, uHealth));   // 5% is darker than 15%
+      // A thin film of blood across the whole lens near death, centre included.
+      float film = crit * (0.44 + 0.16 * fbm(vUv * asp * 2.2 + uSplatterSeed * 3.0));
+      vec3 B = vec3(0.46, 0.02, 0.028);                              // the one blood colour (display space)
+      #define BLOOD(c) (B * (0.6 + 0.8 * clamp(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0, 1.0)))
+      col = mix(col, BLOOD(col), film);
+
+      // ---- drops and drips: the fixed blood colour, lit a little by what is behind them; a soft glint, no dark rim
+      col = mix(col, BLOOD(col), drop * 0.84);
+      col += glint * drop * vec3(1.0, 0.72, 0.68) * 0.22;
+      col = mix(col, BLOOD(col) * 0.92, drip * 0.88);
+
+      // ---- splatter: organic blobs reaching in from the edges, translucent so the world shows through
       float n = fbm(vUv * asp * 3.2 + uSplatterSeed * 7.0);
       float n2 = fbm(vUv * asp * 11.0 - uSplatterSeed * 3.0);
       float spl = smoothstep(reach + 0.18, reach + 0.32, e + (n - 0.5) * 0.7 + (n2 - 0.5) * 0.18);
-      col = mix(col, col * vec3(0.62, 0.07, 0.06) + vec3(0.1, 0.0, 0.0), spl * 0.88);     // blood on glass: translucent red
+      col = mix(col, BLOOD(col) * mix(0.9, 0.72, crit), spl * mix(0.72, 0.55, crit)); // near death no brighter than the centre
 
-      // ---- crimson veins below 35%, pulsing with the heartbeat
-      float low = 1.0 - smoothstep(0.15, 0.35, uHealth);
+      // ---- crimson veins below 35%, pulsing with the heartbeat (same colour at every level)
       float vf = fbm(vUv * asp * 4.0 + vec2(uSplatterSeed, 0.0));
       float vein = 1.0 - smoothstep(0.0, 0.018 + 0.01 * uPulse, abs(vf - 0.5));
       float vein2 = 1.0 - smoothstep(0.0, 0.012, abs(fbm(vUv * asp * 9.0 + 2.0) - 0.5));
-      float vmask = smoothstep(reach - 0.25, reach + 0.1, e) * low;
+      float vmask = smoothstep(reach - 0.25 - 0.3 * crit, reach + 0.1, e) * low;
       col = mix(col, vec3(0.55, 0.0, 0.03) * (0.7 + 0.6 * uPulse), clamp(vein + vein2 * 0.6, 0.0, 1.0) * vmask * 0.85);
-
-      // ---- edges lose colour and light as health falls; a red breath near death
-      float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      float des = smoothstep(0.0, 0.8, dmg) * smoothstep(0.15, 0.95, e);
-      col = mix(col, vec3(l) * vec3(1.0, 0.93, 0.9), des * 0.9);
-      col *= 1.0 - smoothstep(0.2, 1.0, dmg) * 0.45 * smoothstep(0.45, 1.3, e);
-      col = mix(col, vec3(0.35, 0.0, 0.0), low * uPulse * 0.35 * smoothstep(0.4, 1.2, e));
+      // A red breath with the heartbeat near death, even over the view.
+      col = mix(col, vec3(0.35, 0.0, 0.0), low * uPulse * 0.14);
 
       // ---- hit flash: a red burst from the edges and a slight red cast
       col = mix(col, vec3(0.7, 0.03, 0.02), uHitFlash * smoothstep(0.45, 1.25, e) * 0.7);
