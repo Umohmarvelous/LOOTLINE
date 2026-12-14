@@ -9,3 +9,7 @@ work/
 
 # Reproducible intermediates of the Meshy import
 art/meshy/*/03_graded_colour.png
+
+# Per-step X-video clips: large and regenerable with tools/xvideo.mjs (the rough cut is committed)
+docs/evidence/meshy/*_[1-4]_*.mp4
+docs/evidence/meshy/meshy_rough_cut.mp4

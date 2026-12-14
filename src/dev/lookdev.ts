@@ -33,7 +33,8 @@ export async function start(p: URLSearchParams): Promise<void> {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.3, 9000);
   const sky = createSky(scene, renderer);
-  const terrain = await loadTerrain(renderer, { hires: p.get("hires") ? "/work/terrain_hires.glb" : undefined });
+  // The 2.88M-triangle "before" surface is a dev-only comparison file (work/ is not shipped).
+  const terrain = await loadTerrain(renderer, { hires: import.meta.env.DEV && p.get("hires") ? "/work/terrain_hires.glb" : undefined });
   scene.add(terrain.group);
   const water = makeWaterMaterial({ heightTex: terrain.heightTex, mapSize: terrain.meta.size, level: terrain.meta.water });
   terrain.river.material = water;
