@@ -95,6 +95,26 @@ for (const tex of root.listTextures()) {
 }
 doc.createExtension(KHRTextureBasisu).setRequired(true);
 
+// ---- normals lint: Meshy meshes can carry zero-length normals (NaN in shading); rebuild those from the faces ----
+let fixedNormals = 0, opposed = 0;
+for (const mesh of root.listMeshes()) for (const prim of mesh.listPrimitives()) {
+  const P = prim.getAttribute("POSITION").getArray(), N = prim.getAttribute("NORMAL")?.getArray(), I = prim.getIndices().getArray();
+  if (!N) continue;
+  const acc = new Float32Array(N.length);
+  for (let t = 0; t < I.length; t += 3) {
+    const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3;
+    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+    const fx = uy * vz - uz * vy, fy = uz * vx - ux * vz, fz = ux * vy - uy * vx;
+    for (const v of [a, b, c]) { acc[v] += fx; acc[v + 1] += fy; acc[v + 2] += fz; }
+  }
+  for (let v = 0; v < N.length; v += 3) {
+    const l = Math.hypot(N[v], N[v + 1], N[v + 2]), la = Math.hypot(acc[v], acc[v + 1], acc[v + 2]);
+    if (!(l > 1e-4)) { fixedNormals++; if (la > 0) { N[v] = acc[v] / la; N[v + 1] = acc[v + 1] / la; N[v + 2] = acc[v + 2] / la; } else { N[v] = 0; N[v + 1] = 1; N[v + 2] = 0; } }
+    else if (la > 0 && (N[v] * acc[v] + N[v + 1] * acc[v + 1] + N[v + 2] * acc[v + 2]) / (l * la) < -0.5) opposed++;
+  }
+  prim.getAttribute("NORMAL").setArray(N);
+}
+
 // ---- material: matte, not metal ----
 for (const m of root.listMaterials()) {
   m.setMetallicFactor(0).setRoughnessFactor(cfg.roughness ?? 0.9).setMetallicRoughnessTexture(null).setDoubleSided(cfg.doubleSided ?? true).setAlphaMode("OPAQUE");
@@ -113,6 +133,7 @@ report.min = b.min.map((v) => +v.toFixed(3));
 let tris = 0;
 for (const mesh of root.listMeshes()) for (const p of mesh.listPrimitives()) tris += p.getIndices().getCount() / 3;
 report.tris = tris;
+report.normals = { zeroFixed: fixedNormals, opposed };
 
 await doc.transform(prune(), quantize(), meshopt({ encoder: MeshoptEncoder, level: "medium" }));
 fs.mkdirSync("public/assets/models", { recursive: true });

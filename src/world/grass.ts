@@ -1,0 +1,113 @@
+// Dry savanna grass (BRIEF §11/§12): one InstancedMesh of ≤2,000 clumps that follows the camera. Each clump is
+// three crossed cards with a hand-painted blade texture drawn at startup (no download): dark olive base → gold →
+// pale straw tip. Density comes from a baked map (dense on the savanna, sparse in the village, none on streets).
+import * as THREE from "three";
+import type { Terrain } from "./terrain";
+
+function bladeTexture(): THREE.CanvasTexture {
+  const W = 512, H = 256;
+  const c = document.createElement("canvas");
+  c.width = W; c.height = H;
+  const g = c.getContext("2d")!;
+  let s = 9;
+  const r = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+  for (let i = 0; i < 78; i++) {
+    const x = W * (0.5 + (r() + r() + r() - 1.5) * 0.42), h = H * (0.45 + r() * 0.53), w = 3 + r() * 6;
+    const lean = (r() - 0.5) * 90 + (x - W / 2) * 0.25, tipX = x + lean, tipY = H - h;
+    const grad = g.createLinearGradient(x, H, tipX, tipY);
+    const tone = 0.85 + r() * 0.3;
+    const col = (rr: number, gg: number, bb: number) => `rgb(${Math.min(255, rr * tone) | 0},${Math.min(255, gg * tone) | 0},${Math.min(255, bb * tone) | 0})`;
+    grad.addColorStop(0, col(70, 52, 22));
+    grad.addColorStop(0.35, col(160, 118, 46));
+    grad.addColorStop(0.75, col(214, 176, 92));
+    grad.addColorStop(1, col(236, 214, 150));
+    g.fillStyle = grad;
+    g.beginPath();
+    g.moveTo(x - w / 2, H);
+    g.quadraticCurveTo(x - w / 2 + lean * 0.3, H - h * 0.55, tipX, tipY);
+    g.quadraticCurveTo(x + w / 2 + lean * 0.3, H - h * 0.55, x + w / 2, H);
+    g.closePath();
+    g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+function clumpGeometry(): THREE.BufferGeometry {
+  const pos: number[] = [], uv: number[] = [], nrm: number[] = [], idx: number[] = [];
+  for (let k = 0; k < 3; k++) {
+    const a = (k / 3) * Math.PI, cx = Math.cos(a) * 0.62, cz = Math.sin(a) * 0.62, b = pos.length / 3;
+    pos.push(-cx, 0, -cz, cx, 0, cz, cx, 0.8, cz, -cx, 0.8, -cz);
+    uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+    for (let v = 0; v < 4; v++) nrm.push(0, 1, 0);
+    idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
+  g.setIndex(idx);
+  return g;
+}
+
+export interface Grass { mesh: THREE.InstancedMesh; place(center: THREE.Vector3): void; setTime(t: number): void }
+
+export async function createGrass(terrain: Terrain, opts: { count?: number; radius?: number; base?: string } = {}): Promise<Grass> {
+  const count = opts.count ?? 2000, radius = opts.radius ?? 60;
+  const dens = new Uint8Array(await (await fetch((opts.base ?? "./assets/terrain/") + "grass.bin")).arrayBuffer());
+  const D = Math.round(Math.sqrt(dens.length)), size = terrain.meta.size;
+  const density = (x: number, z: number) => {
+    const i = Math.floor(((x + size / 2) / size) * D), j = Math.floor(((z + size / 2) / size) * D);
+    return i < 0 || j < 0 || i >= D || j >= D ? 0 : dens[j * D + i] / 255;
+  };
+  const mat = new THREE.MeshStandardMaterial({ map: bladeTexture(), roughness: 0.95, metalness: 0, side: THREE.DoubleSide, alphaTest: 0.42 });
+  const uTime = { value: 0 };
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTime = uTime;
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying float vTint;\nvarying float vH;\nuniform float uTime;")
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+        vec3 ip = vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]);
+        vTint = fract(sin(dot(ip.xz, vec2(12.99, 78.23))) * 43758.55);
+        vH = uv.y;
+        float sway = sin(uTime * 1.5 + ip.x * 0.21 + ip.z * 0.17) * 0.6 + sin(uTime * 2.6 + ip.x * 0.5) * 0.3;
+        transformed.x += sway * 0.1 * uv.y * uv.y;
+        transformed.z += sway * 0.05 * uv.y * uv.y;`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vTint;\nvarying float vH;")
+      .replace("#include <alphatest_fragment>", `
+        float vd = length(vViewPosition);
+        diffuseColor.a *= 1.0 + smoothstep(8.0, 55.0, vd) * 0.9;
+        diffuseColor.rgb *= mix(vec3(0.84, 0.88, 0.8), vec3(1.12, 1.02, 0.9), vTint);
+        #include <alphatest_fragment>`)
+      .replace("#include <aomap_fragment>", "reflectedLight.indirectDiffuse *= mix(0.4, 1.0, vH);");
+  };
+  mat.customProgramCacheKey = () => "grass";
+  const mesh = new THREE.InstancedMesh(clumpGeometry(), mat, count);
+  mesh.frustumCulled = false;
+  mesh.castShadow = false;
+  mesh.receiveShadow = true;
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3();
+  const place = (center: THREE.Vector3) => {
+    // Jittered grid around the centre; cells snap to world space so clumps don't swim as the camera moves.
+    const step = Math.sqrt((Math.PI * radius * radius) / count) * 0.92;
+    const cx = Math.round(center.x / step), cz = Math.round(center.z / step), n = Math.ceil(radius / step);
+    let k = 0;
+    for (let j = -n; j <= n && k < count; j++) for (let i = -n; i <= n && k < count; i++) {
+      const gx = cx + i, gz = cz + j;
+      const hsh = (a: number) => { const s = Math.sin(gx * 127.1 + gz * 311.7 + a * 74.7) * 43758.5453; return s - Math.floor(s); };
+      const x = (gx + hsh(1) - 0.5) * step, z = (gz + hsh(2) - 0.5) * step;
+      if ((x - center.x) ** 2 + (z - center.z) ** 2 > radius * radius) continue;
+      const d = density(x, z);
+      if (d <= hsh(3)) continue;
+      const s = (0.65 + hsh(4) * 0.75) * (0.7 + d * 0.6);
+      m4.compose(v.set(x, terrain.heightAt(x, z) - 0.03, z), q.setFromAxisAngle(up, hsh(5) * Math.PI * 2), sc.set(s * 1.25, s, s * 1.25));
+      mesh.setMatrixAt(k++, m4);
+    }
+    mesh.count = k;
+    mesh.instanceMatrix.needsUpdate = true;
+  };
+  return { mesh, place, setTime: (t) => { uTime.value = t; } };
+}

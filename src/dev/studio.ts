@@ -60,9 +60,9 @@ export async function start(p: URLSearchParams): Promise<void> {
   // Optional wireframe: 1 = over the shaded model, 2 = wire only on clay.
   const wire = Number(p.get("wire") || 0);
   if (wire) {
-    model.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (!m.isMesh) return;
+    const meshes: THREE.Mesh[] = [];
+    model.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+    meshes.forEach((m) => {
       if (wire === 2) m.material = new THREE.MeshStandardMaterial({ color: 0xbdb7ad, roughness: 0.9, side: THREE.DoubleSide });
       const w = new THREE.Mesh(m.geometry, new THREE.MeshBasicMaterial({ color: 0x1b1712, wireframe: true, transparent: true, opacity: wire === 2 ? 0.55 : 0.35 }));
       m.add(w);
@@ -71,6 +71,19 @@ export async function start(p: URLSearchParams): Promise<void> {
 
   box = new THREE.Box3().setFromObject(model);
   const size = box.getSize(new THREE.Vector3());
+
+  // Optional cut-away: clip everything above clip × height (shows interiors).
+  const clip = Number(p.get("clip") || 0);
+  if (clip > 0) {
+    renderer.localClippingEnabled = true;
+    const plane = new THREE.Plane(new THREE.Vector3(0, -1, 0), box.min.y + clip * size.y);
+    model.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const mats = Array.isArray(m.material) ? m.material : [m.material];
+      for (const mat of mats) { mat.clippingPlanes = [plane]; mat.side = THREE.DoubleSide; }
+    });
+  }
   const radius = Math.max(size.x, size.z) * 0.5;
   if (showCube) cube.position.set(radius + 1.2, 0.5, radius * 0.35);
   floor.scale.setScalar(Math.max(radius, size.y) * 2.6);

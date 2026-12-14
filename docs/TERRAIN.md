@@ -62,3 +62,35 @@ Nothing below is built into the game yet. This is the proposal the terrain promp
 ## Next (after your OK)
 1. Build the ground mesh in the game, painted with the ground textures, and render it from the ground and from above.
 2. Place the huts, houses, trees, rocks and grass on it, then render the village (style A / B / mix) for the design doc.
+
+---
+
+# Terrain Phase 2: built 14 Dec 2026
+
+**The look in these renders is a placeholder.** On 14 Dec the owner withdrew the hand-painted style in favour of realistic, rich
+tonal shading mixed with stylised PBR (The After Market, Borderlands, Fortnite). Shading and colour wait for the owner's style
+pick. What is up for review here is the geometry and the placement. Pictures: `docs/img/terrain2/`.
+
+| Piece | Result |
+|---|---|
+| Ground mesh | A 1201² surface (0.5 m, 2,880,000 triangles) from the approved height function, simplified with meshoptimizer to **28,999 triangles** (14,760 vertices). Simplifier error 0.28 m. The mesh stays within 1.13 m of the surface inside the village and 4.0 m in the crags. |
+| Normal-map bake | A 1K world-space normal + AO map from the high-res surface puts the lost detail back. Before/after: `terrain_before.jpg` (2.89M tris) vs `terrain_after.jpg` (29k + map): near-identical. |
+| Collider | One 601² height grid (1 m), rasterised from the ground mesh itself, so feet match the picture. 0.72 MB. |
+| Ground textures | Five layers from the Poly Haven scans (earth, savanna, mud, rock, street), 1K KTX2, stacked into two texture arrays. A 1K splat map mixes them (village earth, savanna outside, mud at the river, rock on steep ground, streets). |
+| Mountains | A ring mesh of 5,991 triangles, stitched exactly to the ground's border, out to 2.1 km. Triplanar so cliffs don't streak. |
+| River | A ribbon of 4,200 triangles at the water level. Muddy water shader with its depth from the collider, flowing south. |
+| Houses | Interior stripping with a GPU visibility test (3,384 outside views per hut, eye height close to the walls up to overhead). It removes only **1–6%** (hut1 36,696 → 34,432; hut2 13,122 → 12,983; hut3 19,712 → 19,118; hut4 21,065 → 20,425) because the interiors show through the doors and anything seen from outside stays. The saving comes from a distance LOD beyond 70 m at 26–28% (hut1 9,639; hut2 3,635; hut3 5,352; hut4 8,223). **Owner's option:** a dark card in each doorway would hide the interior and let stripping remove about 45%. |
+| Royal house | stylized_desert_house: built-in sand plane removed, 15 meshes merged into one, metal 1 → 0, 4K → 1K KTX2: 1,508 triangles, 1.2 MB. |
+| Village | All 23 houses at their layout.json spots, on their pads, with doors facing the Acacia Tree. Acacia (centre), Deep Well, shrine, 7 baobabs, 70 acacias along the streets and on the savanna. Grass: ≤2,000 clumps in one draw call, following the camera, none on streets or house aprons. |
+| Meshy | Acacia, baobab, well, shrine: see `docs/meshy/LEDGER.md` (96 credits). Zero-length normals in Meshy's meshes (3–19 per model) made NaN pixels that blacked out frames through bloom. They are repaired on import, and a guard pass stops any asset from doing it again. |
+
+**Known issues (not fixed yet)**
+- **Triangles per frame: 1.0–1.2M** (main + shadow pass) against the 150k (Low) / 300k (High) budget. Most of it is 71 acacias at full
+  4,584 triangles each, drawn twice. Fix: tree LODs and shadows from near trees only.
+- From above, the seven straight radial streets read as a wheel.
+- At ground level the village feels empty: houses stand ~40 m apart. Compound props (pots, fences, granaries) and border rocks
+  would fill it. They wait for the owner's yes and the style pick.
+- Download: the ten ground layer files are ~1.2 MB each (12.4 MB). Re-encode them when the look is chosen.
+
+Tools: `tools/bake_terrain.mjs` (`--meshes` skips the 4-minute map bakes), `tools/ground_textures.mjs`, `tools/slim_huts.mjs`,
+`tools/import_house.mjs`, `tools/import_meshy.mjs`, `tools/bake_density.mjs`. Renders: `node tools/shoot.mjs "look=golden&shot=overview" out.png`.
