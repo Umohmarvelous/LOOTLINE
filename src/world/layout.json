@@ -1,0 +1,419 @@
+{
+ "_note": "World layout in metres. +X = east, -Z = north. Origin = the Acacia Tree. Shared by the terrain tool and the game.",
+ "mapSize": 600,
+ "grid": 121,
+ "source": {
+  "file": "3D Desert Terrain free low-poly 3d model.glb",
+  "cropCenterPx": [
+   691.5,
+   511.5
+  ],
+  "cropMeters": 1500,
+  "scale": 0.4,
+  "relief": 0.28
+ },
+ "village": {
+  "flatRadius": 120,
+  "blendTo": 165
+ },
+ "royalPlateau": {
+  "center": [
+   0,
+   -105
+  ],
+  "radii": [
+   95,
+   48
+  ],
+  "raise": 3.5,
+  "hillsFrom": "terrain.glb",
+  "hillsHeight": 2.0
+ },
+ "river": {
+  "x": -185,
+  "meander": 16,
+  "wavelength": 210,
+  "width": 20,
+  "bed": -4.5,
+  "water": -3.4,
+  "bank": 16
+ },
+ "mountains": {
+  "start": 215,
+  "full": 290,
+  "rise": 38,
+  "crag": 1.4
+ },
+ "acacia": [
+  0,
+  0
+ ],
+ "deepWell": [
+  -150,
+  38
+ ],
+ "ajireHut": [
+  78,
+  112
+ ],
+ "obelisks": [
+  [
+   150,
+   -150
+  ],
+  [
+   175,
+   120
+  ],
+  [
+   -40,
+   -195
+  ],
+  [
+   -150,
+   165
+  ],
+  [
+   -165,
+   -140
+  ]
+ ],
+ "streets": {
+  "width": 4,
+  "ring": 58,
+  "radials": [
+   [
+    0,
+    -1
+   ],
+   [
+    0.92,
+    -0.38
+   ],
+   [
+    1,
+    0.2
+   ],
+   [
+    0.55,
+    0.83
+   ],
+   [
+    -0.2,
+    1
+   ],
+   [
+    -0.85,
+    0.52
+   ],
+   [
+    -0.95,
+    -0.3
+   ]
+  ]
+ },
+ "buildings": [
+  {
+   "id": "R1",
+   "type": "royal",
+   "model": "stylized_desert_house",
+   "pos": [
+    -42,
+    -100
+   ],
+   "size": 11
+  },
+  {
+   "id": "R2",
+   "type": "royal",
+   "model": "stylized_desert_house",
+   "pos": [
+    0,
+    -118
+   ],
+   "size": 13
+  },
+  {
+   "id": "R3",
+   "type": "royal",
+   "model": "stylized_desert_house",
+   "pos": [
+    42,
+    -100
+   ],
+   "size": 11
+  },
+  {
+   "id": "E1",
+   "type": "elder",
+   "model": "hut1",
+   "pos": [
+    92,
+    -44
+   ],
+   "size": 8
+  },
+  {
+   "id": "E2",
+   "type": "elder",
+   "model": "hut4",
+   "pos": [
+    112,
+    -12
+   ],
+   "size": 8
+  },
+  {
+   "id": "E3",
+   "type": "elder",
+   "model": "hut1",
+   "pos": [
+    108,
+    24
+   ],
+   "size": 8
+  },
+  {
+   "id": "E4",
+   "type": "elder",
+   "model": "hut4",
+   "pos": [
+    84,
+    46
+   ],
+   "size": 8
+  },
+  {
+   "id": "P1",
+   "type": "priest",
+   "model": "hut1",
+   "pos": [
+    130,
+    6
+   ],
+   "size": 9
+  },
+  {
+   "id": "C1",
+   "type": "common",
+   "model": "hut2",
+   "pos": [
+    -38,
+    -46
+   ],
+   "size": 7
+  },
+  {
+   "id": "C2",
+   "type": "common",
+   "model": "hut3",
+   "pos": [
+    -62,
+    -14
+   ],
+   "size": 7
+  },
+  {
+   "id": "C3",
+   "type": "common",
+   "model": "hut2",
+   "pos": [
+    -60,
+    26
+   ],
+   "size": 7
+  },
+  {
+   "id": "C4",
+   "type": "common",
+   "model": "hut3",
+   "pos": [
+    -36,
+    52
+   ],
+   "size": 7
+  },
+  {
+   "id": "C5",
+   "type": "common",
+   "model": "hut2",
+   "pos": [
+    40,
+    -46
+   ],
+   "size": 7
+  },
+  {
+   "id": "C6",
+   "type": "common",
+   "model": "hut3",
+   "pos": [
+    58,
+    -10
+   ],
+   "size": 7
+  },
+  {
+   "id": "C7",
+   "type": "common",
+   "model": "hut2",
+   "pos": [
+    -12,
+    82
+   ],
+   "size": 7
+  },
+  {
+   "id": "C8",
+   "type": "common",
+   "model": "hut3",
+   "pos": [
+    -48,
+    92
+   ],
+   "size": 7
+  },
+  {
+   "id": "C9",
+   "type": "common",
+   "model": "hut4",
+   "pos": [
+    30,
+    96
+   ],
+   "size": 7
+  },
+  {
+   "id": "C10",
+   "type": "common",
+   "model": "hut2",
+   "pos": [
+    -84,
+    66
+   ],
+   "size": 7
+  },
+  {
+   "id": "C11",
+   "type": "common",
+   "model": "hut3",
+   "pos": [
+    -96,
+    -40
+   ],
+   "size": 7
+  },
+  {
+   "id": "C12",
+   "type": "common",
+   "model": "hut2",
+   "pos": [
+    -12,
+    122
+   ],
+   "size": 7
+  },
+  {
+   "id": "C13",
+   "type": "common",
+   "model": "hut4",
+   "pos": [
+    -78,
+    112
+   ],
+   "size": 7
+  },
+  {
+   "id": "C14",
+   "type": "common",
+   "model": "hut3",
+   "pos": [
+    -100,
+    8
+   ],
+   "size": 7
+  },
+  {
+   "id": "A0",
+   "type": "opening",
+   "model": "hut1",
+   "pos": [
+    78,
+    112
+   ],
+   "size": 8
+  }
+ ],
+ "props": [
+  {
+   "kind": "shrine",
+   "pos": [
+    140,
+    -22
+   ]
+  },
+  {
+   "kind": "market",
+   "pos": [
+    14,
+    60
+   ],
+   "stalls": 6
+  },
+  {
+   "kind": "well",
+   "pos": [
+    -150,
+    38
+   ]
+  },
+  {
+   "kind": "acacia",
+   "pos": [
+    0,
+    0
+   ]
+  },
+  {
+   "kind": "baobab",
+   "pos": [
+    -138,
+    62
+   ]
+  },
+  {
+   "kind": "baobab",
+   "pos": [
+    -128,
+    -48
+   ]
+  }
+ ],
+ "linePath": [
+  "A0",
+  "acacia",
+  "C5",
+  "C6",
+  "E1",
+  "P1",
+  "E2",
+  "E3",
+  "E4",
+  "C9",
+  "C12",
+  "C7",
+  "C8",
+  "C13",
+  "C10",
+  "C4",
+  "C3",
+  "C14",
+  "C2",
+  "C11",
+  "C1",
+  "R1",
+  "R2",
+  "R3",
+  "well"
+ ]
+}
