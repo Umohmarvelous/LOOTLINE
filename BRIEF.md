@@ -26,6 +26,8 @@ Read all of it before touching code. When this file and an older note disagree, 
   1. what was just built, with images;
   2. which build or phase is next;
   3. the settings for it: model and effort level (for example Opus 5.5 at xhigh, or max).
+- **Playable from the start (owner, 14 Dec).** Next, with the owner's yes, build a minimal walking skeleton: index.html → PLAY screen → walk Ajire around the current terrain and village, with placeholder art. After that, `npm run dev` (port 5181) must always run. Each stop gives the owner the URL and the controls.
+- **Screens are allowed.** OpenGame's "static" rule means static files with index.html at the root and no server; menus, settings and modals are fine (§12b stays).
 
 ---
 
