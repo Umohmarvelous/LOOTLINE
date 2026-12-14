@@ -22,6 +22,10 @@ Read all of it before touching code. When this file and an older note disagree, 
   the opening film and the terrain merge, and back to xhigh afterwards. We can't change it ourselves, so say it in one line
   at the start of each piece. Keep usage lean: no subagents unless needed, small file reads, batch tool calls, short replies.
 - Owner prefers short replies, plain words, one task at a time.
+- **Approval gate (owner's standing rule, 14 Dec).** Never start the next step or phase without the owner's yes. At every stop, tell the owner three things:
+  1. what was just built, with images;
+  2. which build or phase is next;
+  3. the settings for it: model and effort level (for example Opus 5.5 at xhigh, or max).
 
 ---
 
