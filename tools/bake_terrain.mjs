@@ -187,16 +187,42 @@ const border = [];
 for (let v = 0; v < nv; v++) { const x = gPos[v * 3], z = gPos[v * 3 + 2]; if (Math.abs(Math.abs(x) - half) < 1e-3 || Math.abs(Math.abs(z) - half) < 1e-3) border.push({ v, t: perim(x, z), x, y: gPos[v * 3 + 1], z }); }
 border.sort((a, b) => a.t - b.t);
 const squareAt = (t, s) => { const u = t % 1, e = Math.floor(t) % 4; return e === 0 ? [-s + 2 * s * u, -s] : e === 1 ? [s, -s + 2 * s * u] : e === 2 ? [s - 2 * s * u, s] : [-s, s - 2 * s * u]; };
+// Mesas and spires on the horizon (BRIEF §10 locked look: dark silhouetted cliffs and mesas, "The return of IFE").
+// [azimuth° from north, distance m, top radius m, cliff width m, top height m]; the sunset side (NW) gets the most.
+// The sun sets at bearing SUNSET (src/world/sky.ts): tall mesas stand either side of it and the horizon under the sun
+// is a low, hazy plain, so the disc stays in view from the village (targets F1–F4).
+const SUNSET = 318;
+const MESAS = [[296, 760, 95, 38, 120], [302, 1100, 160, 50, 175], [338, 820, 70, 30, 105], [284, 1250, 210, 60, 205],
+  [350, 1350, 130, 45, 190], [12, 980, 120, 45, 150], [205, 1100, 150, 50, 160], [118, 950, 100, 40, 135], [250, 1500, 260, 70, 230]];
+const SPIRES = [[293, 1450, 120, 300], [334, 1600, 100, 265], [60, 1350, 130, 240], [235, 1400, 140, 280]];
+const pol = (az, d) => [Math.sin((az * Math.PI) / 180) * d, -Math.cos((az * Math.PI) / 180) * d];
+const landmarks = (x, z) => {
+  let y = 0;
+  for (const [az, d, R, w, h] of MESAS) {
+    const [mx, mz] = pol(az, d), dd = Math.hypot(x - mx, z - mz) + noise(x / 60, z / 60) * w * 0.6;
+    const top = h * (1 - fbm(x / 80, z / 80, 2) * 0.05);
+    y = Math.max(y, top * (1 - smooth(R, R + w, dd)) + (h * 0.35) * (1 - smooth(R + w, R + w * 3.5, dd)));
+  }
+  for (const [az, d, R, h] of SPIRES) {
+    const [mx, mz] = pol(az, d), dd = Math.hypot(x - mx, z - mz);
+    y = Math.max(y, h * Math.pow(Math.max(0, 1 - dd / R), 1.5) * (0.8 + 0.2 * ridged(x / 40, z / 40, 2)));
+  }
+  return y;
+};
 const far = (x, z) => { // backdrop mountains beyond the map: big ridges with the river valley carried through
   const r = Math.max(Math.abs(x), Math.abs(z));
-  const big = ridged(x / 520, z / 520, 4) * 210 + fbm(x / 190, z / 190, 4) * 45 + ridged(x / 110, z / 110, 3) * 18;
-  let y = lerp(50, big, smooth(380, 1200, r)) + smooth(300, 700, r) * 20;
+  const big = ridged(x / 520, z / 520, 4) * 150 + fbm(x / 190, z / 190, 4) * 35 + ridged(x / 110, z / 110, 3) * 14;
+  let y = Math.max(lerp(50, big, smooth(380, 1200, r)) + smooth(300, 700, r) * 20, landmarks(x, z) * smooth(450, 650, r));
+  // Low ground toward the sunset: within ±8° of its bearing everything beyond the map's own rim drops to about a fifth,
+  // easing back by ±20°, so the sun stays in view over the rim (about 4–5° up from the village).
+  const dAz = Math.abs(((((Math.atan2(x, -z) * 180) / Math.PI - SUNSET) % 360) + 540) % 360 - 180);
+  y *= lerp(lerp(0.2, 1, smooth(8, 20, dAz + noise(x / 300, z / 300) * 3)), 1, 1 - smooth(305, 340, r));
   const dr = Math.abs(x - TER.riverX(z));
   y = lerp(y, -3 + smooth(300, 1600, r) * 12, (1 - smooth(18, 90 + r * 0.06, dr)) * 0.92);
   return y;
 };
-const rings = [half, 318, 345, 390, 460, 560, 700, 900, 1180, 1550, 2100];
-const RN = 288;
+const rings = [half, 318, 345, 390, 460, 560, 650, 740, 830, 930, 1040, 1160, 1290, 1430, 1580, 1750, 2100];
+const RN = 520;
 const mPos = [], mIdx = [];
 for (const b of border) mPos.push(b.x, b.y, b.z);
 const ringStart = [0];

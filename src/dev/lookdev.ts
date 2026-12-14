@@ -1,22 +1,31 @@
 // Look-dev village: the baked terrain, sky, river and the placed village, with named camera shots for the design
-// renders and the X video. URL: ?look=dawn|golden&shot=<name>[&hires=1][&fly=<name>]
+// renders and the X video. URL: ?look=o1|o2|o3&shot=<name>[&cam=x,y,z,tx,ty,tz,fov,haze][&hires=1][&fly=<name>]
+// [&post=0][&village=0][&grass=0][&motes=0][&fire=0]
 // Without ?capture it runs live with a slow orbit, so `npm run dev` always shows the current world.
 import * as THREE from "three";
 import { createRenderer, countTriangles } from "../render/renderer";
 import { createPost } from "../render/post";
 import { loadTerrain } from "../world/terrain";
-import { createSky, LOOKS, sunDirection } from "../world/sky";
+import { createSky, LOOKS, sunDirection, atmosOf, gradeOf } from "../world/sky";
 import { makeWaterMaterial } from "../world/water";
 import { buildVillage } from "../world/village";
 import { createGrass } from "../world/grass";
+import { createMotes } from "../world/particles";
+import { createFirelight } from "../world/firelight";
 import { exposeCapture, caption } from "./capture";
-import layout from "../world/layout.json";
 
-type Shot = { pos: [number, number, number]; at: [number, number, number]; fov?: number; fog?: number };
-// Camera heights are above the ground under the camera (y) and the target (at[1]).
+type Shot = { pos: [number, number, number]; at: [number, number, number]; fov?: number; haze?: number };
+// Camera heights are above the ground under the camera (y) and the target (at[1]). haze scales the look's density.
 export const SHOTS: Record<string, Shot> = {
-  overview: { pos: [175, 95, 235], at: [-5, 0, -15], fov: 45, fog: 0.0007 },
-  top: { pos: [0, 520, 0.01], at: [0, 0, 0], fov: 60, fog: 0.0004 },
+  // The three views of the look options (plan page): the Acacia against the sun, a lit doorway, the village from above.
+  look_acacia: { pos: [40, 1.7, 30], at: [-15, 7, -30], fov: 45 },
+  look_door: { pos: [-25.9, 1.7, -39], at: [-38, 2.2, -46], fov: 50 },
+  look_village: { pos: [150, 40, 150], at: [-40, 0, -60], fov: 40, haze: 0.6 },
+  hero: { pos: [30, 1.7, 46], at: [0, 6.5, 0], fov: 60 },
+  lane: { pos: [-38, 1.8, 28], at: [-84, 2.5, 66], fov: 60 },
+  sunset_over: { pos: [70, 38, 150], at: [-30, 4, -40], fov: 52, haze: 0.8 },
+  overview: { pos: [175, 95, 235], at: [-5, 0, -15], fov: 45, haze: 0.5 },
+  top: { pos: [0, 520, 0.01], at: [0, 0, 0], fov: 60, haze: 0.15 },
   spawn: { pos: [64, 1.75, 108], at: [0, 4, 4], fov: 62 },
   acacia: { pos: [19, 2.2, 21], at: [0, 5.5, 0], fov: 60 },
   river: { pos: [-118, 4, 78], at: [-165, -1, 30], fov: 55 },
@@ -43,19 +52,29 @@ export async function start(p: URLSearchParams): Promise<void> {
   if (village) scene.add(village.group);
   const grass = p.get("grass") === "0" ? null : await createGrass(terrain);
   if (grass) scene.add(grass.mesh);
+  const motes = p.get("motes") === "0" ? null : createMotes();
+  if (motes) scene.add(motes.points);
+  const fire = village && p.get("fire") !== "0" ? createFirelight(village.doors) : null;
+  if (fire) scene.add(fire.group);
   const fwd = new THREE.Vector3();
 
-  const lookName = p.get("look") ?? "golden";
-  const look = LOOKS[lookName] ?? LOOKS.golden;
+  const lookName = p.get("look") ?? "o2";
+  const look = LOOKS[lookName] ?? LOOKS.o2;
   sky.apply(look, new THREE.Vector3(0, 0, 0));
   const sd = sunDirection(look);
   water.uniforms.uSunDir.value.copy(sd);
   water.uniforms.uSunCol.value.copy(sky.uniforms.uSunCol.value);
   water.uniforms.uSky.value.copy(sky.uniforms.uZenith.value);
-  water.uniforms.uHorizon.value.copy(sky.uniforms.uHorizon.value);
-  water.uniforms.uLight.value = lookName === "dawn" ? 0.7 : 1.0;
+  water.uniforms.uHorizon.value.copy(sky.uniforms.uHorizonSun.value);
+  water.uniforms.uLight.value = 0.75;
+  motes?.set({ sunDir: sd, ember: look.embers });
+  fire?.set({ fire: look.fire });
 
   const post = createPost(renderer, scene, camera);
+  const atmos = atmosOf(look);
+  post.atmos.set(atmos);
+  post.setGrade(gradeOf(look));
+  post.setExposure(look.exposure);
   renderer.info.autoReset = false;
   const ground = (x: number, z: number) => terrain.heightAt(x, z);
   const setShot = (s: Shot) => {
@@ -63,12 +82,13 @@ export async function start(p: URLSearchParams): Promise<void> {
     camera.lookAt(s.at[0], ground(s.at[0], s.at[2]) + s.at[1], s.at[2]);
     camera.fov = s.fov ?? 60;
     camera.updateProjectionMatrix();
-    (scene.fog as THREE.FogExp2).density = s.fog ?? look.fogDensity;
+    post.atmos.set({ ...atmos, density: atmos.density * (s.haze ?? 1) });
   };
   // A fly: lerp between two shots over the clip (used for the X video fly-ins).
   const flyTo = p.get("fly");
-  const shotName = p.get("shot") ?? "overview";
-  const fromShot = SHOTS[shotName] ?? SHOTS.overview;
+  const shotName = p.get("shot") ?? "hero";
+  const cam = p.get("cam")?.split(",").map(Number);
+  const fromShot: Shot = cam ? { pos: [cam[0], cam[1], cam[2]], at: [cam[3], cam[4], cam[5]], fov: cam[6] || 60, haze: cam[7] || 1 } : SHOTS[shotName] ?? SHOTS.hero;
   const toShot = flyTo ? SHOTS[flyTo] : null;
   const dur = Number(p.get("dur") || 6);
   const ease = (t: number) => t * t * (3 - 2 * t);
@@ -76,19 +96,25 @@ export async function start(p: URLSearchParams): Promise<void> {
     pos: a.pos.map((v, i) => v + (b.pos[i] - v) * t) as [number, number, number],
     at: a.at.map((v, i) => v + (b.at[i] - v) * t) as [number, number, number],
     fov: (a.fov ?? 60) + ((b.fov ?? 60) - (a.fov ?? 60)) * t,
-    fog: a.fog !== undefined || b.fog !== undefined ? (a.fog ?? look.fogDensity) + ((b.fog ?? look.fogDensity) - (a.fog ?? look.fogDensity)) * t : undefined,
+    haze: (a.haze ?? 1) + ((b.haze ?? 1) - (a.haze ?? 1)) * t,
   });
   const title = p.get("title");
   if (title) caption(`${title}${p.get("sub") ? `<br><span style="font-weight:400;font-size:18px;opacity:.85">${p.get("sub")}</span>` : ""}`);
 
+  const tick = (t: number) => {
+    water.uniforms.uTime.value = t;
+    sky.uniforms.uTime.value = t;
+    village?.update(camera);
+    if (grass) { camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize(); grass.place(camera.position.clone().addScaledVector(fwd, 40)); grass.setTime(t); }
+    motes?.update(t, camera);
+    fire?.update(t, camera);
+    renderer.info.reset();
+    if (p.get("post") === "0") renderer.render(scene, camera); else post.render(t);
+  };
   const frame = (t: number) => {
     if (toShot) setShot(lerpShot(fromShot, toShot, ease(Math.min(1, t / dur))));
     else setShot(fromShot);
-    water.uniforms.uTime.value = t;
-    village?.update(camera);
-    if (grass) { camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize(); grass.place(camera.position.clone().addScaledVector(fwd, 40)); grass.setTime(t); }
-    renderer.info.reset();
-    if (p.get("post") === "0") renderer.render(scene, camera); else post.render(t);
+    tick(t);
   };
   addEventListener("resize", () => {
     renderer.setSize(innerWidth, innerHeight);
@@ -109,10 +135,7 @@ export async function start(p: URLSearchParams): Promise<void> {
       const a = t * 0.04, r = 210;
       camera.position.set(Math.cos(a) * r, 80, Math.sin(a) * r);
       camera.lookAt(0, 0, 0);
-      water.uniforms.uTime.value = t;
-      village?.update(camera);
-      post.render(t);
+      tick(t);
     });
   }
-  void layout;
 }

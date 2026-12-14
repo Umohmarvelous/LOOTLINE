@@ -23,7 +23,47 @@ const WALLS: Record<string, number[][]> = {
 
 function rng(seed: number) { return () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }; }
 
-export interface Village { group: THREE.Group; update(camera: THREE.Camera): void; stats(): Record<string, number> }
+/** A doorway in world space: centre of the opening, outward normal, size in metres. */
+export interface Door { pos: THREE.Vector3; normal: THREE.Vector3; width: number; height: number; bottom: number }
+
+/**
+ * Finds a house model's doorway by raycasting its geometry from outside at hip height: the wall radius from rays
+ * beside the door, then the angles and heights where a ray gets past the wall. Model space, metres.
+ */
+function measureDoor(geo: THREE.BufferGeometry, local: THREE.Matrix4, yawDeg: number) {
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  mesh.matrixAutoUpdate = false;
+  mesh.matrix.copy(local);
+  mesh.matrixWorld.copy(local);
+  const rc = new THREE.Raycaster();
+  const FAR = 16;
+  const dirAt = (deg: number) => { const a = THREE.MathUtils.degToRad(deg); return new THREE.Vector3(Math.sin(a), 0, Math.cos(a)); };
+  const hitR = (deg: number, y: number) => {
+    const d = dirAt(deg);
+    rc.set(d.clone().multiplyScalar(FAR).setY(y), d.clone().negate());
+    rc.far = FAR * 2;
+    const h = rc.intersectObject(mesh, false)[0];
+    return h ? FAR - h.distance : -FAR;
+  };
+  const side = [-50, -35, 35, 50].map((o) => hitR(yawDeg + o, 1)).filter((r) => r > 0.8).sort((a, b) => a - b);
+  const R = side.length ? side[Math.floor(side.length / 2)] : 3;
+  const open = (deg: number, y = 1) => hitR(deg, y) < R - 0.7;
+  let c = yawDeg;
+  if (!open(c)) for (let o = 1; o <= 20; o++) { if (open(yawDeg + o)) { c = yawDeg + o; break; } if (open(yawDeg - o)) { c = yawDeg - o; break; } }
+  let lo = 0, hi = 0;
+  while (lo < 40 && open(c - lo - 1)) lo++;
+  while (hi < 40 && open(c + hi + 1)) hi++;
+  const centre = c + (hi - lo) / 2, half = THREE.MathUtils.degToRad((lo + hi) / 2 + 0.5);
+  let top = 1, bottom = 1;
+  while (top < 4 && open(centre, top + 0.05)) top += 0.05;
+  while (bottom > 0.02 && open(centre, bottom - 0.05)) bottom -= 0.05;
+  const rad = THREE.MathUtils.degToRad(centre);
+  // Radius at the door itself (the frame can stand proud of the wall).
+  const rd = Math.max(...[-1, 1].map((s) => hitR(centre + s * ((lo + hi) / 2 + 2), 1)).filter((r) => r > 0.8), R * 0.9);
+  return { r: rd, yaw: rad, width: 2 * R * Math.sin(half), top, bottom, found: open(centre) };
+}
+
+export interface Village { group: THREE.Group; doors: Door[]; update(camera: THREE.Camera): void; stats(): Record<string, unknown> }
 
 export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terrain): Promise<Village> {
   const loader = gltfLoader(renderer);
@@ -50,6 +90,8 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
   // ---- houses ----
   const lods: { near: THREE.InstancedMesh; far: THREE.InstancedMesh; pos: THREE.Vector3[]; mats: THREE.Matrix4[] }[] = [];
   const counts: Record<string, number> = {};
+  const doors: Door[] = [];
+  const doorInfo: Record<string, ReturnType<typeof measureDoor>> = {};
   const rnd = rng(7);
   for (const model of [...huts, "stylized_desert_house"]) {
     const bs = layout.buildings.filter((b) => b.model === model);
@@ -75,6 +117,16 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
       const c = pal[Math.floor(rnd() * pal.length)];
       const col = new THREE.Color(c[0], c[1], c[2]);
       near.setColorAt(i, col); far.setColorAt(i, col);
+    });
+    const d = measureDoor(nearSrc.geometry, near.userData.local, DOOR[model]);
+    if (!d.found) console.warn(`village: no doorway found on ${model}`);
+    doorInfo[model] = d;
+    mats.forEach((m) => {
+      const out = new THREE.Vector3(Math.sin(d.yaw), 0, Math.cos(d.yaw));
+      const pos = new THREE.Vector3().copy(out).multiplyScalar(d.r).setY((d.top + d.bottom) / 2).applyMatrix4(m);
+      const normal = out.transformDirection(m);
+      const s = new THREE.Vector3().setFromMatrixScale(m).x;
+      doors.push({ pos, normal, width: d.width * s, height: (d.top - d.bottom) * s, bottom: d.bottom * s });
     });
     group.add(near, far);
     lods.push({ near, far, mats, pos: mats.map((m) => new THREE.Vector3().setFromMatrixPosition(m)) });
@@ -149,6 +201,9 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
       L.near.instanceMatrix.needsUpdate = L.far.instanceMatrix.needsUpdate = true;
     }
   };
-  const stats = () => ({ houses: layout.buildings.length, acacias: acacias.length + 1, baobabs: baobabs.length, ...counts });
-  return { group, update, stats };
+  const stats = () => ({
+    houses: layout.buildings.length, acacias: acacias.length + 1, baobabs: baobabs.length, ...counts,
+    doors: Object.fromEntries(Object.entries(doorInfo).map(([k, d]) => [k, `r ${d.r.toFixed(2)} yaw ${THREE.MathUtils.radToDeg(d.yaw).toFixed(0)} w ${d.width.toFixed(2)} ${d.bottom.toFixed(2)}–${d.top.toFixed(2)}${d.found ? "" : " NOT FOUND"}`])),
+  });
+  return { group, doors, update, stats };
 }

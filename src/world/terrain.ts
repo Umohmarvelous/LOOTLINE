@@ -61,6 +61,7 @@ uniform sampler2D uMacro;
 uniform sampler2D uSplat;
 uniform float uTile[5];
 uniform float uMapSize;
+uniform vec3 uTint;
 varying vec3 vWPos;
 varying vec3 vWNrm;
 float gRough; vec3 gN; float gAO;
@@ -122,7 +123,7 @@ vec4 alb = vec4(0.0); vec4 nrm = vec4(0.0);
 for (int i = 0; i < 5; i++) { float k = b[i] / max(bsum, 1e-4); alb += A[i] * k; nrm += Nm[i] * k; }
 float blotch = texture(uAlb, vec3(vWPos.xz / 113.0, 1.0)).g;
 alb.rgb *= 0.84 + 0.32 * blotch;
-diffuseColor.rgb = alb.rgb * 1.12 * mix(1.0, mAO, 0.5) * mix(1.0, nrm.b, 0.22);
+diffuseColor.rgb = alb.rgb * 1.12 * mix(1.0, mAO, 0.5) * mix(1.0, nrm.b, 0.22) * uTint;
 gRough = mix(0.8, 1.0, alb.a);
 vec2 dn = (nrm.rg * 2.0 - 1.0) * (1.0 - farK * 0.6);
 gN = normalize(mN + vec3(dn.x, 0.0, -dn.y) * 0.9);
@@ -138,12 +139,15 @@ reflectedLight.indirectDiffuse *= ambientOcclusion;
 #endif
 `;
 
+/** Look tint on the ground and mountain albedo (linear multiplier), set per look by src/world/sky.ts. */
+export const GROUND_TINT = { value: new THREE.Color(1, 1, 1) };
+
 export function makeGroundMaterial(o: { albedo: THREE.Texture; normal: THREE.Texture; macro?: THREE.Texture; splat?: THREE.Texture; mountain?: boolean; meshNormals?: boolean; mapSize: number }): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
   const uniforms = {
     uAlb: { value: o.albedo }, uNrm: { value: o.normal },
     uMacro: { value: o.macro ?? null }, uSplat: { value: o.splat ?? null },
-    uTile: { value: TILE }, uMapSize: { value: o.mapSize },
+    uTile: { value: TILE }, uMapSize: { value: o.mapSize }, uTint: GROUND_TINT,
   };
   const defines: Record<string, string> = {};
   if (o.mountain) defines.MOUNTAIN = "";

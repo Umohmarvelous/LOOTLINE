@@ -13,7 +13,7 @@
  "splat": "splat.ktx2",
  "tris": {
   "ground": 28999,
-  "mountains": 5991,
+  "mountains": 16639,
   "river": 4200,
   "highres": 2880000
  },
@@ -23,7 +23,7 @@
   "maxVillage": 1.132
  },
  "bytes": {
-  "glb": 235188,
+  "glb": 288660,
   "macro": 1087604,
   "splat": 522928,
   "height": 722402

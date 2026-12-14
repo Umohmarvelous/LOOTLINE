@@ -6,12 +6,16 @@ import * as THREE from "three";
 
 export const PAINT = { mud: "#C68B59", thatch: "#B98A4A", wood: "#6B4226", stone: "#8A7F72", floor: "#8B5A32" };
 
+/** Look tint on hut walls, thatch and wood (linear multiplier), set per look by src/world/sky.ts. */
+export const WALL_TINT = { value: new THREE.Color(1, 1, 1) };
+
 export function makePaintMaterial(albedo: THREE.Texture): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.92, metalness: 0 });
   const cols = [PAINT.mud, PAINT.thatch, PAINT.wood, PAINT.stone, PAINT.floor].map((c) => new THREE.Color(c));
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uAlb = { value: albedo };
     sh.uniforms.uCol = { value: cols };
+    sh.uniforms.uTint = WALL_TINT;
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nattribute vec4 _paint;\nvarying vec4 vPaint;\nvarying vec3 vObj;\nvarying vec3 vObjN;\nvarying float vInst;")
       .replace("#include <begin_vertex>", `#include <begin_vertex>
@@ -23,7 +27,7 @@ export function makePaintMaterial(albedo: THREE.Texture): THREE.MeshStandardMate
         #endif`);
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", /* glsl */ `#include <common>
-        uniform highp sampler2DArray uAlb; uniform vec3 uCol[5];
+        uniform highp sampler2DArray uAlb; uniform vec3 uCol[5]; uniform vec3 uTint;
         varying vec4 vPaint; varying vec3 vObj; varying vec3 vObjN; varying float vInst;
         float lum(vec4 c){ return dot(c.rgb, vec3(0.3, 0.55, 0.15)); }
         float tri(float layer, vec3 p, vec3 n, float s){
@@ -56,7 +60,7 @@ export function makePaintMaterial(albedo: THREE.Texture): THREE.MeshStandardMate
         }
         float up = clamp(normalize(vObjN).y, 0.0, 1.0);
         base *= mix(0.5, 1.07, ao) * (0.93 + 0.14 * up);
-        diffuseColor.rgb = base;`)
+        diffuseColor.rgb = base * uTint;`)
       .replace("#include <color_fragment>", "")
       .replace("#include <aomap_fragment>", "reflectedLight.indirectDiffuse *= mix(0.4, 1.0, vPaint.x);");
   };
