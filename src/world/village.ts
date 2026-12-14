@@ -88,7 +88,22 @@ function measureDoor(geo: THREE.BufferGeometry, local: THREE.Matrix4, yawDeg: nu
   return { r: rd, yaw: rad, width: 2 * R * Math.sin(half), top, bottom, found: open(centre) };
 }
 
-export interface Village { group: THREE.Group; doors: Door[]; update(camera: THREE.Camera): void; stats(): Record<string, unknown> }
+/** A round obstacle on the ground (house wall, tree trunk, landmark): centre and radius in metres. */
+export interface Collider { x: number; z: number; r: number }
+export interface Village { group: THREE.Group; doors: Door[]; colliders: Collider[]; update(camera: THREE.Camera): void; stats(): Record<string, unknown> }
+
+/**
+ * Radius of a mesh near its base (model space): the given quantile of the horizontal distances of the vertices in the
+ * bottom `below` metres. Trunks use a middle quantile so root flares and low branches do not make the wall too wide.
+ */
+function baseRadius(m: THREE.Mesh, local: THREE.Matrix4, below: number, q: number): number {
+  const p = m.geometry.attributes.position, v = new THREE.Vector3(), rs: number[] = [];
+  let minY = Infinity;
+  for (let i = 0; i < p.count; i++) minY = Math.min(minY, v.fromBufferAttribute(p, i).applyMatrix4(local).y);
+  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(local); if (v.y - minY < below) rs.push(Math.hypot(v.x, v.z)); }
+  rs.sort((a, b) => a - b);
+  return rs.length ? rs[Math.floor((rs.length - 1) * q)] : 0.5;
+}
 
 export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terrain, opts: { royalScale?: number } = {}): Promise<Village> {
   const loader = gltfLoader(renderer);
@@ -117,6 +132,8 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
   const counts: Record<string, number> = {};
   const doors: Door[] = [];
   const doorInfo: Record<string, ReturnType<typeof measureDoor>> = {};
+  const colliders: Collider[] = [];
+  const at = (m: THREE.Matrix4) => { const p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(); m.decompose(p, q, sc); return { x: p.x, z: p.z, s: sc.x }; };
   const rnd = rng(7);
   for (const model of [...huts, "stylized_desert_house"]) {
     const bs = layout.buildings.filter((b) => b.model === model);
@@ -137,6 +154,9 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
     const d = measureDoor(src[0].geometry, local(src[0]), DOOR[model], DOOR_Y[model] ?? 1, DOOR_FIXED[model]);
     if (!d.found) console.warn(`village: no doorway found on ${model}`);
     doorInfo[model] = d;
+    // Walls: the round huts by their wall radius at hip height; the boxy royal house by most of its half-width.
+    const wallR = royalHouse ? baseRadius(src[0], local(src[0]), 1.0, 0.75) : baseRadius(src[0], local(src[0]), 1.5, 0.5);
+    mats.forEach((m) => { const c = at(m); colliders.push({ x: c.x, z: c.z, r: wallR * c.s }); });
     mats.forEach((m) => {
       const out = new THREE.Vector3(Math.sin(d.yaw), 0, Math.cos(d.yaw));
       const pos = new THREE.Vector3().copy(out).multiplyScalar(d.r).setY((d.top + d.bottom) / 2).applyMatrix4(m);
@@ -155,9 +175,12 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
     return o;
   };
   addSingle(acacia.scene, layout.acacia[0], layout.acacia[1], 200, 1.0, 0.25);
+  const sceneR = (o: THREE.Object3D) => { const b = new THREE.Box3().setFromObject(o); return Math.min(b.max.x - b.min.x, b.max.z - b.min.z) / 2; };
+  colliders.push({ x: layout.deepWell[0], z: layout.deepWell[1], r: sceneR(well.scene) * 0.9 });
   addSingle(well.scene, layout.deepWell[0], layout.deepWell[1], faceCentre(layout.deepWell[0], layout.deepWell[1], "hut1") + 180, 1.0, 0.05);
   const sh = layout.props.find((p) => p.kind === "shrine")!;
   addSingle(shrine.scene, sh.pos[0], sh.pos[1], faceCentre(sh.pos[0], sh.pos[1], "hut1"), 1.0, 0.05);
+  colliders.push({ x: sh.pos[0], z: sh.pos[1], r: sceneR(shrine.scene) * 0.85 });
 
   // ---- trees: baobabs from the layout + a few more; acacias along the streets and out on the savanna ----
   const tr = rng(11);
@@ -190,12 +213,15 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
   }
   const treeSet = (gl: THREE.Object3D, mats: THREE.Matrix4[]) => {
     const src = ["lod0", "lod1", "lod2"].map((n) => firstMesh(gl, n) ?? firstMesh(gl));
+    const trunk = baseRadius(src[0], local(src[0]), 1.2, 0.35);
+    mats.forEach((m) => { const c = at(m); colliders.push({ x: c.x, z: c.z, r: Math.max(0.25, trunk * c.s) }); });
     const set = new LodSet(TREE_LOD.map((maxDist, k) => ({ geometry: src[k].geometry, local: local(src[k]), maxDist })), src[0].material as THREE.Material, mats, undefined, { geometry: src[1].geometry, local: local(src[1]) });
     group.add(set.group);
     return set;
   };
   sets.baobab = treeSet(baobab.scene, baobabs);
   sets.acacia = treeSet(acacia.scene, acacias);
+  { const src = firstMesh(acacia.scene, "lod0") ?? firstMesh(acacia.scene); colliders.push({ x: layout.acacia[0], z: layout.acacia[1], r: baseRadius(src, local(src), 1.2, 0.35) }); }
 
   const frustum = new THREE.Frustum(), pv = new THREE.Matrix4();
   const update = (camera: THREE.Camera) => {
@@ -208,5 +234,5 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
     lodTris: Object.fromEntries(Object.entries(sets).map(([k, v]) => [k, v.drawn])),
     doors: Object.fromEntries(Object.entries(doorInfo).map(([k, d]) => [k, `r ${d.r.toFixed(2)} yaw ${THREE.MathUtils.radToDeg(d.yaw).toFixed(0)} w ${d.width.toFixed(2)} ${d.bottom.toFixed(2)}–${d.top.toFixed(2)}${d.found ? "" : " NOT FOUND"}`])),
   });
-  return { group, doors, update, stats };
+  return { group, doors, colliders, update, stats };
 }

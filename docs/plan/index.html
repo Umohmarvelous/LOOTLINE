@@ -35,7 +35,7 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
   <span class="tag">OpenGame Jam #1 entry</span>
   <h1>LOOTLINE: The Last Line-Keeper</h1>
   <p>Ajire wakes after twenty years and reclaims his village house by house. With his mother Valin's dagger he binds the glowing Line, ties knots, summons guards and holds off the Eleni.</p>
-  <div class="now"><b>Building now:</b> <span id="nowText">Done: Terrain Phase 2 in version 1 of the locked look, across the whole village. Pictures and numbers under "Terrain Phase 2" below. Waiting for your yes to start the next step.</span><br><span class="mut">Next build: Playable from the start · Opus 5.5 · effort xhigh</span></div>
+  <div class="now"><b>Building now:</b> <span id="nowText">Done: Playable from the start. Run <code>npm run dev</code> in the LOOTLINE folder and open <b>http://localhost:5181</b>, press PLAY. WASD walk · mouse look · Shift run · Space dodge roll · Esc pause. Starting next: the realism pass (your rocks, grass, plants and trees; a less orange look).</span><br><span class="mut">Next build: Realism pass with your assets · Opus 5.5 · effort xhigh</span></div>
   <div class="mut">Entries close in</div><div class="clock" id="clock">…</div><div class="mut">Sat 19 Dec, 09:00 WAT · final deploy by Fri 18 Dec evening</div>
  </div>
  <img src="img/map_v1.jpg" alt="Top-down village map: flat village round the Acacia, royal district raised north, river and Deep Well west, mountains at the edge">
@@ -68,6 +68,22 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
 
 
 <section><div class="w">
+ <h2>Play it now</h2>
+ <p class="mut">Run <code>npm run dev</code> in the LOOTLINE folder, open <b>http://localhost:5181</b> and press PLAY. Ajire is a stand-in figure for now. He starts at the door of his hut and can walk the whole village. Houses, trees, the well and the shrine block him; he can wade the river's shallows but not cross the channel; the mountains stop him 232 m from the Acacia.</p>
+ <div class="sg" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))"><img src="img/play_walk.jpg" alt="Ajire walking from his hut toward the village" loading="lazy"><img src="img/play_acacia.jpg" alt="Ajire under the Acacia Tree" loading="lazy"><img src="img/play_river.jpg" alt="Ajire wading at the river's edge" loading="lazy"></div>
+ <p><b>Controls:</b> WASD walk · mouse look (click PLAY to lock the mouse; if the browser refuses, drag to look) · Shift run · Space dodge roll · Esc pause. Add <code>?fps</code> to the address to see the frame rate. Frame cost while walking: 89k–168k triangles, 48–53 draw calls.</p>
+ <h3>Your question: what from your folder is in the game</h3>
+ <ul>
+  <li><b>Ground shape:</b> from your "3D Desert Terrain" file. It is cut and shrunk to 600 m, and its bumps are softened; the village is flattened, the river is cut and the royal ground is raised with terrain.glb's hills (the map you approved).</li>
+  <li><b>Mountains:</b> not from your files. The ring of hills, the mesas and the spires are made in code.</li>
+  <li><b>Ground surface:</b> your scans (dry_ground, mud_cracked, sand, rocks_ground), but with a dark red tint baked in for version 1. That is why it looks flat.</li>
+  <li><b>Not used yet:</b> your rocks (river rocks, boulders, cliff, stones, rubble, stylized rocks), grass packs, grass_medium_02, plants kit, TreeF4, pots, village elements, sign, tree stump. Today's trees are the Meshy acacia and baobab, and the grass is drawn in code.</li>
+  <li><b>The orange</b> is in the game, not just the pictures: sun, haze, light and the baked tints all push orange.</li>
+ </ul>
+ <p>The next build fixes all of this: your rocks, grass, plants and trees placed across the map, real mountains, the ground in its true colours, and two or three less-orange looks you can switch between in the game (pictures here first).</p>
+</div></section>
+
+<section><div class="w">
  <h2>Terrain Phase 2: what was built</h2>
  <p class="mut"><b>Now in your chosen look: version 1, Blood sunset.</b> All pictures are real in-game renders. The village is still bare (no pots, fences, fires or people yet). Before/after: the 2.88M-triangle surface vs the 29,000-triangle game mesh with its baked normal map.</p>
  <div class="gal g169" id="gal2"></div>
@@ -88,7 +104,7 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
 <section><div class="w">
  <h2>Waiting on the owner</h2>
  <ul class="todo">
-  <li><b>Royal houses twice the size</b>: yes or no (pictures under "Terrain Phase 2").</li>
+  <li><b>Royal houses:</b> you will send a bigger royal house model; it goes in when it arrives.</li>
   <li>Village props (pots, fences, granaries, rocks, street fires) to fill the empty ground: say yes and I'll show options first.</li>
   <li>Doorway card for the huts: every doorway glows now. Making the card solid (a painted, lit interior) would also let interior stripping remove about 45% of house triangles: yes or no.</li>
   <li>Missing asset credits: huts 1–4, stylized_desert_house, grass packs, terrain.glb, Poly Haven confirmations.</li>
@@ -98,7 +114,7 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
  </ul>
 </div></section>
 
-<section class="foot"><div class="w">Updated 14 Dec 2026, 15:45 WAT. The build session republishes this page after every step.</div></section>
+<section class="foot"><div class="w">Updated 14 Dec 2026, 16:40 WAT. The build session republishes this page after every step.</div></section>
 
 <script>{
 const steps=[
@@ -108,7 +124,8 @@ const steps=[
  ["done","Terrain Phase 2: ground and village","Ground 2.88M → 29,000 triangles with a baked normal map, 5 ground layers, river, mountain ring, collider. All 23 houses, the Acacia, well, shrine and trees placed from the map. Look is a placeholder until the style pick. Pictures below.","Opus 5.5 · max"],
  ["done","Look options in the game","The locked look (E2 + crushed blacks + IFE sunset) rendered in the engine in three versions for your pick: sky, sun, haze, tone curve and grade, red earth, hearth glow in the doorways, embers.","Opus 5.5 · max"],
  ["done","Terrain Phase 2 in your chosen look","Version 1 (Blood sunset) across the whole village: red-earth ground and hut colours graded in, every doorway lit (raised huts and royal houses too), royal houses turned to face the Acacia, shrine fringe fixed. Tree and house LODs, culling and cached shadows: 74k–158k triangles a frame, down from 1.05–1.2M. Pictures below.","Opus 5.5 · max"],
- ["next","Playable from the start","PLAY screen → walk Ajire round the village. After this, the game always runs locally (npm run dev, port 5181).","Opus 5.5 · xhigh"],
+ ["done","Playable from the start","PLAY screen → walk Ajire (stand-in figure) round the village: walk, run, dodge roll, third-person camera, collisions with houses, trees, river and the mountain edge. The game now always runs locally: npm run dev, http://localhost:5181.","Opus 5.5 · xhigh"],
+ ["next","Realism pass with your assets","Your rocks, grass packs, plants kit and TreeF4 placed across the map; real rock mountains; the ground scans in their true colours; two or three less-orange looks to switch between in the game, shown here first.","Opus 5.5 · xhigh"],
  ["later","Phase 0: design renders","Pictures of every feature before it is built: styles, hut film shots, rope and dagger, guards, Eleni, HUD, blood overlay, lens.","Opus 5.5 · xhigh"],
  ["later","Screens (BRIEF §12b)","Menu → PLAY → play, settings, pause, profile, how to play, results, credits. Rebuilt fresh with a related but new look. Solo only.","Opus 5.5 · xhigh"],
  ["later","Phase 1: core feel","Controller, camera and lens, gun and dagger, the Line with its glyph shader, drag and repair, first Eleni, blood overlay.","Opus 5.5 · max for the Line shader"],
