@@ -74,6 +74,43 @@ export const LOOKS: SkyLook[] = [
 /** The default look (A). */
 export const LOOK: SkyLook = LOOKS[0];
 
+/**
+ * Dawn (BRIEF §3.6, §10: "dawn, a little dark"; the day brightens toward golden hour as the village gets stronger).
+ * The sun low in the east, cool blue-grey light, a peach horizon, and the dusty haze of the December harmattan
+ * (dry-season dust from the Sahara that pales the sky across the West African savanna). Not in the L cycle yet: shown
+ * on the plan page first.
+ */
+export const DAWN: SkyLook = {
+  label: "Dawn (game start)",
+  zenith: "#1f2d4c", mid: "#5d6c8e", horizonSun: "#efb08a", horizonAway: "#7a8199", ground: "#1d1b1c", skyGain: 0.95,
+  cloudLit: "#f3bea0", cloudDark: "#4d5064", cloudCover: 0.42,
+  sun: "#ffc9a2", sunIntensity: 2.3, elevation: 6, azimuth: 105,
+  discCore: "#fff0dc", discSize: 1.05, discGain: 1.8, glowWide: 0.3, glowTight: 0.8,
+  hemiSky: "#8597bb", hemiGround: "#4a4038", hemi: 0.66, env: 0.28, exposure: 1.08,
+  atmos: { density: 0.00011, falloff: 0.007, away: "#9097ab", toward: "#eebc9c", glow: 0.35, skyBlend: 0.16 },
+  grade: { crush: 0.015, contrast: 1.06, saturation: 0.94, shadow: [0.86, 0.92, 1.08], high: [1.0, 0.93, 0.87], split: 0.05, vignette: 0.28, grain: 0.025 },
+  groundTint: [1, 1, 1], wallTint: [1, 1, 1],
+  water: { shallow: "#555450", deep: "#1a2026", foam: "#c8c6c0", light: 0.6 },
+  embers: 0, fire: 0,
+};
+
+/** A look between two (t 0..1): colours blend in linear light, numbers linearly; the sun arcs up and over between them. */
+export function lerpLook(a: SkyLook, b: SkyLook, t: number, arc = 34): SkyLook {
+  const out: Record<string, unknown> = {};
+  const mix = (x: unknown, y: unknown): unknown => {
+    if (typeof x === "number" && typeof y === "number") return x + (y - x) * t;
+    if (typeof x === "string" && x.startsWith("#")) return "#" + new THREE.Color(x).lerp(new THREE.Color(y as string), t).getHexString();
+    if (Array.isArray(x)) return x.map((v, i) => mix(v, (y as unknown[])[i]));
+    if (x && typeof x === "object") { const o: Record<string, unknown> = {}; for (const k of Object.keys(x)) o[k] = mix((x as Record<string, unknown>)[k], (y as Record<string, unknown>)[k]); return o; }
+    return t < 0.5 ? x : y;
+  };
+  for (const k of Object.keys(a)) out[k] = mix((a as unknown as Record<string, unknown>)[k], (b as unknown as Record<string, unknown>)[k]);
+  const l = out as unknown as SkyLook;
+  l.elevation += Math.sin(Math.PI * t) * arc;
+  l.label = t <= 0 ? a.label : t >= 1 ? b.label : `${a.label} → ${b.label} (${Math.round(t * 100)}%)`;
+  return l;
+}
+
 const col = (hex: string) => new THREE.Color(hex);
 
 export function sunDirection(look: SkyLook): THREE.Vector3 {

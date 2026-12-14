@@ -72,6 +72,8 @@ export async function createWorld(renderer: THREE.WebGLRenderer, camera: THREE.P
     looks: LOOKS,
     /** Switch to look i of LOOKS (sky, sun, light, haze, grade, water, tints). */
     setLook(i: number) { look = LOOKS[((i % LOOKS.length) + LOOKS.length) % LOOKS.length]; applyLook(); applyPost(); },
+    /** Use any look (for the day's progress: lerpLook(DAWN, LOOKS[0], t)). */
+    useLook(l: SkyLook) { look = l; applyLook(); applyPost(); },
     /** Haze density as a multiple of the look's (high views use less). */
     setHaze(k: number) { haze = k; post.atmos.set({ ...atmos, density: atmos.density * k }); },
     update(t: number) {

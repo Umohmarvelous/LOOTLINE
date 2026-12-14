@@ -35,7 +35,25 @@ Status: **incomplete**. The owner is still finding some credits; rows marked ❓
   - namaqualand_boulder_02, namaqualand_cliff_02, namaqualand_stones_01
   - coast_rocks_03, rock_boulder_cracked, tree_stump_01, grass_medium_02, pine_sapling_small
   - aarfontein_dusk, quarry_03, autumn_hill_view
-- Character, weapon and sound assets reused in the game (mannequin, warrior, guns, SFX): credits to be carried over when they are added.
+- Character, weapon and sound assets reused in the game: credits below as each is added.
+
+## Characters and gear (copied as art files from the owner's earlier game; no code; added 14 Dec 2026)
+
+All from Sketchfab under **CC BY 4.0** (credit required, commercial use allowed), as the earlier game reduced and re-rigged them:
+
+| File | Source | Author |
+|---|---|---|
+| `public/assets/chars/african_warrior.glb` | "African Warrior (Stylized)", https://sketchfab.com/3d-models/african-warrior-stylized-c24036ffec344944be2218ab23c89075 | minglanders1 |
+| `public/assets/chars/mannequin.glb` (guards and Eleni base) | "Stichless Mannequin", https://sketchfab.com/3d-models/stichless-mannequin-7de2b540a6014077b7a2206d8c25ca12 | arvelmay |
+| `public/assets/gear/spear.glb` | "Spear" | Badboy17Aiden |
+| `public/assets/gear/shield.glb` | "Hand-painted Shield" | Companion_Cube |
+| `public/assets/gear/shotel.glb` | "Shotel - African Curved Sword (v.1)" | McMessenger_ |
+| `public/assets/gear/mask.glb` | "African Mask" | vslite |
+| `public/assets/gear/axe.glb` | "Stylized Axe" | jellystuff |
+| `public/assets/gear/pistol.glb` | "Drakefire Pistol" | Teliri |
+| `public/assets/gear/rifle.glb` | "Sci Fi Assault rifle laser blaster" | Artem Goyko |
+
+- Sketchfab page links for the gear rows are still to be filled in from the authors' pages before release.
 
 ## Generated for this game
 
