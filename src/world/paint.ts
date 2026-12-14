@@ -4,9 +4,8 @@
 // Per-instance: wall tint from the instance colour, thatch age and detail offset from the instance id.
 import * as THREE from "three";
 
-// Version 1 of the locked look (14 Dec): the BRIEF §10 palette (#C68B59, #B98A4A, #6B4226, #8A7F72, #8B5A32) times the
-// wall tint it was approved with (src/world/sky.ts V1_WALL_TINT), in linear light.
-export const PAINT = { mud: "#9D613B", thatch: "#936030", wood: "#542C17", stone: "#6D584D", floor: "#6E3D1F" };
+// The BRIEF §10 palette, untinted (realism pass, 14 Dec): the looks tint walls at run time (src/world/sky.ts wallTint).
+export const PAINT = { mud: "#C68B59", thatch: "#B98A4A", wood: "#6B4226", stone: "#8A7F72", floor: "#8B5A32" };
 
 /** Look tint on hut walls, thatch and wood (linear multiplier), set per look by src/world/sky.ts. */
 export const WALL_TINT = { value: new THREE.Color(1, 1, 1) };

@@ -20,31 +20,59 @@ export interface SkyLook {
   atmos: { density: number; falloff: number; away: string; toward: string; glow: number; skyBlend: number };
   grade: { crush: number; contrast: number; saturation: number; shadow: [number, number, number]; high: [number, number, number]; split: number; vignette: number; grain: number };
   groundTint: [number, number, number]; wallTint: [number, number, number]; // albedo multipliers (linear)
+  water: { shallow: string; deep: string; foam: string; light: number };
   embers: number; // ember brightness
-  fire: number;   // doorway and hearth glow strength
+  fire: number;   // hearth glow strength (the doorway glows were removed, 14 Dec)
 }
 
 /**
- * The game's look: version 1, "Blood sunset", the owner's pick of three in-game versions (14 Dec; plan page, "The
- * look"). Closest to F1/F2: red-orange sky under dark maroon cloud, a deep orange sun just over the rim, near-black
- * shadows that stay red-brown. Ground and wall albedo are graded for it at build time (tools/ground_textures.mjs,
- * src/world/paint.ts), so the tints here are 1.
+ * The looks (realism pass, 14 Dec). The owner found version 1 "too orangy ... everywhere is just so warm" and asked for
+ * realistic shading, not a cartoon. A and B are natural light over the scans' true colours; C is version 1 as it was
+ * approved (its red tints now applied at run time), kept to compare. The game starts on A; L cycles them.
  */
-export const LOOK: SkyLook = {
-  label: "Blood sunset",
-  zenith: "#2c0c08", mid: "#922a0e", horizonSun: "#e0561a", horizonAway: "#2e1816", ground: "#120a08", skyGain: 1.0,
-  cloudLit: "#e8601e", cloudDark: "#170909", cloudCover: 0.46,
-  sun: "#ff7030", sunIntensity: 2.8, elevation: 7.5, azimuth: 318,
-  discCore: "#ffa040", discSize: 1.35, discGain: 3.0, glowWide: 0.2, glowTight: 1.1,
-  hemiSky: "#4a3634", hemiGround: "#1a100c", hemi: 0.55, env: 0.18, exposure: 1.0,
-  atmos: { density: 0.00008, falloff: 0.006, away: "#1c1618", toward: "#6e2610", glow: 0.4, skyBlend: 0.1 },
-  grade: { crush: 0.035, contrast: 1.14, saturation: 1.05, shadow: [0.48, 0.45, 0.48], high: [1.0, 0.7, 0.4], split: 0.06, vignette: 0.42, grain: 0.04 },
-  groundTint: [1, 1, 1], wallTint: [1, 1, 1],
-  embers: 1.1, fire: 1.0,
-};
-/** The tints version 1 was approved with, now baked into the ground layers and the hut palette. */
-export const V1_GROUND_TINT: [number, number, number] = [0.46, 0.33, 0.36];
-export const V1_WALL_TINT: [number, number, number] = [0.6, 0.46, 0.44];
+export const LOOKS: SkyLook[] = [
+  {
+    label: "A · Golden hour (natural)",
+    zenith: "#1b3a72", mid: "#5d86bf", horizonSun: "#f1bd88", horizonAway: "#a9bbd2", ground: "#2a2520", skyGain: 1.05,
+    cloudLit: "#fbe0bc", cloudDark: "#58617a", cloudCover: 0.38,
+    sun: "#ffdcaa", sunIntensity: 4.0, elevation: 16, azimuth: 318,
+    discCore: "#fff3dc", discSize: 0.9, discGain: 2.0, glowWide: 0.2, glowTight: 0.7,
+    hemiSky: "#9cb6d8", hemiGround: "#6e5040", hemi: 0.55, env: 0.3, exposure: 1.1,
+    atmos: { density: 0.000032, falloff: 0.006, away: "#9fb2cc", toward: "#f2cfa6", glow: 0.25, skyBlend: 0.1 },
+    grade: { crush: 0.01, contrast: 1.1, saturation: 1.12, shadow: [0.9, 0.95, 1.05], high: [1.0, 0.96, 0.88], split: 0.04, vignette: 0.24, grain: 0.02 },
+    groundTint: [1, 1, 1], wallTint: [1, 1, 1],
+    water: { shallow: "#5c5442", deep: "#1d2828", foam: "#d6cfbf", light: 0.75 },
+    embers: 0.0, fire: 0,
+  },
+  {
+    label: "B · Late sunset (restrained)",
+    zenith: "#1f2c4c", mid: "#6a6f8e", horizonSun: "#f29a5c", horizonAway: "#7d7f92", ground: "#1e1a18", skyGain: 1.0,
+    cloudLit: "#f4a870", cloudDark: "#3c3a48", cloudCover: 0.42,
+    sun: "#ffae70", sunIntensity: 3.0, elevation: 8.5, azimuth: 318,
+    discCore: "#ffd8a4", discSize: 1.1, discGain: 2.4, glowWide: 0.22, glowTight: 0.9,
+    hemiSky: "#8090b2", hemiGround: "#4e3c30", hemi: 0.62, env: 0.32, exposure: 1.0,
+    atmos: { density: 0.00007, falloff: 0.006, away: "#7c8296", toward: "#e9a474", glow: 0.35, skyBlend: 0.1 },
+    grade: { crush: 0.015, contrast: 1.08, saturation: 0.98, shadow: [0.86, 0.92, 1.06], high: [1.0, 0.9, 0.78], split: 0.05, vignette: 0.3, grain: 0.025 },
+    groundTint: [1, 1, 1], wallTint: [1, 1, 1],
+    water: { shallow: "#4e4034", deep: "#17191e", foam: "#c9b49c", light: 0.65 },
+    embers: 0.35, fire: 0,
+  },
+  {
+    label: "C · Blood sunset (version 1, to compare)",
+    zenith: "#2c0c08", mid: "#922a0e", horizonSun: "#e0561a", horizonAway: "#2e1816", ground: "#120a08", skyGain: 1.0,
+    cloudLit: "#e8601e", cloudDark: "#170909", cloudCover: 0.46,
+    sun: "#ff7030", sunIntensity: 2.8, elevation: 7.5, azimuth: 318,
+    discCore: "#ffa040", discSize: 1.35, discGain: 3.0, glowWide: 0.2, glowTight: 1.1,
+    hemiSky: "#4a3634", hemiGround: "#1a100c", hemi: 0.55, env: 0.18, exposure: 1.0,
+    atmos: { density: 0.00008, falloff: 0.006, away: "#1c1618", toward: "#6e2610", glow: 0.4, skyBlend: 0.1 },
+    grade: { crush: 0.035, contrast: 1.14, saturation: 1.05, shadow: [0.48, 0.45, 0.48], high: [1.0, 0.7, 0.4], split: 0.06, vignette: 0.42, grain: 0.04 },
+    groundTint: [0.46, 0.33, 0.36], wallTint: [0.6, 0.46, 0.44],
+    water: { shallow: "#4a2416", deep: "#160a07", foam: "#7a4a30", light: 0.55 },
+    embers: 1.1, fire: 0,
+  },
+];
+/** The default look (A). */
+export const LOOK: SkyLook = LOOKS[0];
 
 const col = (hex: string) => new THREE.Color(hex);
 

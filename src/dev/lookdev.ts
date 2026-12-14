@@ -1,6 +1,6 @@
 // Look-dev village: the game world (src/world/world.ts) in the locked look, with named camera shots for the design
 // renders and the X video. URL: ?shot=<name>[&cam=x,y,z,tx,ty,tz,fov,haze][&hires=1][&fly=<name>&dur=<s>]
-// [&post=0][&village=0][&grass=0][&motes=0][&fire=0][&royal=<scale>][&title=..&sub=..]
+// [&post=0][&village=0][&grass=0][&motes=0][&fire=1][&royal=<scale>][&look=0|1|2][&title=..&sub=..]
 // Without ?capture it runs live with a slow orbit, so `npm run dev` always shows the current world.
 import * as THREE from "three";
 import { createRenderer, countTriangles } from "../render/renderer";
@@ -38,9 +38,10 @@ export async function start(p: URLSearchParams): Promise<void> {
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.3, 9000);
   // The 2.88M-triangle "before" surface is a dev-only comparison file (work/ is not shipped).
   const world = await createWorld(renderer, camera, {
-    village: p.get("village") !== "0", grass: p.get("grass") !== "0", motes: p.get("motes") !== "0", fire: p.get("fire") !== "0",
+    village: p.get("village") !== "0", grass: p.get("grass") !== "0", motes: p.get("motes") !== "0",
     post: p.get("post") !== "0", hires: import.meta.env.DEV && p.get("hires") ? "/work/terrain_hires.glb" : undefined,
     royalScale: Number(p.get("royal") || 1), // dev: try the royal houses bigger (owner's option)
+    look: Number(p.get("look") || 0), fire: p.get("fire") === "1",
   });
   renderer.info.autoReset = false;
   const ground = (x: number, z: number) => world.terrain.heightAt(x, z);
@@ -85,7 +86,7 @@ export async function start(p: URLSearchParams): Promise<void> {
   exposeCapture({
     frame,
     info: () => ({
-      shot: shotName, groundTris: countTriangles(world.terrain.ground), village: world.village?.stats(),
+      shot: shotName, groundTris: countTriangles(world.terrain.ground), village: world.village?.stats(), dressing: world.dressing?.stats(),
       drawCalls: renderer.info.render.calls, frameTris: renderer.info.render.triangles, shadowUpdatesThisFrame: shadowUpdates,
     }),
   });

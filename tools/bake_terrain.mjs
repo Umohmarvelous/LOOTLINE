@@ -112,8 +112,8 @@ log(`collider ${C}² (1 m), holes filled ${holes}; mesh vs high-res: max ${errAl
 
 // ---------- 4. macro normal + AO (from the high-res surface) ----------
 const MAPS = !process.argv.includes("--meshes");
+const M = 1024, ms = S / M; // macro and splat map size (shared by sections 4 and 5)
 if (MAPS) {
-const M = 1024, ms = S / M;
 const macro = Buffer.alloc(M * M * 4);
 const dirs = [...Array(12).keys()].map((i) => [Math.cos((i / 12) * Math.PI * 2), Math.sin((i / 12) * Math.PI * 2)]);
 const steps = [0.7, 1.5, 3, 5, 8, 12, 18, 26, 36];
@@ -196,16 +196,24 @@ const MESAS = [[296, 760, 95, 38, 120], [302, 1100, 160, 50, 175], [338, 820, 70
   [350, 1350, 130, 45, 190], [12, 980, 120, 45, 150], [205, 1100, 150, 50, 160], [118, 950, 100, 40, 135], [250, 1500, 260, 70, 230]];
 const SPIRES = [[293, 1450, 120, 300], [334, 1600, 100, 265], [60, 1350, 130, 240], [235, 1400, 140, 280]];
 const pol = (az, d) => [Math.sin((az * Math.PI) / 180) * d, -Math.cos((az * Math.PI) / 180) * d];
+// Realism pass (14 Dec): the horizon landmarks are the granite inselbergs of the West African savanna (bornhardt domes
+// such as Zuma Rock or the Idanre Hills, and castellated tors), not flat-topped mesas: steep-sided domes with
+// exfoliation sheets and weathering grooves; the "spires" become tall tors of stacked blocks.
 const landmarks = (x, z) => {
   let y = 0;
   for (const [az, d, R, w, h] of MESAS) {
-    const [mx, mz] = pol(az, d), dd = Math.hypot(x - mx, z - mz) + noise(x / 60, z / 60) * w * 0.6;
-    const top = h * (1 - fbm(x / 80, z / 80, 2) * 0.05);
-    y = Math.max(y, top * (1 - smooth(R, R + w, dd)) + (h * 0.35) * (1 - smooth(R + w, R + w * 3.5, dd)));
+    const [mx, mz] = pol(az, d), rr = R + w, dd = (Math.hypot(x - mx, z - mz) + noise(x / 70, z / 70) * w * 0.5) / rr;
+    if (dd >= 1.25) continue;
+    const dome = Math.pow(Math.max(0, 1 - dd * dd), 0.62);                      // bornhardt profile: steep flanks, rounded top
+    const sheets = Math.floor(dome * 7 + noise(x / 90, z / 90) * 0.6) / 7;      // exfoliation steps
+    const grooves = ridged(Math.atan2(z - mz, x - mx) * 9, dome * 3, 2) * 0.05;   // vertical weathering grooves
+    y = Math.max(y, h * (dome * 0.8 + sheets * 0.2) * (1 - grooves) + (h * 0.12) * (1 - smooth(1.0, 1.25, dd)));
   }
   for (const [az, d, R, h] of SPIRES) {
-    const [mx, mz] = pol(az, d), dd = Math.hypot(x - mx, z - mz);
-    y = Math.max(y, h * Math.pow(Math.max(0, 1 - dd / R), 1.5) * (0.8 + 0.2 * ridged(x / 40, z / 40, 2)));
+    const [mx, mz] = pol(az, d), dd = Math.hypot(x - mx, z - mz) / R;
+    if (dd >= 1) continue;
+    const blocks = Math.floor(ridged(x / 35, z / 35, 2) * 4) / 4;              // stacked joint blocks of a tor
+    y = Math.max(y, h * Math.pow(1 - dd, 0.9) * (0.7 + 0.3 * blocks));
   }
   return y;
 };
@@ -213,6 +221,9 @@ const far = (x, z) => { // backdrop mountains beyond the map: big ridges with th
   const r = Math.max(Math.abs(x), Math.abs(z));
   const big = ridged(x / 520, z / 520, 4) * 150 + fbm(x / 190, z / 190, 4) * 35 + ridged(x / 110, z / 110, 3) * 14;
   let y = Math.max(lerp(50, big, smooth(380, 1200, r)) + smooth(300, 700, r) * 20, landmarks(x, z) * smooth(450, 650, r));
+  // Rock detail (realism pass, 14 Dec, the owner: "mountains are not entirely smooth"): broken ridges and knobs of
+  // weathered granite at 70 m and 23 m, growing in from the map's rim.
+  y += smooth(330, 620, r) * (Math.max(0, ridged(x / 70, z / 70, 3) - 0.25) * 16 + fbm(x / 23, z / 23, 3) * 4.5) * smooth(10, 60, y);
   // Low ground toward the sunset: within ±8° of its bearing everything beyond the map's own rim drops to about a fifth,
   // easing back by ±20°, so the sun stays in view over the rim (about 4–5° up from the village).
   const dAz = Math.abs(((((Math.atan2(x, -z) * 180) / Math.PI - SUNSET) % 360) + 540) % 360 - 180);
@@ -221,8 +232,8 @@ const far = (x, z) => { // backdrop mountains beyond the map: big ridges with th
   y = lerp(y, -3 + smooth(300, 1600, r) * 12, (1 - smooth(18, 90 + r * 0.06, dr)) * 0.92);
   return y;
 };
-const rings = [half, 318, 345, 390, 460, 560, 650, 740, 830, 930, 1040, 1160, 1290, 1430, 1580, 1750, 2100];
-const RN = 520;
+const rings = [half, 312, 326, 342, 360, 382, 408, 438, 474, 516, 566, 626, 696, 776, 866, 966, 1080, 1210, 1360, 1530, 1750, 2100];
+const RN = 960;
 const mPos = [], mIdx = [];
 for (const b of border) mPos.push(b.x, b.y, b.z);
 const ringStart = [0];
@@ -296,6 +307,7 @@ await writeGlb(`${OUT}/terrain.glb`, [
 const meta = {
   size: S, collider: { grid: C, step: cs, lo: cLo, hi: cHi, file: "height.bin", format: "uint16" },
   water: L.river.water, macro: "macro.ktx2", splat: "splat.ktx2",
+  knolls: TER.knolls.map((k) => ({ x: k.x, z: k.z, r: +k.r.toFixed(1), h: +k.h.toFixed(2) })), // village hills (rock outcrops sit on them)
   tris: { ground: gIdx.length / 3, mountains: mI.length / 3, river: rvI.length / 3, highres: (N - 1) * (N - 1) * 2 },
   error_m: { simplifier: +(relErr * scale).toFixed(3), maxOverall: +errAll.toFixed(3), maxVillage: +errVillage.toFixed(3) },
   bytes: { glb: fs.statSync(`${OUT}/terrain.glb`).size, macro: fs.statSync(`${OUT}/macro.ktx2`).size, splat: fs.statSync(`${OUT}/splat.ktx2`).size, height: fs.statSync(`${OUT}/height.bin`).size },

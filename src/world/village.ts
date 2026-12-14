@@ -4,6 +4,7 @@
 // cached shadow map (src/world/shadows.ts).
 import * as THREE from "three";
 import { gltfLoader } from "../render/renderer";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { makePaintMaterial } from "./paint";
 import { LodSet, SHADOW_LAYER } from "./lodset";
 import type { Terrain } from "./terrain";
@@ -41,6 +42,142 @@ const WALLS: Record<string, number[][]> = {
   opening: [[0.95, 0.88, 0.8]],
   royal: [[1, 1, 1]],
 };
+
+/** A cheap far stand-in for a hut model: a mud cylinder under a thatch cone fitted to its bounds (hut paint classes). */
+function granaryFar(src: THREE.BufferGeometry, local: THREE.Matrix4): THREE.BufferGeometry {
+  const box = new THREE.Box3().setFromBufferAttribute(src.attributes.position as THREE.BufferAttribute).applyMatrix4(local);
+  const w = Math.min(box.max.x - box.min.x, box.max.z - box.min.z) / 2, H = box.max.y - box.min.y;
+  const wall = new THREE.CylinderGeometry(w * 0.82, w * 0.86, H * 0.5, 9, 1, true).translate(0, H * 0.25, 0);
+  const roof = new THREE.ConeGeometry(w * 1.08, H * 0.5, 9, 1, true).translate(0, H * 0.75, 0);
+  const tag = (g: THREE.BufferGeometry, cls: number) => { const n = g.attributes.position.count, a = new Float32Array(n * 4); for (let i = 0; i < n; i++) a.set([0.8, cls / 5, 0.5, 0], i * 4); g.setAttribute("_paint", new THREE.BufferAttribute(a, 4)); g.deleteAttribute("uv"); return g; };
+  return mergeGeometries([tag(wall.toNonIndexed(), 0), tag(roof.toNonIndexed(), 1)])!;
+}
+
+/** Compound walls, granary spots and prop spots for every house in layout.json. */
+function buildCompounds(terrain: Terrain, paint: THREE.Material, rnd: () => number) {
+  const h = terrain.heightAt;
+  const P: number[] = [], N: number[] = [], A: number[] = [], C: number[] = [], I: number[] = [];
+  const colliders: Collider[] = [], propColliders: Collider[] = [], granaries: THREE.Matrix4[] = [];
+  const props: Record<string, THREE.Matrix4[]> = {};
+  const S = layout.streets;
+  const streetDist = (x: number, z: number) => {
+    let d = Math.abs(Math.hypot(x, z) - S.ring);
+    for (const [dx, dz] of S.radials as number[][]) { const n = Math.hypot(dx, dz), ux = dx / n, uz = dz / n, t = Math.max(0, x * ux + z * uz); d = Math.min(d, Math.hypot(x - ux * t, z - uz * t)); }
+    return d;
+  };
+  const blocked = (x: number, z: number, self: { pos: number[] }) => {
+    if (streetDist(x, z) < S.width / 2 + 1.2) return true;
+    for (const b of layout.buildings) if (b !== self && Math.hypot(x - b.pos[0], z - b.pos[1]) < b.size * 0.6 + 2) return true;
+    if (Math.hypot(x - layout.deepWell[0], z - layout.deepWell[1]) < 6 || Math.hypot(x, z) < 12) return true;
+    return false;
+  };
+  const prop = (kind: string, x: number, z: number, yaw: number, s = 1, r = 0) => {
+    (props[kind] ??= []).push(new THREE.Matrix4().compose(new THREE.Vector3(x, h(x, z), z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(s, s, s)));
+    if (r > 0) propColliders.push({ x, z, r });
+  };
+  for (const b of layout.buildings) {
+    const [bx, bz] = b.pos, royal = b.type === "royal";
+    const Rw = b.size * 0.5 + (royal ? 7.5 : 5.5) + rnd() * 1.5;      // wall radius from the house centre
+    const door = Math.atan2(-bz, -bx);                                  // the opening faces the Acacia
+    const gap = royal ? 0.55 : 0.75;                                    // half-width of the opening (rad)
+    const H = royal ? 1.9 : 1.45 + rnd() * 0.3, T = 0.38;               // wall height and thickness (m)
+    // Laterite mud plaster: duller and redder than the hut paint, each compound a little different (linear multiplier).
+    const tint = [0.66 + rnd() * 0.08, 0.5 + rnd() * 0.06, 0.44 + rnd() * 0.05];
+    // Wall: segments round the arc, skipped where a street, another house or the well is in the way.
+    const SEG = Math.ceil((Rw * Math.PI * 2) / 0.9);
+    // Radius and height as smooth functions of the angle, so neighbouring segments meet without steps.
+    const rOf = (a: number) => Rw + Math.sin(a * 3 + bx) * 0.4 + Math.sin(a * 11 + bz) * 0.08;
+    const hOf = (a: number) => H * (0.95 + 0.06 * Math.sin(a * 5 + bz) + 0.03 * Math.sin(a * 17 + bx));
+    for (let k = 0; k < SEG; k++) {
+      const a0 = door + gap + (k / SEG) * (Math.PI * 2 - 2 * gap), a1 = door + gap + ((k + 1) / SEG) * (Math.PI * 2 - 2 * gap);
+      const am = (a0 + a1) / 2;
+      const mx = bx + Math.cos(am) * rOf(am), mz = bz + Math.sin(am) * rOf(am);
+      if (blocked(mx, mz, b)) continue;
+      // A box segment: inner/outer at a0 and a1, bottom sunk 0.2 m, the inner top edge a little lower (a rounded cap).
+      const pts: number[][] = [];
+      for (const a of [a0, a1]) for (const [dr, top] of [[-T / 2, 0.96], [T / 2, 1]]) {
+        const rad = rOf(a) + dr, x = bx + Math.cos(a) * rad, z = bz + Math.sin(a) * rad, y = h(x, z);
+        pts.push([x, y - 0.2, z], [x, y + hOf(a) * top, z]);
+      }
+      // pts: 0/1 inner a0 bottom/top, 2/3 outer a0, 4/5 inner a1, 6/7 outer a1. AO: darker near the ground.
+      const quad = (q: number[], n: number[]) => {
+        const base = P.length / 3;
+        for (const i of q) { P.push(...pts[i]); N.push(...n); A.push(i % 2 === 0 ? 0.45 : 0.72, 0, ((bx * 0.013 + bz * 0.007) % 1 + 1) % 1); C.push(...tint); }
+        I.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      };
+      const out = [Math.cos(am), 0, Math.sin(am)], inn = [-Math.cos(am), 0, -Math.sin(am)];
+      quad([2, 6, 7, 3], out); quad([4, 0, 1, 5], inn); quad([1, 3, 7, 5], [0, 1, 0]);
+      colliders.push({ x: mx, z: mz, r: 0.55 });
+    }
+    // Granaries inside the wall, behind the house (away from the opening).
+    for (let g = 0; g < (royal ? 2 : rnd() < 0.7 ? 1 : 2); g++) {
+      const a = door + Math.PI + (g === 0 ? 0.9 : -0.9) + (rnd() - 0.5) * 0.4, d = b.size * 0.5 + 3.2;
+      const x = bx + Math.cos(a) * d, z = bz + Math.sin(a) * d;
+      if (blocked(x, z, b)) continue;
+      granaries.push(new THREE.Matrix4().compose(new THREE.Vector3(x, h(x, z) + 0.15, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28), new THREE.Vector3(0.34, 0.36, 0.34)));
+    }
+    // Pots by the house, a hearth with its cooking pot in the yard, sometimes a tool leaning or lying.
+    const ya = door + (rnd() - 0.5) * 0.6, yd = b.size * 0.5 + 2.2;
+    for (let k = 0; k < 2 + Math.floor(rnd() * 3); k++) {
+      const a = ya + 0.5 + k * 0.22, x = bx + Math.cos(a) * (yd - 0.6), z = bz + Math.sin(a) * (yd - 0.6);
+      if (!blocked(x, z, b)) prop("pot", x, z, rnd() * 6.28, 0.75 + rnd() * 0.5, 0.35);
+    }
+    { const a = ya - 0.7, d = yd + 1.6, x = bx + Math.cos(a) * d, z = bz + Math.sin(a) * d; if (!blocked(x, z, b)) prop("cauldron", x, z, rnd() * 6.28, 1, 0.45); }
+    if (rnd() < 0.45) { const a = ya + 1.6, d = yd + 2.5, x = bx + Math.cos(a) * d, z = bz + Math.sin(a) * d; if (!blocked(x, z, b)) prop(rnd() < 0.5 ? "fork" : "shovel", x, z, rnd() * 6.28); }
+  }
+  // Market: carts, barrels and crates round the stalls' spot.
+  const mk = layout.props.find((p) => p.kind === "market");
+  if (mk) for (let k = 0; k < 14; k++) {
+    const a = (k / 14) * Math.PI * 2 + rnd() * 0.3, d = 6 + rnd() * 9, x = mk.pos[0] + Math.cos(a) * d, z = mk.pos[1] + Math.sin(a) * d;
+    if (streetDist(x, z) < S.width / 2 + 0.8) continue;
+    const kind = k % 5 === 0 ? "cart" : k % 2 ? "barrel" : "crate";
+    prop(kind, x, z, rnd() * 6.28, kind === "cart" ? 1 : 0.85 + rnd() * 0.3, kind === "cart" ? 1.2 : 0.5);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(N, 3));
+  // _paint per vertex: (exposure AO, class / 5 → 0 = mud wall, random) as the hut paint expects (src/world/paint.ts).
+  const paintAttr = new Float32Array((A.length / 3) * 4);
+  for (let v = 0; v < A.length / 3; v++) paintAttr.set([A[v * 3], A[v * 3 + 1], A[v * 3 + 2], 0], v * 4);
+  g.setAttribute("_paint", new THREE.BufferAttribute(paintAttr, 4));
+  g.setAttribute("color", new THREE.Float32BufferAttribute(C, 3));
+  g.setIndex(I);
+  g.computeBoundingSphere();
+  const wallPaint = (paint as THREE.MeshStandardMaterial).clone();
+  wallPaint.onBeforeCompile = (paint as THREE.MeshStandardMaterial).onBeforeCompile;
+  wallPaint.customProgramCacheKey = () => "paint-walls";
+  wallPaint.vertexColors = true;
+  const walls = new THREE.Mesh(g, wallPaint);
+  walls.name = "compound-walls";
+  walls.receiveShadow = true;
+  walls.castShadow = false;
+  return { walls, colliders, propColliders, granaries, props };
+}
+
+/** The village props (tools/import_rocks.mjs): clay pots in the hut paint, wood in the wood paint, iron plain dark. */
+async function loadProps(loader: ReturnType<typeof gltfLoader>, paint: THREE.Material, props: Record<string, THREE.Matrix4[]>): Promise<Record<string, LodSet>> {
+  const CLASS: Record<string, number> = { pot: 0, cart: 2, barrel: 2, crate: 2, fork: 2, shovel: 2 };
+  const iron = new THREE.MeshStandardMaterial({ color: 0x2a2623, metalness: 0.55, roughness: 0.6 });
+  const BANDS: Record<string, number[]> = { pot: [14, 45, 90], cauldron: [10, 40, 80], cart: [12, 60, 150], barrel: [14, 60, 140], crate: [14, 60, 140], fork: [10, 35, 60], shovel: [10, 35, 60] };
+  const out: Record<string, LodSet> = {};
+  await Promise.all(Object.entries(props).map(async ([kind, mats]) => {
+    const gl = await loader.loadAsync(`./assets/props/${kind}.glb`);
+    const levels = ["lod0", "lod1", "lod2"].map((l, k) => {
+      let m: THREE.Mesh | undefined;
+      gl.scene.traverse((o) => { if (!m && (o as THREE.Mesh).isMesh && (o.name === l || o.parent?.name === l)) m = o as THREE.Mesh; });
+      m!.updateWorldMatrix(true, false);
+      const geometry = m!.geometry;
+      if (kind in CLASS && !geometry.attributes._paint) {
+        const n = geometry.attributes.position.count, a = new Float32Array(n * 4);
+        for (let i = 0; i < n; i++) a.set([0.85, CLASS[kind] / 5, (i % 97) / 97, 0], i * 4);
+        geometry.setAttribute("_paint", new THREE.BufferAttribute(a, 4));
+      }
+      return { geometry, local: m!.matrixWorld.clone(), maxDist: BANDS[kind][k] };
+    });
+    out[kind] = new LodSet(levels, kind in CLASS ? paint : iron, mats, kind === "pot" ? mats.map(() => new THREE.Color(0.95, 0.8, 0.72)) : undefined);
+  }));
+  return out;
+}
 
 function rng(seed: number) { return () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }; }
 
@@ -166,6 +303,27 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
     });
   }
 
+  // ---- compounds (realism pass, 14 Dec) ----
+  // West African savanna compounds: the houses of a family face a shared yard inside a curved mud wall, entered by one
+  // opening (here toward the Acacia and the street); slim round granaries stand in the yard; water and storage pots by
+  // the door; a cooking pot on hearth stones. (Sources on the plan page.) Royal houses: wider walls, two granaries.
+  const comp = buildCompounds(terrain, paint, rng(31));
+  group.add(comp.walls);
+  colliders.push(...comp.colliders);
+  {
+    // A granary is a third the size of a hut: hut1's far level (1,547 triangles) is enough up close.
+    const g2 = firstMesh(hutGltf.hut1, "lod2") ?? firstMesh(hutGltf.hut1, "lod1");
+    // Beyond 30 m: a mud cylinder under a thatch cone (about 60 triangles), sized like hut1 at granary scale.
+    const far = granaryFar(g2.geometry, local(g2));
+    const gran = new LodSet([{ geometry: g2.geometry, local: local(g2), maxDist: 30 }, { geometry: far, local: new THREE.Matrix4(), maxDist: 260 }], paint, comp.granaries, comp.granaries.map(() => new THREE.Color(0.92, 0.86, 0.8)));
+    sets.granary = gran;
+    group.add(gran.group);
+    comp.granaries.forEach((m) => { const c = at(m); colliders.push({ x: c.x, z: c.z, r: 3.1 * c.s }); });
+  }
+  const propSets = await loadProps(loader, paint, comp.props);
+  for (const [k, v] of Object.entries(propSets)) { sets[k] = v; group.add(v.group); }
+  colliders.push(...comp.propColliders);
+
   // ---- landmarks ----
   const addSingle = (gl: THREE.Object3D, x: number, z: number, yaw: number, scale: number, sink = 0) => {
     const o = gl.clone();
@@ -201,12 +359,12 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
   const acacias: THREE.Matrix4[] = [];
   for (const [dx, dz] of layout.streets.radials as number[][]) {
     const n = Math.hypot(dx, dz), ux = dx / n, uz = dz / n;
-    for (let d = 76, side = 1; d < 134; d += 19, side = -side) {
+    for (let d = 80, side = 1; d < 134; d += 38, side = -side) { // a few Meshy acacias by the streets; the owner's trees fill the rest (src/world/dressing.ts)
       const x = ux * d - uz * 6.5 * side, z = uz * d + ux * 6.5 * side;
       if (okGround(x, z, 4)) acacias.push(place(x, z, tr() * 360, 0.42 + tr() * 0.2, 0.2));
     }
   }
-  for (let i = 0; acacias.length < 70 && i < 2000; i++) {
+  for (let i = 0; acacias.length < 22 && i < 2000; i++) {
     const a = tr() * Math.PI * 2, r = 150 + tr() * 110, x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (Math.abs(x) > 250 || Math.abs(z) > 250) continue;
     if (okGround(x, z, 6)) acacias.push(place(x, z, tr() * 360, 0.45 + tr() * 0.45, 0.2));

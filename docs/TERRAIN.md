@@ -121,3 +121,24 @@ world is built by `src/world/world.ts` (`createWorld`), shared by the look-dev v
 X video (look pass): `docs/evidence/look/look_v1_flyin_1080p.mp4` (10 s) and `look_v1_doorway_1080p.mp4` (8 s); 720p copies in git.
 Renders: `node tools/shoot.mjs "shot=look_door" out.png` (shots in `src/dev/lookdev.ts`; `cam=x,y,z,tx,ty,tz,fov` for any view;
 `royal=2` previews the bigger royal houses).
+
+---
+
+# Realism pass: built 14 Dec 2026 (owner's notes after Terrain Phase 2)
+
+Owner: the ground looked painted, the mountains smooth, the orange too strong, the huts too plain; use their own assets
+(untitled.glb's grass and ground, the light trees, pines, rocks, stumps, village elements); base it on real places.
+
+| Piece | Result |
+|---|---|
+| Looks | `src/world/sky.ts` LOOKS: A golden hour (default), B restrained sunset, C version 1 (to compare). L cycles in play. Tints are applied at run time, not baked. |
+| Ground layers | Mostly the scans' own colour now (`tools/ground_textures.mjs`, keep 0.35–0.8); laterite earth, dry grassland, grey mud. Rock layer = the owner's namaqualand_cliff_02 colour, made seamless, normals from the image. |
+| Rock shading | Rock layer projected three ways with normal mapping on steep ground and on the mountain ring (`src/world/terrain.ts`). |
+| Village ground | untitled.glb's soil relief (`tools/untitled_relief.mjs`) tiled at 130 m and 46 m, plus 6 knolls (≤3.2 m) in open ground; pads blend over 14 m. Mean slope 3.5% (the royal plateau scarp is the steepest part, as approved). |
+| Mountains | Ring 16,639 → 39,880 triangles (22 rings × 960), rock detail at 70 m and 23 m; mesas → granite domes (bornhardts) with exfoliation sheets; spires → block tors. |
+| Grass | untitled.glb's grass clumps and daisies rendered to a card atlas (`tools/bake_grass_cards.mjs`, 93 KB); light through the blades; village density raised (`tools/bake_density.mjs`). |
+| Plants | `tools/import_plants.mjs`: plants kit trees ×3, bushes ×3, pine saplings ×2 (twig needles thinned 1 in 45) → one geometry file + one atlas = one material. 95 trees, 150 bushes, 14 pines (`src/world/dressing.ts`). Meshy acacias 70 → 23. |
+| Rocks and props | `tools/import_rocks.mjs`: boulder, cracked boulder, cliff, two stones, stump, dead tree (TreeF4), pot, cauldron, cart, barrel, crate, pitchfork, shovel; 3 LODs each, KTX2. Tors on knolls, 22 cliff faces on the hills, boulders, 200 stones, 16 stumps, 6 dead trees. |
+| Compounds | Curved laterite wall per house opening toward the Acacia, 1–2 granaries (hut1 far level, a 60-triangle stand-in beyond 30 m), pots, a hearth pot, tools; market carts, barrels, crates (`src/world/village.ts`). |
+| Doorway glows | Removed (`createWorld` fire off by default). |
+| Budget | 155k–290k triangles, 51–76 draw calls in the review views; 238k / 72 at Ajire's spawn. Build 34 MB. |

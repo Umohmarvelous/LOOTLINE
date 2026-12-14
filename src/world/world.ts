@@ -3,19 +3,21 @@
 import * as THREE from "three";
 import { createPost } from "../render/post";
 import { loadTerrain, type Terrain } from "./terrain";
-import { createSky, LOOK, sunDirection, atmosOf, gradeOf } from "./sky";
+import { createSky, LOOKS, sunDirection, atmosOf, gradeOf, type SkyLook } from "./sky";
 import { makeWaterMaterial } from "./water";
 import { buildVillage, type Village } from "./village";
+import { buildDressing } from "./dressing";
 import { createGrass } from "./grass";
 import { createMotes } from "./particles";
 import { createFirelight } from "./firelight";
 import { createShadowCache } from "./shadows";
 
-export interface WorldOptions { village?: boolean; grass?: boolean; motes?: boolean; fire?: boolean; post?: boolean; hires?: string; royalScale?: number }
+/** fire: the doorway glows, off by default since 14 Dec (the owner: they sat wrong in the huts; removed). */
+export interface WorldOptions { village?: boolean; grass?: boolean; motes?: boolean; fire?: boolean; post?: boolean; hires?: string; royalScale?: number; look?: number }
 
 export async function createWorld(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, o: WorldOptions = {}) {
   const scene = new THREE.Scene();
-  const look = LOOK;
+  let look: SkyLook = LOOKS[o.look ?? 0] ?? LOOKS[0];
   const sky = createSky(scene, renderer);
   const terrain: Terrain = await loadTerrain(renderer, { hires: o.hires });
   scene.add(terrain.group);
@@ -24,38 +26,54 @@ export async function createWorld(renderer: THREE.WebGLRenderer, camera: THREE.P
   terrain.river.renderOrder = 2;
   const village: Village | null = o.village === false ? null : await buildVillage(renderer, terrain, { royalScale: o.royalScale });
   if (village) scene.add(village.group);
-  const grass = o.grass === false ? null : await createGrass(terrain);
+  // The owner's trees, bushes and pines (realism pass).
+  const dressing = village ? await buildDressing(renderer, terrain) : null;
+  if (dressing) scene.add(dressing.group);
+  const grass = o.grass === false ? null : await createGrass(terrain, { renderer });
   if (grass) scene.add(grass.mesh);
   const motes = o.motes === false ? null : createMotes();
   if (motes) scene.add(motes.points);
-  const fire = village && o.fire !== false ? createFirelight(village.doors) : null;
+  const fire = village && o.fire === true ? createFirelight(village.doors) : null;
   if (fire) scene.add(fire.group);
 
-  sky.apply(look);
-  const sd = sunDirection(look);
-  water.uniforms.uSunDir.value.copy(sd);
-  water.uniforms.uSunCol.value.copy(sky.uniforms.uSunCol.value);
-  water.uniforms.uSky.value.copy(sky.uniforms.uMid.value);
-  water.uniforms.uHorizon.value.copy(sky.uniforms.uHorizonSun.value);
-  water.uniforms.uShallow.value.set("#4a2416");
-  water.uniforms.uDeep.value.set("#160a07");
-  water.uniforms.uFoam.value.set("#7a4a30");
-  water.uniforms.uLight.value = 0.55;
-  motes?.set({ sunDir: sd, ember: look.embers });
-  fire?.set({ fire: look.fire });
+  let sd = sunDirection(look);
+  const applyLook = () => {
+    sky.apply(look);
+    sd = sunDirection(look);
+    water.uniforms.uSunDir.value.copy(sd);
+    water.uniforms.uSunCol.value.copy(sky.uniforms.uSunCol.value);
+    water.uniforms.uSky.value.copy(sky.uniforms.uMid.value);
+    water.uniforms.uHorizon.value.copy(sky.uniforms.uHorizonSun.value);
+    water.uniforms.uShallow.value.set(look.water.shallow);
+    water.uniforms.uDeep.value.set(look.water.deep);
+    water.uniforms.uFoam.value.set(look.water.foam);
+    water.uniforms.uLight.value = look.water.light;
+    motes?.set({ sunDir: sd, ember: look.embers });
+    fire?.set({ fire: look.fire });
+  };
+  applyLook();
 
   const shadows = createShadowCache(renderer, scene, sky.sun);
   const post = createPost(renderer, scene, camera);
-  const atmos = atmosOf(look);
-  post.atmos.set(atmos);
-  post.setGrade(gradeOf(look));
-  post.setExposure(look.exposure);
+  let atmos = atmosOf(look);
+  let haze = 1;
+  const applyPost = () => {
+    atmos = atmosOf(look);
+    post.atmos.set({ ...atmos, density: atmos.density * haze });
+    post.setGrade(gradeOf(look));
+    post.setExposure(look.exposure);
+  };
+  applyPost();
   const fwd = new THREE.Vector3(), centre = new THREE.Vector3();
 
   return {
-    scene, terrain, village, sky, look, post, shadows,
+    scene, terrain, village, dressing, sky, post, shadows,
+    get look() { return look; },
+    looks: LOOKS,
+    /** Switch to look i of LOOKS (sky, sun, light, haze, grade, water, tints). */
+    setLook(i: number) { look = LOOKS[((i % LOOKS.length) + LOOKS.length) % LOOKS.length]; applyLook(); applyPost(); },
     /** Haze density as a multiple of the look's (high views use less). */
-    setHaze(k: number) { post.atmos.set({ ...atmos, density: atmos.density * k }); },
+    setHaze(k: number) { haze = k; post.atmos.set({ ...atmos, density: atmos.density * k }); },
     update(t: number) {
       water.uniforms.uTime.value = t;
       sky.uniforms.uTime.value = t;
@@ -64,6 +82,7 @@ export async function createWorld(renderer: THREE.WebGLRenderer, camera: THREE.P
       fwd.y = 0;
       fwd.normalize();
       village?.update(camera);
+      dressing?.update(camera);
       if (grass) { grass.place(camera.position.clone().addScaledVector(fwd, 40)); grass.setTime(t); }
       motes?.update(t, camera);
       fire?.update(t, camera);

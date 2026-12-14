@@ -29,7 +29,7 @@ Status: **incomplete**. The owner is still finding some credits; rows marked ❓
 - ❓ `stylized_desert_house.glb`
 - ❓ `Grass Collection/Grass+Collections.glb` and `Grass Set Pack Lowpoly free 3D model.glb`
 - ❓ `terrain.glb`
-- ❓ `untitled.glb` (not used)
+- ❓ `untitled.glb`: **now used** (14 Dec, the owner's request): its grass clumps are rendered into the grass cards and its soil relief shapes the village ground. Source and licence needed before release.
 - Probably **Poly Haven (CC0)** by their names; confirm the source:
   - dry_ground_01, mud_cracked_dry_03, sand_01, forrest_sand_01, rocks_ground_01
   - namaqualand_boulder_02, namaqualand_cliff_02, namaqualand_stones_01

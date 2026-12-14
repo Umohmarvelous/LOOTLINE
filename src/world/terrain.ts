@@ -6,7 +6,9 @@ import { gltfLoader, ktx2Loader } from "../render/renderer";
 
 export const LAYERS = ["earth", "savanna", "mud", "rock", "street"] as const;
 /** Metres per texture repeat, per layer. */
-const TILE = [4.2, 3.4, 2.8, 4.6, 2.9];
+// Metres per texture repeat by layer (earth, savanna, mud, rock, street). Rock is the owner's cliff scan, projected
+// three ways on steep faces at two scales (ROCK_BIG × for the broad pattern) so cliffs keep their cracks.
+const TILE = [4.2, 3.4, 2.8, 7.5, 2.9];
 
 export interface TerrainMeta {
   size: number;
@@ -15,6 +17,8 @@ export interface TerrainMeta {
   macro: string;
   splat: string;
   tris: Record<string, number>;
+  /** Low hills in the village ground (tools/lib/heightfield.mjs): centre, radius, height in metres. */
+  knolls?: { x: number; z: number; r: number; h: number }[];
 }
 
 export interface Terrain {
@@ -80,7 +84,8 @@ vec2 mapUv = vWPos.xz / uMapSize + 0.5;
 #endif
 #ifdef MOUNTAIN
   float slopeK = 1.0 - clamp(mN.y, 0.0, 1.0);
-  float rk = clamp(smoothstep(0.16, 0.42, slopeK) + smoothstep(70.0, 170.0, vWPos.y), 0.0, 1.0);
+  // Bare rock on steep faces and high ground; dry savanna on gentle slopes (granite hills of the West African savanna).
+  float rk = clamp(smoothstep(0.1, 0.32, slopeK) + smoothstep(45.0, 130.0, vWPos.y), 0.0, 1.0);
   vec4 sp = vec4(1.0 - rk, 0.0, rk, 0.0);
 #else
   vec4 sp = texture2D(uSplat, mapUv);
@@ -93,23 +98,41 @@ float farK = smoothstep(16.0, 80.0, camDist);
 vec4 A[5]; vec4 Nm[5]; float b[5];
 float bmax = 0.0;
 w[4] *= 0.8;
-#ifdef MOUNTAIN
-  vec3 tw = pow(abs(mN), vec3(5.0)); tw /= (tw.x + tw.y + tw.z);
-#endif
+vec3 D[5];
+// Three-way projection weights for the rock layer (all steep ground; everything on the mountains).
+vec3 tw = pow(abs(mN), vec3(5.0)); tw /= (tw.x + tw.y + tw.z);
 for (int i = 0; i < 5; i++) {
-  b[i] = 0.0; A[i] = vec4(0.0); Nm[i] = vec4(0.5, 0.5, 1.0, 0.5);
+  b[i] = 0.0; A[i] = vec4(0.0); Nm[i] = vec4(0.5, 0.5, 1.0, 0.5); D[i] = vec3(0.0);
   if (w[i] < 0.004) continue;
   vec2 uv = vec2(vWPos.x, -vWPos.z) / uTile[i];
+  vec4 a; vec4 n;
 #ifdef MOUNTAIN
-  // Steep backdrop faces: triplanar at a large scale (a top-down projection streaks on cliffs).
-  float big = 6.0;
-  vec4 a = texture(uAlb, vec3(vWPos.zy / (uTile[i] * big), float(i))) * tw.x + texture(uAlb, vec3(uv / big, float(i))) * tw.y + texture(uAlb, vec3(vWPos.xy / (uTile[i] * big), float(i))) * tw.z;
-  vec4 n = vec4(0.5, 0.5, 1.0, 0.5);
+  bool tri = true;
+  float sc = i == 3 ? 1.0 : 3.0; // far backdrop: the soil layers larger
 #else
-  vec4 a = texture(uAlb, vec3(uv, float(i)));
-  vec4 n = texture(uNrm, vec3(uv, float(i)));
+  bool tri = i == 3;
+  float sc = 1.0;
 #endif
-  if (farK > 0.001) {
+  if (tri) {
+    float s1 = uTile[i] * sc, s2 = s1 * 4.3;
+    vec2 ux = vWPos.zy, uy = vec2(vWPos.x, -vWPos.z), uz = vWPos.xy;
+    vec4 ax = texture(uAlb, vec3(ux / s1, float(i))), ay = texture(uAlb, vec3(uy / s1, float(i))), az = texture(uAlb, vec3(uz / s1, float(i)));
+    vec4 bx = texture(uAlb, vec3(ux / s2 + 0.37, float(i))), by = texture(uAlb, vec3(uy / s2 + 0.37, float(i))), bz = texture(uAlb, vec3(uz / s2 + 0.37, float(i)));
+    a = mix(ax * tw.x + ay * tw.y + az * tw.z, bx * tw.x + by * tw.y + bz * tw.z, 0.45);
+    vec4 nx = texture(uNrm, vec3(ux / s1, float(i))), ny = texture(uNrm, vec3(uy / s1, float(i))), nz = texture(uNrm, vec3(uz / s1, float(i)));
+    vec4 mx2 = texture(uNrm, vec3(ux / s2 + 0.37, float(i))), my2 = texture(uNrm, vec3(uy / s2 + 0.37, float(i))), mz2 = texture(uNrm, vec3(uz / s2 + 0.37, float(i)));
+    n = (nx * tw.x + ny * tw.y + nz * tw.z) * 0.6 + (mx2 * tw.x + my2 * tw.y + mz2 * tw.z) * 0.4;
+    // Whiteout-style blend of each projection's tangent normal into world space.
+    vec2 tX = (nx.rg * 0.6 + mx2.rg * 0.4) * 2.0 - 1.0, tY = (ny.rg * 0.6 + my2.rg * 0.4) * 2.0 - 1.0, tZ = (nz.rg * 0.6 + mz2.rg * 0.4) * 2.0 - 1.0;
+    tX.x *= sign(mN.x); tZ.x *= -sign(mN.z);
+    D[i] = vec3(0.0, tX.y, tX.x) * tw.x + vec3(tY.x, 0.0, -tY.y) * tw.y + vec3(tZ.x, tZ.y, 0.0) * tw.z;
+  } else {
+    a = texture(uAlb, vec3(uv, float(i)));
+    n = texture(uNrm, vec3(uv, float(i)));
+    vec2 t = n.rg * 2.0 - 1.0;
+    D[i] = vec3(t.x, 0.0, -t.y);
+  }
+  if (farK > 0.001 && !tri) {
     vec4 a2 = texture(uAlb, vec3(uv * 0.207 + vec2(0.31, 0.67), float(i)));
     a.rgb = mix(a.rgb, (a.rgb + a2.rgb) * 0.5, farK);
   }
@@ -119,14 +142,17 @@ for (int i = 0; i < 5; i++) {
 }
 float bsum = 0.0;
 for (int i = 0; i < 5; i++) { b[i] = max(0.0, b[i] - bmax * 0.5); bsum += b[i]; }
-vec4 alb = vec4(0.0); vec4 nrm = vec4(0.0);
-for (int i = 0; i < 5; i++) { float k = b[i] / max(bsum, 1e-4); alb += A[i] * k; nrm += Nm[i] * k; }
+vec4 alb = vec4(0.0); vec4 nrm = vec4(0.0); vec3 dsum = vec3(0.0);
+for (int i = 0; i < 5; i++) { float k = b[i] / max(bsum, 1e-4); alb += A[i] * k; nrm += Nm[i] * k; dsum += D[i] * k; }
 float blotch = texture(uAlb, vec3(vWPos.xz / 113.0, 1.0)).g;
 alb.rgb *= 0.84 + 0.32 * blotch;
 diffuseColor.rgb = alb.rgb * 1.12 * mix(1.0, mAO, 0.5) * mix(1.0, nrm.b, 0.22) * uTint;
 gRough = mix(0.8, 1.0, alb.a);
-vec2 dn = (nrm.rg * 2.0 - 1.0) * (1.0 - farK * 0.6);
-gN = normalize(mN + vec3(dn.x, 0.0, -dn.y) * 0.9);
+#ifdef MOUNTAIN
+gN = normalize(mN + dsum * 1.1);
+#else
+gN = normalize(mN + dsum * 0.9 * (1.0 - farK * 0.6));
+#endif
 gAO = mAO * mix(1.0, nrm.b, 0.6);
 `;
 

@@ -1,6 +1,7 @@
-// The walking skeleton (BRIEF §0 "Playable from the start"): PLAY screen over the live village → walk Ajire (placeholder
-// figure) round the terrain and village in third person. Ground from the terrain collider; houses, trees, the well and
-// the shrine block him; deep water and the mountain rim stop him. Esc pauses.
+// The walking skeleton (BRIEF §0 "Playable from the start"): PLAY screen over the live village → move Ajire (placeholder
+// figure) round the terrain and village, third or first person, with the old LootLine control scheme rebuilt fresh
+// (src/game/controller.ts). Ground from the terrain collider; houses, compound walls, trees, rocks, the well and the
+// shrine block him; deep water and the mountain rim stop him. Esc pauses, L switches the look.
 import * as THREE from "three";
 import { createRenderer } from "../render/renderer";
 import { createWorld } from "../world/world";
@@ -9,12 +10,11 @@ import layout from "../world/layout.json";
 import { createAjire } from "./ajire";
 import { createInput } from "./input";
 import { createMenu } from "./menu";
+import { Controller } from "./controller";
 
-const WALK = 3.4, RUN = 6.6, ACCEL = 14; // m/s, m/s, 1/s
-const ROLL_TIME = 0.5, ROLL_DIST = 4.2, ROLL_COOL = 0.35;
-const BODY_R = 0.35; // Ajire's radius against walls and trunks
+const BODY_R = 0.34; // Ajire's radius against walls and trunks
 const RIM = 232; // m from the Acacia: the mountains start at 215 (layout.mountains)
-const CAM_DIST = 3.3, CAM_HEIGHT = 1.62, SHOULDER = 0.5, SENS = 0.0022;
+const SENS = 0.0022; // radians per pixel of mouse
 
 type State = "loading" | "menu" | "play" | "paused";
 
@@ -22,11 +22,11 @@ export async function start(p: URLSearchParams): Promise<void> {
   const menu = createMenu();
   const renderer = createRenderer();
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 9000);
-  const world = await createWorld(renderer, camera, {});
+  const world = await createWorld(renderer, camera, { look: Number(p.get("look") || 0) });
   const { terrain } = world;
   const ground = terrain.heightAt;
   const water = terrain.meta.water;
-  const colliders: Collider[] = world.village?.colliders ?? [];
+  const colliders: Collider[] = [...(world.village?.colliders ?? []), ...(world.dressing?.colliders ?? [])];
 
   // ---- Ajire at the door of his hut (A0), facing the Acacia ----
   const ajire = createAjire();
@@ -34,13 +34,10 @@ export async function start(p: URLSearchParams): Promise<void> {
   const hut = layout.buildings.find((b) => b.id === "A0")!;
   const toTree = new THREE.Vector2(-hut.pos[0], -hut.pos[1]).normalize();
   const hutR = colliders.find((c) => Math.hypot(c.x - hut.pos[0], c.z - hut.pos[1]) < 0.5)?.r ?? hut.size / 2;
+  // eslint-disable-next-line prefer-const
+  let ctl: Controller;
   const pos = new THREE.Vector3(hut.pos[0] + toTree.x * (hutR + 2.5), 0, hut.pos[1] + toTree.y * (hutR + 2.5));
   pos.y = ground(pos.x, pos.z);
-  let facing = Math.atan2(toTree.x, toTree.y);
-  let yaw = facing + Math.PI, pitch = 0.18; // camera behind him, looking where he looks
-  const vel = new THREE.Vector2();
-  let rollT = -1, rollCool = 0;
-  const rollDir = new THREE.Vector2();
 
   let state: State = "menu";
   const input = createInput(renderer.domElement, () => { if (state === "play") pause(); });
@@ -48,6 +45,8 @@ export async function start(p: URLSearchParams): Promise<void> {
   const pause = () => { state = "paused"; menu.showPause(); };
   menu.onPlay(play);
   addEventListener("keydown", (e) => {
+    // L: next look (the owner compares the looks in play; plan page "Looks").
+    if (e.code === "KeyL" && !e.repeat) { world.setLook(world.looks.indexOf(world.look) + 1); menu.toast(world.look.label); }
     // Without pointer lock (drag-to-look), Esc still pauses and resumes.
     if (e.code === "Escape" && !input.locked()) { if (state === "play") pause(); else if (state === "paused") play(); }
   });
@@ -85,70 +84,43 @@ export async function start(p: URLSearchParams): Promise<void> {
       if (walkable(x, z)) { pos.x = x; pos.z = z; return; }
     }
   };
+  ctl = new Controller(ground, moveTo);
+  ctl.pos = pos; // the controller moves this vector
+  ctl.facing = Math.atan2(toTree.x, toTree.y);
+  ctl.yaw = ctl.viewYaw = ctl.facing + Math.PI; // camera behind him, looking where he looks
 
-  // ---- camera ----
-  const target = new THREE.Vector3(), want = new THREE.Vector3(), look = new THREE.Vector3();
-  let camDist = CAM_DIST;
+  // ---- camera: third person pulls in when a wall, trunk or rock is between it and Ajire; first person at the eye ----
+  const want = new THREE.Vector3();
+  let camDist = 2.5;
   const placeCamera = (dt: number) => {
-    const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
-    look.set(-Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
-    target.set(pos.x, pos.y + CAM_HEIGHT, pos.z).addScaledVector(right, SHOULDER);
-    // Pull the camera in when a wall or trunk is between it and Ajire.
-    let d = CAM_DIST;
-    for (let s = 0.4; s <= CAM_DIST; s += 0.2) {
-      want.copy(target).addScaledVector(look, -s);
+    const v = ctl.view();
+    let d = v.dist;
+    for (let s = 0.4; s <= v.dist; s += 0.2) {
+      want.copy(v.target).addScaledVector(v.look, -s);
       if (near.some((c) => Math.hypot(want.x - c.x, want.z - c.z) < c.r + 0.25 && want.y < ground(c.x, c.z) + 7)) { d = Math.max(0.6, s - 0.3); break; }
     }
     camDist += (d - camDist) * Math.min(1, dt * (d < camDist ? 20 : 4));
-    want.copy(target).addScaledVector(look, -camDist);
-    want.y = Math.max(want.y, ground(want.x, want.z) + 0.35, water + 0.3);
+    if (v.dist === 0) camDist = 0;
+    want.copy(v.target).addScaledVector(v.look, -camDist);
+    want.y = Math.max(want.y, ground(want.x, want.z) + 0.3, water + 0.3);
     camera.position.copy(want);
-    camera.lookAt(want.clone().add(look));
+    camera.lookAt(want.clone().add(v.look));
+    if (Math.abs(camera.fov - v.fov) > 0.05) { camera.fov += (v.fov - camera.fov) * Math.min(1, dt * 10); camera.updateProjectionMatrix(); }
+    ajire.root.visible = !ctl.firstPerson;
   };
 
   // ---- the frame ----
+  let pose = { speed: 0, stance: 0 as 0 | 1 | 2, air: false, slide: -1, back: false };
   const update = (dt: number) => {
     const { dx, dy } = input.takeLook();
-    yaw -= dx * SENS;
-    pitch = THREE.MathUtils.clamp(pitch + dy * SENS, -0.55, 1.15);
+    ctl.aim(dx, dy, SENS);
     refreshNear();
-    const m = input.move();
-    const fwd = new THREE.Vector2(-Math.sin(yaw), -Math.cos(yaw)), right = new THREE.Vector2(Math.cos(yaw), -Math.sin(yaw));
-    const dir = new THREE.Vector2().addScaledVector(fwd, m.y).addScaledVector(right, m.x);
-    rollCool -= dt;
-    if (input.takeRoll() && rollT < 0 && rollCool <= 0) {
-      rollT = 0;
-      rollDir.copy(dir.lengthSq() > 0 ? dir : new THREE.Vector2(Math.sin(facing), Math.cos(facing))).normalize();
-      facing = Math.atan2(rollDir.x, rollDir.y);
-    }
-    let speed: number;
-    if (rollT >= 0) {
-      rollT += dt / ROLL_TIME;
-      const v = ROLL_DIST / ROLL_TIME;
-      vel.copy(rollDir).multiplyScalar(v);
-      moveTo(vel.x * dt, vel.y * dt);
-      speed = v;
-      if (rollT >= 1) { rollT = -1; rollCool = ROLL_COOL; vel.multiplyScalar(0.4); }
-    } else {
-      const top = input.sprint() ? RUN : WALK;
-      const goal = dir.clone().multiplyScalar(top);
-      vel.lerp(goal, Math.min(1, dt * ACCEL));
-      moveTo(vel.x * dt, vel.y * dt);
-      speed = vel.length();
-      if (dir.lengthSq() > 0) {
-        const want = Math.atan2(dir.x, dir.y);
-        let d = want - facing;
-        d = Math.atan2(Math.sin(d), Math.cos(d));
-        facing += d * Math.min(1, dt * 12);
-      }
-    }
-    // Feet on the ground (smoothed a little so the 1 m collider grid does not jitter).
-    const h = ground(pos.x, pos.z);
-    pos.y += (h - pos.y) * Math.min(1, dt * 20);
+    pose = ctl.update(input, dt);
     ajire.root.position.copy(pos);
-    ajire.root.rotation.y = facing;
-    ajire.animate(speed, rollT, dt);
+    ajire.root.rotation.y = ctl.facing;
+    ajire.animate(pose, dt);
     placeCamera(dt);
+    menu.stamina(ctl.stamina / 4.5);
   };
 
   // Menu: a slow drift round the village behind the PLAY screen.
@@ -183,11 +155,12 @@ export async function start(p: URLSearchParams): Promise<void> {
   (window as unknown as { __game: unknown }).__game = {
     play, input, colliders: () => colliders,
     info: () => ({
-      state, x: +pos.x.toFixed(2), y: +pos.y.toFixed(2), z: +pos.z.toFixed(2), facing: +facing.toFixed(2), yaw: +yaw.toFixed(2),
-      speed: +vel.length().toFixed(2), fps: +fps.toFixed(0), colliders: colliders.length, near: near.length,
+      state, x: +pos.x.toFixed(2), y: +pos.y.toFixed(2), z: +pos.z.toFixed(2), facing: +ctl.facing.toFixed(2), yaw: +ctl.yaw.toFixed(2),
+      speed: +pose.speed.toFixed(2), stance: pose.stance, air: pose.air, slide: +pose.slide.toFixed(2), stamina: +ctl.stamina.toFixed(2), firstPerson: ctl.firstPerson,
+      fps: +fps.toFixed(0), colliders: colliders.length, near: near.length,
       calls: renderer.info.render.calls, tris: renderer.info.render.triangles,
     }),
-    teleport(x: number, z: number, f?: number) { pos.set(x, ground(x, z), z); nearAt.set(1e9, 0); if (f !== undefined) { facing = f; yaw = f + Math.PI; } },
-    look(dx: number, dy: number) { yaw -= dx * SENS; pitch = THREE.MathUtils.clamp(pitch + dy * SENS, -0.55, 1.15); },
+    teleport(x: number, z: number, f?: number) { pos.set(x, ground(x, z), z); nearAt.set(1e9, 0); if (f !== undefined) { ctl.facing = f; ctl.yaw = ctl.viewYaw = f + Math.PI; } },
+    look(dx: number, dy: number) { ctl.aim(dx, dy, SENS); },
   };
 }

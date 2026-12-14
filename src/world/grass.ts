@@ -1,8 +1,10 @@
-// Dry savanna grass (BRIEF §11/§12): one InstancedMesh of ≤2,000 clumps that follows the camera. Each clump is
-// three crossed cards with a hand-painted blade texture drawn at startup (no download): dark olive base → gold →
-// pale straw tip. Density comes from a baked map (dense on the savanna, sparse in the village, none on streets).
+// Savanna grass (BRIEF §11/§12): one InstancedMesh of ≤2,000 clumps that follows the camera. Each clump is three crossed
+// cards showing the owner's own grass (untitled.glb's Grass_Basic_A / _D and daisies, rendered to a card atlas by
+// tools/bake_grass_cards.mjs; realism pass, 14 Dec). Density comes from a baked map (dense on the savanna, patchy in the
+// village, none on streets). The old painted blade texture remains as a fallback if the atlas is missing.
 import * as THREE from "three";
 import type { Terrain } from "./terrain";
+import { ktx2Loader } from "../render/renderer";
 
 function bladeTexture(): THREE.CanvasTexture {
   const W = 512, H = 256;
@@ -35,11 +37,11 @@ function bladeTexture(): THREE.CanvasTexture {
   return t;
 }
 
-function clumpGeometry(): THREE.BufferGeometry {
+function clumpGeometry(w = 0.62, h = 0.8): THREE.BufferGeometry {
   const pos: number[] = [], uv: number[] = [], nrm: number[] = [], idx: number[] = [];
   for (let k = 0; k < 3; k++) {
-    const a = (k / 3) * Math.PI, cx = Math.cos(a) * 0.62, cz = Math.sin(a) * 0.62, b = pos.length / 3;
-    pos.push(-cx, 0, -cz, cx, 0, cz, cx, 0.8, cz, -cx, 0.8, -cz);
+    const a = (k / 3) * Math.PI, cx = Math.cos(a) * w, cz = Math.sin(a) * w, b = pos.length / 3;
+    pos.push(-cx, 0, -cz, cx, 0, cz, cx, h, cz, -cx, h, -cz);
     uv.push(0, 0, 1, 0, 1, 1, 0, 1);
     for (let v = 0; v < 4; v++) nrm.push(0, 1, 0);
     idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
@@ -54,7 +56,7 @@ function clumpGeometry(): THREE.BufferGeometry {
 
 export interface Grass { mesh: THREE.InstancedMesh; place(center: THREE.Vector3): void; setTime(t: number): void }
 
-export async function createGrass(terrain: Terrain, opts: { count?: number; radius?: number; base?: string } = {}): Promise<Grass> {
+export async function createGrass(terrain: Terrain, opts: { count?: number; radius?: number; base?: string; renderer?: THREE.WebGLRenderer } = {}): Promise<Grass> {
   const count = opts.count ?? 2000, radius = opts.radius ?? 60;
   const dens = new Uint8Array(await (await fetch((opts.base ?? "./assets/terrain/") + "grass.bin")).arrayBuffer());
   const D = Math.round(Math.sqrt(dens.length)), size = terrain.meta.size;
@@ -62,7 +64,13 @@ export async function createGrass(terrain: Terrain, opts: { count?: number; radi
     const i = Math.floor(((x + size / 2) / size) * D), j = Math.floor(((z + size / 2) / size) * D);
     return i < 0 || j < 0 || i >= D || j >= D ? 0 : dens[j * D + i] / 255;
   };
-  const mat = new THREE.MeshStandardMaterial({ map: bladeTexture(), roughness: 0.95, metalness: 0, side: THREE.DoubleSide, alphaTest: 0.42 });
+  // The owner's grass as a 2 × 2 card atlas (cells 2:1); the painted blades if it can't load.
+  let map: THREE.Texture = bladeTexture(), cards = false;
+  if (opts.renderer) {
+    try { map = await ktx2Loader(opts.renderer).loadAsync((opts.base ?? "./assets/terrain/") + "grass_cards.ktx2"); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 4; cards = true; }
+    catch (e) { console.warn("grass: card atlas missing, painted blades instead", e); }
+  }
+  const mat = new THREE.MeshStandardMaterial({ map, roughness: 0.9, metalness: 0, side: THREE.DoubleSide, alphaTest: 0.4 });
   const uTime = { value: 0 };
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = uTime;
@@ -72,6 +80,12 @@ export async function createGrass(terrain: Terrain, opts: { count?: number; radi
         vec3 ip = vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]);
         vTint = fract(sin(dot(ip.xz, vec2(12.99, 78.23))) * 43758.55);
         vH = uv.y;
+        #ifdef CARDS
+          // Pick a cell per clump (mostly grass, 1 in 10 with daisies). KTX2 is not flipped: v runs down the image.
+          float r = fract(vTint * 7.31);
+          float cell = r < 0.1 ? 3.0 : floor(fract(vTint * 3.7) * 3.0);
+          vMapUv = vec2(uv.x * 0.5 + mod(cell, 2.0) * 0.5, (1.0 - uv.y) * 0.5 + floor(cell / 2.0) * 0.5);
+        #endif
         float sway = sin(uTime * 1.5 + ip.x * 0.21 + ip.z * 0.17) * 0.6 + sin(uTime * 2.6 + ip.x * 0.5) * 0.3;
         transformed.x += sway * 0.1 * uv.y * uv.y;
         transformed.z += sway * 0.05 * uv.y * uv.y;`);
@@ -82,10 +96,13 @@ export async function createGrass(terrain: Terrain, opts: { count?: number; radi
         diffuseColor.a *= 1.0 + smoothstep(8.0, 55.0, vd) * 0.9;
         diffuseColor.rgb *= mix(vec3(0.84, 0.88, 0.8), vec3(1.12, 1.02, 0.9), vTint);
         #include <alphatest_fragment>`)
-      .replace("#include <aomap_fragment>", "reflectedLight.indirectDiffuse *= mix(0.4, 1.0, vH);");
+      .replace("#include <aomap_fragment>", "reflectedLight.indirectDiffuse *= mix(0.4, 1.0, vH);")
+      // Light through the blades (thin leaves transmit a low sun): without it backlit grass reads as black cut-outs.
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * (0.18 + 0.3 * vH);");
   };
-  mat.customProgramCacheKey = () => "grass";
-  const mesh = new THREE.InstancedMesh(clumpGeometry(), mat, count);
+  if (cards) (mat as unknown as { defines: Record<string, string> }).defines = { CARDS: "" };
+  mat.customProgramCacheKey = () => (cards ? "grass-cards" : "grass");
+  const mesh = new THREE.InstancedMesh(cards ? clumpGeometry(0.7, 0.7) : clumpGeometry(), mat, count);
   mesh.frustumCulled = false;
   mesh.castShadow = false;
   mesh.receiveShadow = true;

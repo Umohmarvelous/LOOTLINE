@@ -35,7 +35,7 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
   <span class="tag">OpenGame Jam #1 entry</span>
   <h1>LOOTLINE: The Last Line-Keeper</h1>
   <p>Ajire wakes after twenty years and reclaims his village house by house. With his mother Valin's dagger he binds the glowing Line, ties knots, summons guards and holds off the Eleni.</p>
-  <div class="now"><b>Building now:</b> <span id="nowText">Done: Playable from the start. Run <code>npm run dev</code> in the LOOTLINE folder and open <b>http://localhost:5181</b>, press PLAY. WASD walk · mouse look · Shift run · Space dodge roll · Esc pause. Starting next: the realism pass (your rocks, grass, plants and trees; a less orange look).</span><br><span class="mut">Next build: Realism pass with your assets · Opus 5.5 · effort xhigh</span></div>
+  <div class="now"><b>Building now:</b> <span id="nowText">Done: the realism pass. Your rocks, grass, light trees, pines, stumps and village elements are in; untitled.glb's grass and ground; granite hills; compounds with walls and granaries; a natural look (no orange) with two others to compare (press L); and the old game's controls rebuilt in new code. Pictures and sources under "Realism pass" below. Play: <code>npm run dev</code>, <b>http://localhost:5181</b>.</span><br><span class="mut">Next build: waiting for your notes on the realism pass · Opus 5.5 · effort xhigh</span></div>
   <div class="mut">Entries close in</div><div class="clock" id="clock">…</div><div class="mut">Sat 19 Dec, 09:00 WAT · final deploy by Fri 18 Dec evening</div>
  </div>
  <img src="img/map_v1.jpg" alt="Top-down village map: flat village round the Acacia, royal district raised north, river and Deep Well west, mountains at the edge">
@@ -68,10 +68,49 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
 
 
 <section><div class="w">
+ <h2>Realism pass: what changed</h2>
+ <p class="mut">All pictures are real in-game renders in look A (natural golden hour). Every frame stays inside the budget: 155k–290k triangles (limit 300k on High) and 51–76 draw calls (limit 100).</p>
+ <div class="sg" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
+  <img src="img/rp_spawn.jpg" alt="Ground level near Ajire's hut: compound walls, grass, the Acacia" loading="lazy">
+  <img src="img/rp_look_door.jpg" alt="A compound: hut, granary, mud wall, cooking pot" loading="lazy">
+  <img src="img/rp_market.jpg" alt="Compounds with laterite walls toward the market" loading="lazy">
+  <img src="img/rp_look_acacia.jpg" alt="Your light trees, bushes and grass on the savanna" loading="lazy">
+  <img src="img/rp_elder.jpg" alt="Elder district under the rock hills, granaries and trees" loading="lazy">
+  <img src="img/rp_river.jpg" alt="River bank: baobab, dead tree, stones, the Deep Well" loading="lazy">
+  <img src="img/rp_look_village.jpg" alt="The village from above: compounds, trees, rock" loading="lazy">
+ </div>
+ <h3>The looks: no more orange (press L in the game to switch)</h3>
+ <p>A is the default: natural late-afternoon light over the ground scans in their true colours. B is a restrained sunset. C is version 1 as you saw it, kept only to compare. The red tint is no longer baked into the ground or the huts.</p>
+ <div class="sg" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
+  <img src="img/rp_look0_door.jpg" alt="Look A, golden hour, a compound" loading="lazy"><img src="img/rp_look1_door.jpg" alt="Look B, late sunset, a compound" loading="lazy"><img src="img/rp_look2_door.jpg" alt="Look C, version 1, a compound" loading="lazy">
+  <img src="img/rp_look0_village.jpg" alt="Look A, the village from above" loading="lazy"><img src="img/rp_look1_village.jpg" alt="Look B, the village from above" loading="lazy"><img src="img/rp_look2_village.jpg" alt="Look C, the village from above" loading="lazy">
+ </div>
+ <h3>Your assets now in the game</h3>
+ <ul>
+  <li><b>untitled.glb:</b> its two grass clumps and the daisies are rendered into the grass cards (the grass you see everywhere, now also inside the village), and its soil bumps shape the village ground with gentle hills (3.5% average slope; house pads stay flat). Used whole it would have been 7.7 million triangles.</li>
+  <li><b>Light trees (plants kit):</b> 3 tree kinds and 3 bushes: 95 trees and 150 bushes. The Meshy acacias went from 70 to 23 (the hero Acacia and a few by the streets); the 7 baobabs stay.</li>
+  <li><b>Pines:</b> 14 young pines in three groves on higher ground (your saplings, thinned from 130,000 to about 3,500 triangles each).</li>
+  <li><b>Rocks:</b> boulder and cracked-boulder scans piled as granite outcrops on the village hills and scattered on the plain; the cliff scan as 22 rock faces on the hills; small stones along the river and paths. The cliff scan is also the new rock texture on every steep slope and on the mountains (made tileable, with real surface relief).</li>
+  <li><b>Stumps and dead trees:</b> 16 stumps and 6 dead trees (TreeF4).</li>
+  <li><b>Village elements:</b> clay pots by every house, a cooking pot in every yard, pitchforks and shovels, carts, barrels and crates at the market. The cement mixer and the cartoon orange rocks are left out (modern / not realistic).</li>
+  <li><b>Doorway glows:</b> removed from every house.</li>
+ </ul>
+ <h3>Based on real places, not guesses</h3>
+ <ul>
+  <li><b>Compounds:</b> in savanna villages, family huts face a shared yard inside a curved mud wall with one entrance; slim round granaries stand in the yard; the centre is the gathering place. So each house now has a curved laterite wall opening toward the Acacia, one or two granaries behind it, pots by the door and a hearth with its pot. Sources: <a href="https://spurlock.illinois.edu/exhibits/online/senufo/villages3.html">Spurlock Museum, Senufo villages</a>; <a href="https://teachersinstitute.yale.edu/curriculum/units/1993/1/93.01.10/3">Yale Teachers Institute, West African architecture</a>; <a href="https://en.wikipedia.org/wiki/Hausa_architecture">Hausa architecture</a>; <a href="https://www.wikipedia.org/wiki/Sudano-Sahelian">Sudano-Sahelian architecture</a>.</li>
+  <li><b>Hills:</b> the savanna round Nigerian villages is broken by granite inselbergs: domes, whalebacks and boulder tors, often in clusters. So the flat-topped mesas are now granite domes with sheet layers and grooves, the spires are piled-block tors, and the village hills carry boulder outcrops. Sources: <a href="https://ijps.um.edu.my/index.php/MJTG/article/download/35189/14321/84443">Igbajo granite inselbergs study (Malaysian J. of Tropical Geography)</a>; <a href="https://www.africamuseum.be/en/research/collections_libraries/earth_sciences/collections/geopic/geography/231/picture">AfricaMuseum, Nigerian inselberg</a>; <a href="https://www.gutenberg.org/files/79349/79349-h/79349-h.htm">Falconer 1911, Geology and Geography of Northern Nigeria</a>.</li>
+  <li><b>Soil:</b> red-brown laterite earth, dry grassland, grey cracked mud at the river, granite rock on the slopes.</li>
+  <li><b>Hut sizes:</b> 16–64 m² floor areas in Hausa compounds, which matches your huts (7–8 m across).</li>
+ </ul>
+ <h3>Controls: the old game's scheme, rebuilt in new code</h3>
+ <p>The jam bans code from an earlier game ("code from a previous game that makes it that game ... finished systems") but allows "an idea or a mechanic", so the controls were rewritten from the old game's numbers, not copied: <b>W A S D</b> move (6 m/s; S backs up facing forward) · <b>Shift</b> sprint 9 m/s for 4.5 s of stamina · <b>Space</b> jump 2 m · <b>C</b> crouch, hold for prone, while sprinting a slide · <b>V</b> first / third person (65° view, 2.5 m behind, shoulder offset) · <b>Esc</b> pause · <b>L</b> switch look.</p>
+</div></section>
+
+<section><div class="w">
  <h2>Play it now</h2>
- <p class="mut">Run <code>npm run dev</code> in the LOOTLINE folder, open <b>http://localhost:5181</b> and press PLAY. Ajire is a stand-in figure for now. He starts at the door of his hut and can walk the whole village. Houses, trees, the well and the shrine block him; he can wade the river's shallows but not cross the channel; the mountains stop him 232 m from the Acacia.</p>
+ <p class="mut">Run <code>npm run dev</code> in the LOOTLINE folder, open <b>http://localhost:5181</b> and press PLAY (controls under "Realism pass" above; the pictures below are from the first version). Ajire is a stand-in figure for now. He starts at the door of his hut and can walk the whole village. Houses, trees, the well and the shrine block him; he can wade the river's shallows but not cross the channel; the mountains stop him 232 m from the Acacia.</p>
  <div class="sg" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))"><img src="img/play_walk.jpg" alt="Ajire walking from his hut toward the village" loading="lazy"><img src="img/play_acacia.jpg" alt="Ajire under the Acacia Tree" loading="lazy"><img src="img/play_river.jpg" alt="Ajire wading at the river's edge" loading="lazy"></div>
- <p><b>Controls:</b> WASD walk · mouse look (click PLAY to lock the mouse; if the browser refuses, drag to look) · Shift run · Space dodge roll · Esc pause. Add <code>?fps</code> to the address to see the frame rate. Frame cost while walking: 89k–168k triangles, 48–53 draw calls.</p>
+ <p>Click PLAY to lock the mouse; if the browser refuses, drag to look. Add <code>?fps</code> to the address to see the frame rate.</p>
  <h3>Your question: what from your folder is in the game</h3>
  <ul>
   <li><b>Ground shape:</b> from your "3D Desert Terrain" file. It is cut and shrunk to 600 m, and its bumps are softened; the village is flattened, the river is cut and the royal ground is raised with terrain.glb's hills (the map you approved).</li>
@@ -107,14 +146,14 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
   <li><b>Royal houses:</b> you will send a bigger royal house model; it goes in when it arrives.</li>
   <li>Village props (pots, fences, granaries, rocks, street fires) to fill the empty ground: say yes and I'll show options first.</li>
   <li>Doorway card for the huts: every doorway glows now. Making the card solid (a painted, lit interior) would also let interior stripping remove about 45% of house triangles: yes or no.</li>
-  <li>Missing asset credits: huts 1–4, stylized_desert_house, grass packs, terrain.glb, Poly Haven confirmations.</li>
+  <li>Missing asset credits: huts 1–4, stylized_desert_house, grass packs, terrain.glb, <b>untitled.glb (now used)</b>, Poly Haven confirmations.</li>
   <li>Music: your six tracks are final (art/music); they go in at the step you approve.</li>
   <li>Griot's voice pick, after the reference video's companion voice has been compared.</li>
   <li>A yes before every OpenGame deploy and publish.</li>
  </ul>
 </div></section>
 
-<section class="foot"><div class="w">Updated 14 Dec 2026, 16:40 WAT. The build session republishes this page after every step.</div></section>
+<section class="foot"><div class="w">Updated 14 Dec 2026, 18:05 WAT. The build session republishes this page after every step.</div></section>
 
 <script>{
 const steps=[
@@ -125,7 +164,8 @@ const steps=[
  ["done","Look options in the game","The locked look (E2 + crushed blacks + IFE sunset) rendered in the engine in three versions for your pick: sky, sun, haze, tone curve and grade, red earth, hearth glow in the doorways, embers.","Opus 5.5 · max"],
  ["done","Terrain Phase 2 in your chosen look","Version 1 (Blood sunset) across the whole village: red-earth ground and hut colours graded in, every doorway lit (raised huts and royal houses too), royal houses turned to face the Acacia, shrine fringe fixed. Tree and house LODs, culling and cached shadows: 74k–158k triangles a frame, down from 1.05–1.2M. Pictures below.","Opus 5.5 · max"],
  ["done","Playable from the start","PLAY screen → walk Ajire (stand-in figure) round the village: walk, run, dodge roll, third-person camera, collisions with houses, trees, river and the mountain edge. The game now always runs locally: npm run dev, http://localhost:5181.","Opus 5.5 · xhigh"],
- ["next","Realism pass with your assets","Your rocks, grass packs, plants kit and TreeF4 placed across the map; real rock mountains; the ground scans in their true colours; two or three less-orange looks to switch between in the game, shown here first.","Opus 5.5 · xhigh"],
+ ["done","Realism pass with your assets","untitled.glb grass and ground hills; your light trees, pines, rocks, stumps, dead trees and village elements placed; granite hills and rock texture on the mountains; compounds with walls and granaries; doorway glows removed; natural look A (no orange) with B and C to compare; the old game's controls rebuilt in new code. Inside the triangle and draw-call budgets.","Opus 5.5 · xhigh"],
+ ["next","Your notes on the realism pass","Play it, press L to compare the looks, and say what to change.","Opus 5.5 · xhigh"],
  ["later","Phase 0: design renders","Pictures of every feature before it is built: styles, hut film shots, rope and dagger, guards, Eleni, HUD, blood overlay, lens.","Opus 5.5 · xhigh"],
  ["later","Screens (BRIEF §12b)","Menu → PLAY → play, settings, pause, profile, how to play, results, credits. Rebuilt fresh with a related but new look. Solo only.","Opus 5.5 · xhigh"],
  ["later","Phase 1: core feel","Controller, camera and lens, gun and dagger, the Line with its glyph shader, drag and repair, first Eleni, blood overlay.","Opus 5.5 · max for the Line shader"],

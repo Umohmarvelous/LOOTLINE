@@ -2,11 +2,12 @@
 // arms swing, body bobs), a run lean and a dodge roll. The real model replaces this; the controller only uses `root`,
 // `animate` and the facing angle.
 import * as THREE from "three";
+import type { Pose } from "./controller";
 
 export interface AjireFigure {
   root: THREE.Group;
-  /** speed: m/s along the ground; roll: 0..1 progress of a dodge roll (or -1); dt in seconds. */
-  animate(speed: number, roll: number, dt: number): void;
+  /** Pose from the controller (src/game/controller.ts); dt in seconds. */
+  animate(pose: Pose, dt: number): void;
 }
 
 export function createAjire(): AjireFigure {
@@ -62,26 +63,24 @@ export function createAjire(): AjireFigure {
   let phase = 0, lean = 0;
   return {
     root,
-    animate(speed, roll, dt) {
-      const stride = speed > 4.5 ? 1.15 : 0.95; // metres per half step
-      phase += (speed / stride) * Math.PI * dt;
-      const amp = Math.min(1, speed / 3) * (speed > 4.5 ? 0.75 : 0.5);
+    animate(pose, dt) {
+      const { speed, stance, air, slide, back } = pose;
+      const run = speed > 6.5;
+      const stride = run ? 1.25 : speed > 3 ? 1.0 : 0.7; // metres per half step
+      phase += (back ? -1 : 1) * (speed / stride) * Math.PI * dt;
+      const amp = Math.min(1, speed / 3) * (run ? 0.8 : 0.55) * (stance === 2 ? 0.5 : 1);
       const s = Math.sin(phase);
-      legL.rotation.x = s * amp;
-      legR.rotation.x = -s * amp;
-      armL.rotation.x = -s * amp * 0.8;
-      armR.rotation.x = s * amp * 0.8;
-      lean += ((speed > 4.5 ? 0.16 : speed > 0.5 ? 0.05 : 0) - lean) * Math.min(1, dt * 8);
-      if (roll >= 0) {
-        // Tuck and roll forward round the hips.
-        body.position.y = CENTRE - Math.sin(roll * Math.PI) * 0.45;
-        body.rotation.x = roll * Math.PI * 2;
-        legL.rotation.x = legR.rotation.x = -1.2;
-        armL.rotation.x = armR.rotation.x = -1.0;
-      } else {
-        body.position.y = CENTRE + Math.abs(Math.cos(phase)) * Math.min(1, speed / 3) * 0.05;
-        body.rotation.x = lean;
-      }
+      const k = Math.min(1, dt * 12);
+      const ease = (o: THREE.Object3D, x: number) => { o.rotation.x += (x - o.rotation.x) * k; };
+      lean += (((run ? 0.2 : speed > 0.5 ? 0.06 : 0) * (back ? -0.5 : 1)) - lean) * Math.min(1, dt * 8);
+      let y = CENTRE, rx = lean;
+      if (slide >= 0) { y = CENTRE - 0.45; rx = -0.55; ease(legL, -1.3); ease(legR, -1.1); ease(armL, -0.4); ease(armR, -0.9); }
+      else if (air) { y = CENTRE + 0.05; rx = 0.05; ease(legL, -0.9); ease(legR, 0.3); ease(armL, -1.4); ease(armR, -1.2); }
+      else if (stance === 2) { y = 0.18; rx = Math.PI / 2 - 0.05; ease(legL, s * amp * 0.5); ease(legR, -s * amp * 0.5); ease(armL, -2.6 + s * amp); ease(armR, -2.6 - s * amp); }
+      else if (stance === 1) { y = CENTRE - 0.32; rx = 0.35 + lean; ease(legL, -0.9 + s * amp); ease(legR, -0.9 - s * amp); ease(armL, -0.6 - s * amp * 0.6); ease(armR, -0.6 + s * amp * 0.6); }
+      else { y = CENTRE + Math.abs(Math.cos(phase)) * Math.min(1, speed / 3) * 0.05; ease(legL, s * amp); ease(legR, -s * amp); ease(armL, -s * amp * 0.8); ease(armR, s * amp * 0.8); }
+      body.position.y += (y - body.position.y) * k;
+      body.rotation.x += (rx - body.rotation.x) * k;
     },
   };
 }

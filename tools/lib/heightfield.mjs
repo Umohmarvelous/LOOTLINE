@@ -48,6 +48,49 @@ export function makeTerrain(L) {
   pads.push({ x: L.deepWell[0], z: L.deepWell[1], r: 6 }, { x: L.acacia[0], z: L.acacia[1], r: 9 });
   for (const p of L.props) if (p.kind === "shrine") pads.push({ x: p.pos[0], z: p.pos[1], r: 6 });
 
+  // Village ground (realism pass, 14 Dec, the owner: "too simple looking, need a little hills"; "use the untitled.glb
+  // terrain ... for the village area"): the soil relief of the owner's untitled.glb (tools/untitled_relief.mjs), tiled
+  // mirrored at two scales, plus a few low knolls in the open ground between compounds. Savanna village ground is gently
+  // undulating; kept to a few percent of slope so it stays walkable. Building pads stay flat (below).
+  const U = fs.existsSync("work/untitled_h.json") ? JSON.parse(fs.readFileSync("work/untitled_h.json")) : null;
+  const UH = U ? new Float32Array(fs.readFileSync("work/untitled_h.f32").buffer.slice(0)) : null;
+  const mirror = (t) => { const f = ((t % 2) + 2) % 2; return f > 1 ? 2 - f : f; };
+  const soil = (x, z, tile) => UH ? bilinear(UH, U.N, U.N, mirror(x / tile) * (U.N - 1), mirror(z / tile) * (U.N - 1)) : 0;
+  const ST = L.streets;
+  const streetDist = (x, z) => {
+    let d = Math.abs(Math.hypot(x, z) - ST.ring);
+    for (const [dx, dz] of ST.radials) {
+      const n = Math.hypot(dx, dz), ux = dx / n, uz = dz / n, t = Math.max(0, x * ux + z * uz);
+      d = Math.min(d, Math.hypot(x - ux * t, z - uz * t));
+    }
+    return d;
+  };
+  const knolls = [];
+  {
+    const cand = [];
+    for (let x = -150; x <= 150; x += 6) for (let z = -150; z <= 150; z += 6) {
+      const r = Math.hypot(x, z);
+      if (r < 40 || r > 150) continue;
+      let clear = Infinity;
+      for (const b of L.buildings) clear = Math.min(clear, Math.hypot(x - b.pos[0], z - b.pos[1]) - b.size);
+      clear = Math.min(clear, Math.hypot(x - L.deepWell[0], z - L.deepWell[1]) - 12, streetDist(x, z) - 6, Math.abs(x - riverX(z)) - 40);
+      const e = Math.hypot((x - RP.center[0]) / RP.radii[0], (z - RP.center[1]) / RP.radii[1]);
+      if (e < 1.3) continue; // not on the royal plateau
+      for (const p of L.props) if (p.kind === "shrine" || p.kind === "market") clear = Math.min(clear, Math.hypot(x - p.pos[0], z - p.pos[1]) - 20);
+      if (clear > 14) cand.push({ x, z, clear });
+    }
+    cand.sort((a, b) => b.clear - a.clear);
+    for (const c of cand) {
+      if (knolls.length >= 6) break;
+      if (knolls.every((k) => Math.hypot(k.x - c.x, k.z - c.z) > 55)) knolls.push({ x: c.x, z: c.z, r: Math.min(34, c.clear + 8), h: Math.min(3.2, 1.4 + c.clear * 0.07) });
+    }
+  }
+  const villageGround = (x, z) => {
+    let g = soil(x + 37, z - 11, 130) * 1.1 + soil(z * 0.8 + x * 0.6 + 400, x * 0.8 - z * 0.6, 46) * 0.25;
+    for (const k of knolls) { const d = Math.hypot(x - k.x, z - k.z) / k.r; if (d < 1) g += k.h * (0.5 + 0.5 * Math.cos(Math.PI * d)); }
+    return g;
+  };
+
   // Crag detail: ridged noise, only where the ground is hills or mountains.
   const crag = (x, z, wild) => wild * (ridged(x / 46, z / 46, 4) - 0.32) * 7.5 + wild * fbm(x / 13, z / 13, 3) * 1.2;
 
@@ -59,7 +102,7 @@ export function makeTerrain(L) {
     h = h * (1 + m * (L.mountains.crag - 1)) + m * L.mountains.rise;
     if (detail) h += crag(x, z, smooth(L.village.flatRadius + 10, L.village.blendTo + 50, r) * (0.35 + 0.65 * m));
     const v = 1 - smooth(L.village.flatRadius, L.village.blendTo, r);
-    h = lerp(h, 0.25 * Math.sin(x * 0.05) * Math.cos(z * 0.045), v * 0.96);
+    h = lerp(h, villageGround(x, z), v * 0.96);
     const e = Math.hypot((x - RP.center[0]) / RP.radii[0], (z - RP.center[1]) / RP.radii[1]);
     const p = 1 - smooth(0.75, 1.25, e);
     h += p * (RP.raise + royalHills(x, z) * RP.hillsHeight * smooth(0.45, 0.95, e));
@@ -67,7 +110,7 @@ export function makeTerrain(L) {
     const ch = 1 - smooth(R.width / 2, R.width / 2 + R.bank, dx);
     h = lerp(h, R.bed + smooth(0, R.width / 2, dx) * 1.2, ch);
     for (const pd of pads) {
-      const w = 1 - smooth(pd.r, pd.r + 6, Math.hypot(x - pd.x, z - pd.z));
+      const w = 1 - smooth(pd.r, pd.r + 14, Math.hypot(x - pd.x, z - pd.z));
       if (w > 0) h = lerp(h, padHeight(pd), w);
     }
     return h;
@@ -78,5 +121,5 @@ export function makeTerrain(L) {
     if (!padCache.has(key)) { const saved = pads.splice(0); let s = 0; for (let a = 0; a < 8; a++) s += height(pd.x + Math.cos(a) * pd.r * 0.5, pd.z + Math.sin(a) * pd.r * 0.5, false); pads.push(...saved); padCache.set(key, s / 8); }
     return padCache.get(key);
   }
-  return { height, riverX, pads, padHeight, desert, ref };
+  return { height, riverX, pads, padHeight, desert, ref, knolls, streetDist };
 }
