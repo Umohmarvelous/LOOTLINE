@@ -258,6 +258,15 @@ House types (each holds 3–4 souls):
   - Voice: an old, wise, deep-voiced woman with a polished Nigerian/American blend.
   - **No API key in the bundle, ever.**
 - Until the voice files exist, show subtitles with a soft radio-style tone.
+- **Relationship (owner's reference, 14 Dec: the "Return of IFE" gameplay video, owner's local file, not in this repo).** In that video, a companion travels with the hero and talks to her. Griot plays the same role for Ajire:
+  - **Always with him.** She is present at his side, not a distant narrator, and speaks while he walks. Her lines are short, one to two sentences each.
+  - **Answers his confusion.** He wakes lost ("Cold stone, old smoke. Where am I?"), and she grounds him at once with *where* he is and *why* ("You're in the village. Your people called you here.").
+  - **Raises the stakes in one line,** e.g. "They need you now. The village is broken."
+  - **Gives the objective and the controls in her own voice,** as one spoken line. The pattern is: "You need to find… before you head to…", then "So pick up the pace. Press …". There is no separate tutorial box.
+  - **Dry wit under fire.** When enemies appear she quips, with the same humour as "Lovely. A whole army and nobody RSVP'd." She is warm, teasing and unafraid.
+  - **Ajire replies sometimes,** in short inner lines. It is a two-way bond, not a lecture.
+  - **Subtitles:** speaker name above the line, small and centred low on the screen.
+- **Voice:** to match the reference companion's voice once it has been heard (transcribe and compare with ElevenLabs). The owner confirms the pick before any lines are generated.
 - Owner action: ElevenLabs account (free Creator month for entrants) and a voice pick.
 
 ---
