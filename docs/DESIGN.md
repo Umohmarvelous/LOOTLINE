@@ -109,8 +109,8 @@ grain, pixel ratio capped at 1.5. The rim light adds no draw calls.
 ## Phase 2: depth (built 15 Dec)
 
 Owner's go (15 Dec): "yes proceed with phase 2", with the Mythic guard prompt (all guards dressed as African warriors,
-light enough for the web, with images); later: no female warrior from the old game; and the High-Contrast Painted
-Surfaces on every model. Code: `src/game/depth.ts` runs the systems below; `houses.ts`, `guards.ts`, `obelisks.ts`,
+light enough for the web, with images); later: no female warrior from the old game; the mannequin operator for every
+guard's body; and the High-Contrast Painted Surfaces on every model. Code: `src/game/depth.ts` runs the systems below; `houses.ts`, `guards.ts`, `obelisks.ts`,
 `threat.ts`, `nav.ts`; effects in `src/fx/mythic.ts`; the painted pass in `src/render/painted.ts`.
 
 - **Houses and souls:** the 22 houses hold 74 souls (Royal and Elder/Priest 4, Common 3). HUD "Souls safe X / 74".
@@ -127,10 +127,12 @@ Surfaces on every model. Code: `src/game/depth.ts` runs the systems below; `hous
   knot, unlocked by the 7th knot). Health = 80 + 50 × Endurance, damage = 10 + 8 × Strength, sight = 10 + 4 × Vigilance m,
   Stealth lowers how readily the Eleni pick them. Chess moves on a 2.6 m tile: see `src/game/guards.ts` and the
   Mythic Profiles in `docs/specs/mythic_guards.md`.
-- **Mythic look:** each guard is the African Warrior (the same CC BY body as Ajire) with its own element skin, palette,
-  glyph light, aura, trails, kill and spawn effects and a Mythic Burst on its ability: Askari Òṣùpá (moon and shadow),
-  Nyati Ṣàngó's Thunder Buffalo (lightning), Mganga Aido-Hwedo's Tide-Priest (water), Ngome the Granite King (stone),
-  Nyota Ìràwọ̀ the Sun-Crowned (sun). About 3 draw calls and 9–11k triangles per guard up close; one draw for all auras.
+- **Mythic look:** each guard is the mannequin (Stichless Mannequin, CC BY 4.0, the Eleni's rig) dressed as an African
+  warrior in the shader (wrap skirt in its own cloth, belt, crossed straps, bead collar, armbands, ankle beads, headband,
+  glowing eyes), with its own element skin, palette, glyph light, aura, trails, kill and spawn effects and a Mythic Burst
+  on its ability: Askari Òṣùpá (moon and shadow, leopard hide), Nyati Ṣàngó's Thunder Buffalo (lightning, red and white),
+  Mganga Aido-Hwedo's Tide-Priest (water, adire), Ngome the Granite King (stone, kente), Nyota Ìràwọ̀ the Sun-Crowned
+  (sun, royal ivory). About 3 draw calls and 7–9k triangles per guard up close; one draw for all auras.
 - **Waking Cost:** Common: +2 Thread, 2 Nestlings wake under the house. Elder/Priest: repairs 15% faster, and Majan sends
   a Nyati hunter (320 health) to besiege that house. Royal: +10% damage each, crying for 10 s, the screen shakes, an
   obelisk rises 26–34 m out from the house. The 7th knot: Nyota unlocked, and 16 s later a false Griot whisper

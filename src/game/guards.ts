@@ -1,8 +1,9 @@
 // Guards (BRIEF §6, Phase 2): the five chess pieces Ajire sets at his knots, each a mythic African warrior (owner, 15 Dec:
-// "they must all be dressed as an African warrior ... light for rendering"). Body: the African Warrior (minglanders1,
-// CC BY 4.0), the same model and rig as Ajire, at its 8k-triangle level near and 3.6k / 2k further off; skins, auras and
-// effects from src/fx/mythic.ts; gear from the licensed files in public/assets/gear, tinted to each palette.
-// Moves: the Quaternius Universal Animation Library (CC0) on the warrior's rig, through Ajire's retargeter.
+// "they must all be dressed as an African warrior ... light for rendering"; "the mannequin model operator for all guard
+// body structure"). Body: the Stichless Mannequin (arvelmay, CC BY 4.0), the rig the Eleni share (BRIEF §12: one
+// mannequin rig with skins), at its 6k-triangle level near and 3k / 1.5k further off; the warrior's dress and the mythic
+// skins are painted in the shader (src/fx/mythic.ts mythicMannequin); gear from the licensed files in public/assets/gear,
+// tinted to each palette. Moves: the Quaternius Universal Animation Library (CC0) moved onto the mannequin's rig.
 //
 // Chess movement on a 2.6 m tile:
 //   Askari  pawn    one step forward toward the threat, strikes on the diagonal, never retreats, else patrols its knot.
@@ -17,10 +18,12 @@
 //                   health falls below 30% it arrives at his side in a flare of sunlight, blinds the Eleni and heals him.
 import * as THREE from "three";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
+import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import type { GuardKind } from "../fx/figures";
 import { gearModel } from "../fx/figures";
-import { loadPlayerAssets } from "./player";
-import { MYTHIC, mythicMaterial, mythicGear, createAuraField, createDiscs, glowOf, type MythicFx, type MythicUniforms } from "../fx/mythic";
+import { gltfLoader } from "../render/renderer";
+import { createRetargeter } from "./retarget";
+import { MYTHIC, mythicMannequin, mythicGear, createAuraField, createDiscs, glowOf, type MythicFx, type MythicUniforms } from "../fx/mythic";
 import type { Nav } from "./nav";
 import { paintObject } from "../render/painted";
 import type { Eleni } from "./enemies";
@@ -72,10 +75,11 @@ export interface GuardHooks {
 }
 
 export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.Scene, nav: Nav, fx: MythicFx, hooks: GuardHooks) {
-  const { gltf, rt } = await loadPlayerAssets(renderer);
+  const L = gltfLoader(renderer);
+  const [man, u1] = await Promise.all([L.loadAsync("./assets/chars/mannequin.glb"), L.loadAsync("./assets/anim/ual1.glb")]) as GLTF[];
+  const rt = createRetargeter(u1.scene, "rigify", u1.animations, man.scene, "ue");
   const clips = new Map<string, THREE.AnimationClip>();
   for (const n of CLIPS) { const c = rt.clip(n); if (c) clips.set(n, c); }
-  const baseMat = (() => { let m: THREE.MeshStandardMaterial | null = null; gltf.scene.traverse((o) => { const s = o as THREE.SkinnedMesh; if (s.isSkinnedMesh && !m) m = s.material as THREE.MeshStandardMaterial; }); return m! as THREE.MeshStandardMaterial; })();
   const aura = createAuraField(scene, 8, 30);
   const discs = createDiscs(scene, 8);
   const slots: Array<Guard | null> = new Array(8).fill(null);
@@ -120,8 +124,8 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
   // ---- a body for each kind, pooled ----
   const pool: Record<GuardKind, Array<Pick<Guard, "root" | "mixer" | "u" | "lods" | "tip">>> = { askari: [], nyati: [], mganga: [], ngome: [], nyota: [] };
   const build = async (kind: GuardKind) => {
-    const root = SkeletonUtils.clone(gltf.scene) as THREE.Group;
-    const mat = mythicMaterial(baseMat, kind);
+    const root = SkeletonUtils.clone(man.scene) as THREE.Group;
+    const mat = mythicMannequin(kind);
     const bones: Record<string, THREE.Object3D> = {};
     const lods: THREE.SkinnedMesh[] = [];
     root.traverse((o) => {
@@ -129,18 +133,28 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
       const m = o as THREE.SkinnedMesh;
       if (m.isSkinnedMesh) {
         m.material = mat; m.castShadow = false; m.receiveShadow = true; m.frustumCulled = false;
-        if (m.name.startsWith("lod")) lods.push(m); else m.visible = false; // the 17k full mesh is Ajire's only
+        if (m.name.startsWith("lod")) lods.push(m); else m.visible = false; // the 10k full mesh is not needed
       }
     });
-    lods.sort((a, b) => b.name.localeCompare(a.name)); // lod2 (8k), lod1 (3.6k), lod0 (2k)
-    const R = bones.mixamorigRightHand, L = bones.mixamorigLeftHand, LF = bones.mixamorigLeftForeArm, Hd = bones.mixamorigHead;
+    lods.sort((a, b) => b.name.localeCompare(a.name)); // lod2 (6k), lod1 (3k), lod0 (1.5k)
+    const R = bones.hand_r, Lh = bones.hand_l, LF = bones.lowerarm_l, Hd = bones.head;
+    // A mask over the face, carried by the head (placed in the bind pose, as the Phase 0 figures were).
+    const maskOn = async (glow: number) => {
+      root.updateMatrixWorld(true);
+      const mask = await gear("mask", kind === "nyota" ? 0.23 : 0.22, kind, glow);
+      const toRoot = new THREE.Matrix4().multiplyMatrices(new THREE.Matrix4().copy(root.matrixWorld).invert(), Hd.matrixWorld);
+      const D = new THREE.Matrix4().compose(new THREE.Vector3(0, 1.635, 0.1), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1));
+      toRoot.invert().multiply(D).decompose(mask.position, mask.quaternion, mask.scale);
+      Hd.add(mask);
+    };
     let tip: THREE.Object3D | null = null;
     if (kind === "askari") {
       holdAt(root, upright(await gear("spear", 1.8, kind, 0.3), 0.36), R, "Idle_Loop", [0, 0.02, 0.03], [0.12, 0, -0.05]);
       holdAt(root, await gear("shield", 0.6, kind, 0.05), LF, "Idle_Loop", [0.07, -0.02, 0.12], [0, 0.4, 0]);
+      await maskOn(0.06);
     } else if (kind === "nyati") {
-      holdAt(root, upright(await gear("shotel", 0.8, kind, 0.12), 0.12), R, "Idle_Loop", [0, 0.02, 0.04], [0.55, 0, 0.25]);
-      holdAt(root, upright(await gear("shotel", 0.8, kind, 0.12), 0.12), L, "Idle_Loop", [0, 0.02, 0.04], [0.55, Math.PI, -0.25]);
+      holdAt(root, upright(await gear("shotel", 0.72, kind, 0.12), 0.12), R, "Idle_Loop", [0, 0.02, 0.04], [0.35, Math.PI, 0.18]);
+      holdAt(root, upright(await gear("shotel", 0.72, kind, 0.12), 0.12), Lh, "Idle_Loop", [0, 0.02, 0.04], [0.35, 0, -0.18]);
     } else if (kind === "mganga") {
       const staff = upright(await gear("spear", 1.95, kind, 0.45), 0.42);
       holdAt(root, staff, R, "Idle_Loop", [0, 0.02, 0.03], [0.05, 0, -0.03]);
@@ -152,13 +166,7 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
       const spear = upright(await gear("spear", 2.05, kind, 0.55), 0.4);
       holdAt(root, spear, R, "Idle_Loop", [0, 0.02, 0.03], [0.08, 0, -0.04]);
       tip = new THREE.Object3D(); tip.position.set(0, 2.05 * 0.6, 0); spear.add(tip);
-      // Gold crown mask over the face (the licensed "African Mask"), carried by the head.
-      root.updateMatrixWorld(true);
-      const hp = new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().multiplyMatrices(new THREE.Matrix4().copy(root.matrixWorld).invert(), Hd.matrixWorld));
-      const mask = await gear("mask", 0.24, kind, 0.25);
-      const D = new THREE.Matrix4().compose(hp.add(new THREE.Vector3(0, 0.07, 0.12)), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1));
-      new THREE.Matrix4().multiplyMatrices(new THREE.Matrix4().copy(root.matrixWorld).invert(), Hd.matrixWorld).invert().multiply(D).decompose(mask.position, mask.quaternion, mask.scale);
-      Hd.add(mask);
+      await maskOn(0.25);
     }
     root.scale.setScalar(GUARDS[kind].scale);
     paintObject(root, "focal");

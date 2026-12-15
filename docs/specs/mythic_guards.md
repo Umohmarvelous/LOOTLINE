@@ -17,23 +17,27 @@ The owner's request (verbatim, 15 Dec 2026):
 >
 > Bonus (To ensure extreme creativity): "In your final response, create a 'Mythic Guard Concept Log' where you invent a visual description for a 'Mythic Burst' explosion that happens when each guard uses their ultimate. Make it look like an Unreal Engine 5 render—describe the light rays, the particle density, and the sound design implied by the visuals."
 
-Owner, later the same day: do not use the female warrior from the old LootLine game.
+Owner, later the same day: do not use the female warrior from the old LootLine game; and "remember you are using the
+mannequin model operator for all guard body structure".
 
 ## How it is built (and why it stays light)
 
-- **One body for all five:** the African Warrior (minglanders1, CC BY 4.0), the same model and rig as Ajire, so every
-  guard is dressed as an African warrior: wrap skirt, beaded straps, armbands, feather headdress. Guards use the
-  model's 8k-triangle level near the camera and its 3.6k / 2k levels further off (Ajire's full 17k mesh is his alone).
+- **One body for all five:** the Stichless Mannequin (arvelmay, CC BY 4.0), the old game's mannequin operator and the
+  rig the Eleni share (BRIEF §12: one mannequin rig with skins). It has no texture, so the African warrior's dress is
+  painted in the shader from the bind pose: a wrap skirt in each guard's own cloth (leopard hide, Ṣàngó's red and white
+  stripes, indigo adire, kente blocks, a royal ivory robe), a leather belt, crossed straps, a bead collar, armbands,
+  wrist cuffs, ankle beads, a headband over close braids, and glowing mythic eyes. Guards use the mannequin's
+  6k-triangle level near the camera and its 3k / 1.5k levels further off.
 - **Gear:** the licensed files already in the game (spear, round shield, shotel, axe, mask; CC BY, see CREDITS.md),
   tinted to each palette. No new meshes are built in code (the owner's rule).
-- **Skins are a shader on the warrior's own texture** (`src/fx/mythic.ts`): the albedo is split into bare skin, dyed
-  cloth and pale beads/feathers by saturation and value (measured on the texture); skin becomes the element, cloth takes
-  the palette with its woven pattern kept, glyph light pulses in the element's rhythm, and a fresnel rim is the aura's
-  edge. Spawn and death dissolve the body with a glowing edge; the Askari's veil dithers it.
+- **Skins are a shader** (`src/fx/mythic.ts`, `mythicMannequin`): the bare skin becomes the element, the dress takes
+  the palette, glyph light pulses in the element's rhythm, and a fresnel rim is the aura's edge. Spawn and death
+  dissolve the body with a glowing edge; the Askari's veil dithers it. (`mythicMaterial` does the same for a textured
+  model by splitting its albedo into skin, cloth and beads: ready for the Meshy models of the world polish.)
 - **One draw for every aura** (a shared point cloud, moved in the vertex shader), **one for every ground glyph disc**,
   one pooled particle buffer for trails, hits and kills, and a handful of pooled rings, light shafts, fissures and
   lightning ribbons for the bursts. No lights are added (one sun only, BRIEF §12).
-- About 3 draw calls and 9–11k triangles per guard up close; seven guards at most (three Askari and one of each other).
+- About 3 draw calls and 7–9k triangles per guard up close; seven guards at most (three Askari and one of each other).
 
 ## The five Mythic Profiles
 

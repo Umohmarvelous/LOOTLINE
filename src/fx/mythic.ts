@@ -49,30 +49,8 @@ export interface MythicUniforms {
   uDissolve: THREE.IUniform<number>; uVeil: THREE.IUniform<number>;
 }
 
-/**
- * The warrior's own material, re-dressed: his albedo is split into bare skin, dyed cloth and pale beads/feathers by its
- * saturation and value; the skin becomes the element (obsidian, storm basalt, living water, granite, gold), the cloth
- * takes the palette with its woven pattern kept, and glyph light pulses on the skin in the element's rhythm. A fresnel
- * rim is the aura's edge. uDissolve (0..1) eats the body away with a glowing edge (spawn and death); uVeil dithers it
- * to a shimmer (the Askari's Leopard's Veil); uPower brightens everything (abilities); uFlash is the hit flash.
- */
-export function mythicMaterial(base: THREE.MeshStandardMaterial, kind: GuardKind): THREE.MeshStandardMaterial {
-  const M = MYTHIC[kind];
-  const m = base.clone();
-  m.color.set(0xffffff);
-  const u = {
-    uEl: { value: ELEMENT[kind] }, uTime: { value: 0 }, uPower: { value: 0 }, uFlash: { value: 0 }, uDissolve: { value: 0 }, uVeil: { value: 0 },
-    uSkinA: { value: lin(M.skinA) }, uSkinB: { value: lin(M.skinB) }, uClothA: { value: lin(M.clothA) }, uClothB: { value: lin(M.clothB) },
-    uAccent: { value: lin(M.accent) }, uGlow: { value: lin(M.glow) }, uGlow2: { value: lin(M.glow2) }, uGlyphs: { value: glyphStrip() },
-  };
-  m.userData.u = u;
-  m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, u);
-    sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vBind;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvBind = position;");
-    sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", /* glsl */ `#include <common>
+/** Uniforms and helpers shared by both mythic skins (GLSL). */
+const MYTHIC_COMMON = /* glsl */ `
         varying vec3 vBind;
         uniform float uEl, uTime, uPower, uFlash, uDissolve, uVeil;
         uniform vec3 uSkinA, uSkinB, uClothA, uClothB, uAccent, uGlow, uGlow2;
@@ -95,26 +73,13 @@ export function mythicMaterial(base: THREE.MeshStandardMaterial, kind: GuardKind
           return texture2D(uGlyphs, vec2((gi + fract(uv.x)) / ${GLYPHS}.0, fract(uv.y))).r; }
         // Body coordinates: arms run along x in the bind pose, so they get their own wrap.
         vec2 mbody(vec3 p){ float ax = abs(p.x); if (ax > 0.22 && p.y > 1.15) return vec2(p.x * 8.0, atan(p.y - 1.42, p.z) * 1.3);
-          return vec2(atan(p.x, p.z) * 2.2, p.y * 8.0); }`)
-      .replace("#include <map_fragment>", /* glsl */ `#include <map_fragment>
-        {
-          vec3 p = vBind; float ax = abs(p.x);
-          bool arm = ax > 0.22 && p.y > 1.15;
-          mDn = mn(p * 14.0) * 0.7 + mn(p * 37.0) * 0.3;
-          if (mDn < uDissolve) discard;
-          if (uVeil > 0.001) { ivec2 q = ivec2(mod(gl_FragCoord.xy, 4.0)); if (BAYER[q.x + q.y * 4] / 16.0 < uVeil * 0.75) discard; }
-          vec3 s = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.0 / 2.2));
-          vec3 hsv = mhsv(s);
-          float lum = dot(s, vec3(0.3, 0.59, 0.11));
-          // Measured on the warrior's texture: bare skin is a mauve brown (saturation ~0.6, value ~0.4); dyed cloth is
-          // redder or brighter (saturation > 0.76 or value > 0.6); feathers and beads are pale.
-          float light = (1.0 - smoothstep(0.26, 0.36, hsv.y)) * smoothstep(0.45, 0.55, hsv.z);
-          float cloth = max(smoothstep(0.72, 0.8, hsv.y), smoothstep(0.56, 0.64, hsv.z)) * (1.0 - light);
-          float skinM = clamp(1.0 - cloth - light, 0.0, 1.0);
-          vec2 uv = mbody(p);
-          vec3 skin = mix(uSkinA, uSkinB, clamp(lum * 1.8, 0.0, 1.0));
-          vec3 em = vec3(0.0); float rough = 0.6, metal = 0.0;
-          float t = uTime;
+          return vec2(atan(p.x, p.z) * 2.2, p.y * 8.0); }`;
+
+/**
+ * The element on bare skin (GLSL; both skins use it). In: p (bind-pose position), uv (body coordinates), arm, lum
+ * (0..1 tone of the base), t. Out: skin (colour), em (glyph light), rough, metal.
+ */
+const ELEMENT_SKIN = /* glsl */ `
           if (uEl < 0.5) {
             // Òṣùpá: polished obsidian, silver leopard rosettes, Nsibidi glyph bands on the forearms; a slow 50 bpm pulse.
             float beat = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(t * 5.24), 6.0);
@@ -161,7 +126,52 @@ export function mythicMaterial(base: THREE.MeshStandardMaterial, kind: GuardKind
             if (chest) em += uGlow * mglyph(vec2(atan(p.x, p.z) * 4.0 + 8.0, fract((p.y - 1.12) / 0.18))) * 1.2 * sh;
             em += uGlow * 0.06;
             rough = 0.28; metal = 0.85;
-          }
+          }`;
+
+/**
+ * The warrior's own material, re-dressed: his albedo is split into bare skin, dyed cloth and pale beads/feathers by its
+ * saturation and value; the skin becomes the element (obsidian, storm basalt, living water, granite, gold), the cloth
+ * takes the palette with its woven pattern kept, and glyph light pulses on the skin in the element's rhythm. A fresnel
+ * rim is the aura's edge. uDissolve (0..1) eats the body away with a glowing edge (spawn and death); uVeil dithers it
+ * to a shimmer (the Askari's Leopard's Veil); uPower brightens everything (abilities); uFlash is the hit flash.
+ */
+export function mythicMaterial(base: THREE.MeshStandardMaterial, kind: GuardKind): THREE.MeshStandardMaterial {
+  const M = MYTHIC[kind];
+  const m = base.clone();
+  m.color.set(0xffffff);
+  const u = {
+    uEl: { value: ELEMENT[kind] }, uTime: { value: 0 }, uPower: { value: 0 }, uFlash: { value: 0 }, uDissolve: { value: 0 }, uVeil: { value: 0 },
+    uSkinA: { value: lin(M.skinA) }, uSkinB: { value: lin(M.skinB) }, uClothA: { value: lin(M.clothA) }, uClothB: { value: lin(M.clothB) },
+    uAccent: { value: lin(M.accent) }, uGlow: { value: lin(M.glow) }, uGlow2: { value: lin(M.glow2) }, uGlyphs: { value: glyphStrip() },
+  };
+  m.userData.u = u;
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vBind;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvBind = position;");
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", `#include <common>\n${MYTHIC_COMMON}`)
+      .replace("#include <map_fragment>", /* glsl */ `#include <map_fragment>
+        {
+          vec3 p = vBind; float ax = abs(p.x);
+          bool arm = ax > 0.22 && p.y > 1.15;
+          mDn = mn(p * 14.0) * 0.7 + mn(p * 37.0) * 0.3;
+          if (mDn < uDissolve) discard;
+          if (uVeil > 0.001) { ivec2 q = ivec2(mod(gl_FragCoord.xy, 4.0)); if (BAYER[q.x + q.y * 4] / 16.0 < uVeil * 0.75) discard; }
+          vec3 s = pow(max(diffuseColor.rgb, vec3(0.0)), vec3(1.0 / 2.2));
+          vec3 hsv = mhsv(s);
+          float lum = dot(s, vec3(0.3, 0.59, 0.11));
+          // Measured on the warrior's texture: bare skin is a mauve brown (saturation ~0.6, value ~0.4); dyed cloth is
+          // redder or brighter (saturation > 0.76 or value > 0.6); feathers and beads are pale.
+          float light = (1.0 - smoothstep(0.26, 0.36, hsv.y)) * smoothstep(0.45, 0.55, hsv.z);
+          float cloth = max(smoothstep(0.72, 0.8, hsv.y), smoothstep(0.56, 0.64, hsv.z)) * (1.0 - light);
+          float skinM = clamp(1.0 - cloth - light, 0.0, 1.0);
+          vec2 uv = mbody(p);
+          vec3 skin = mix(uSkinA, uSkinB, clamp(lum * 1.8, 0.0, 1.0));
+          vec3 em = vec3(0.0); float rough = 0.6, metal = 0.0;
+          float t = uTime;
+          ${ELEMENT_SKIN}
           vec3 dyed = mix(uClothA, uClothB, smoothstep(0.12, 0.85, lum * 1.4));
           vec3 pale = uAccent * (0.55 + 0.6 * lum);
           diffuseColor.rgb = skin * skinM + dyed * cloth + pale * light;
@@ -179,6 +189,110 @@ export function mythicMaterial(base: THREE.MeshStandardMaterial, kind: GuardKind
         }`);
   };
   m.customProgramCacheKey = () => "mythic-guard";
+  return m;
+}
+
+/**
+ * The mythic skin on the mannequin (owner, 15 Dec: "the mannequin model operator for all guard body structure"). The
+ * mannequin ("Stichless Mannequin" by arvelmay, CC BY 4.0) has no texture, so the African warrior's dress is painted
+ * from the bind pose, and the rest of the body is the element: a wrap skirt in the guard's own cloth (leopard hide,
+ * Ṣàngó's red and white, indigo adire, kente blocks, a royal ivory robe), a cowrie belt, crossed leather straps, a bead
+ * collar, armbands, wrist cuffs, ankle beads and a headband. Same uniforms and effects as mythicMaterial().
+ */
+export function mythicMannequin(kind: GuardKind): THREE.MeshStandardMaterial {
+  const M = MYTHIC[kind];
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0 });
+  const u = {
+    uEl: { value: ELEMENT[kind] }, uTime: { value: 0 }, uPower: { value: 0 }, uFlash: { value: 0 }, uDissolve: { value: 0 }, uVeil: { value: 0 },
+    uSkinA: { value: lin(M.skinA) }, uSkinB: { value: lin(M.skinB) }, uClothA: { value: lin(M.clothA) }, uClothB: { value: lin(M.clothB) },
+    uAccent: { value: lin(M.accent) }, uGlow: { value: lin(M.glow) }, uGlow2: { value: lin(M.glow2) }, uGlyphs: { value: glyphStrip() },
+  };
+  m.userData.u = u;
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vBind;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvBind = position;");
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", `#include <common>\n${MYTHIC_COMMON}`)
+      .replace("#include <color_fragment>", /* glsl */ `#include <color_fragment>
+        {
+          vec3 p = vBind; float ax = abs(p.x), ang = atan(p.x, p.z);
+          bool arm = ax > 0.2 && p.y > 1.25;
+          bool head = p.y > 1.5 && ax < 0.17;
+          mDn = mn(p * 14.0) * 0.7 + mn(p * 37.0) * 0.3;
+          if (mDn < uDissolve) discard;
+          if (uVeil > 0.001) { ivec2 q = ivec2(mod(gl_FragCoord.xy, 4.0)); if (BAYER[q.x + q.y * 4] / 16.0 < uVeil * 0.75) discard; }
+          vec2 uv = mbody(p);
+          float t = uTime, lum = 0.35 + 0.3 * mn(p * 24.0);
+          // ---- the dress ----
+          float cloth = 0.0, light = 0.0, leather = 0.0;
+          float hem = uEl > 3.5 ? 0.16 : 0.5 + 0.07 * sin(ang + 0.7);               // Nyota's robe to the ankles
+          if (!arm && p.y < 1.02 && p.y > hem) cloth = 1.0;                           // wrap skirt
+          if (!arm && abs(p.y - 1.0) < 0.032) { cloth = 0.0; leather = 1.0; }         // belt
+          if (!arm && p.y > 1.02 && p.y < 1.45) {                                     // crossed straps
+            float s1 = abs(p.y - 1.24 - 0.62 * p.x), s2 = abs(p.y - 1.24 + 0.62 * p.x);
+            if (min(s1, s2) < 0.032) leather = 1.0;
+          }
+          bool collar = !arm && p.y > 1.4 && p.y < 1.46 && ax < 0.2;
+          bool bands = arm && (abs(ax - 0.36) < 0.024 || abs(ax - 0.69) < 0.022);
+          bool ankle = !arm && p.y > 0.115 && p.y < 0.16;
+          bool band = head && abs(p.y - 1.715) < 0.016;
+          if (collar || bands || ankle || band) { light = 1.0; cloth = 0.0; leather = 0.0; }
+          if (p.y < 0.105) leather = 1.0;                                              // sandals
+          // Cloth patterns, one per guard.
+          vec3 dyed;
+          float cu = ang * 3.0, cv = p.y * 12.0;
+          if (uEl < 0.5) {            // leopard hide: rosettes on silver-grey
+            vec2 c = mcell(vec2(cu * 1.3, cv * 0.9)); float r = smoothstep(0.08, 0.02, abs(c.x - 0.3)) + smoothstep(0.14, 0.0, c.x);
+            dyed = mix(uClothB, uClothA, clamp(r, 0.0, 1.0));
+          } else if (uEl < 1.5) {     // Ṣàngó: bold red and white stripes with a bone border
+            float st = step(0.5, fract(cu * 1.6));
+            dyed = mix(uClothA, uClothB, st); if (p.y < hem + 0.05) dyed = uClothB;
+          } else if (uEl < 2.5) {     // indigo adire: resist-dye circles and lines
+            vec2 g = fract(vec2(cu * 1.2, cv * 0.9)) - 0.5; float ring = abs(length(g) - 0.28);
+            dyed = mix(uClothA, uClothB, (1.0 - smoothstep(0.03, 0.07, ring)) * 0.8);
+            dyed = mix(dyed, uClothB * 0.8, (1.0 - smoothstep(0.01, 0.03, abs(fract(cv * 0.5) - 0.5))) * 0.5);
+          } else if (uEl < 3.5) {     // kente: woven blocks in malachite and ochre with thin black lines
+            vec2 b = floor(vec2(cu * 2.0, cv * 1.2)); float ch = mod(b.x + b.y, 2.0);
+            dyed = mix(uClothA, uClothB, ch);
+            vec2 f = fract(vec2(cu * 2.0, cv * 1.2)); dyed *= 1.0 - 0.75 * step(0.88, max(f.x, f.y));
+            dyed = mix(dyed, uClothB, step(0.4, f.y) * step(f.y, 0.5) * (1.0 - ch) * 0.7);
+          } else {                    // royal ivory robe with gold borders
+            dyed = uClothB * (0.92 + 0.08 * sin(cu * 6.0));
+            float bd = step(0.86, fract(p.y * 4.0)) + step(p.y, hem + 0.06);
+            dyed = mix(dyed, vec3(1.0, 0.72, 0.25), clamp(bd, 0.0, 1.0));
+          }
+          dyed *= 0.85 + 0.15 * mn(p * 60.0);
+          vec3 leath = mix(vec3(0.07, 0.04, 0.025), uClothA * 0.5, 0.35) * (0.8 + 0.4 * mn(p * 80.0));
+          // Beads and cowries: pale dots in the accent; gold on Nyota.
+          float bead = smoothstep(0.5, 0.2, length(fract(vec2(cu * 8.0, p.y * 90.0)) - 0.5));
+          vec3 pale = mix(uAccent * 0.55, uAccent * 1.15, bead);
+          if (uEl > 3.5) pale = mix(vec3(0.5, 0.32, 0.08), vec3(1.0, 0.78, 0.35), bead);
+          float skinM = clamp(1.0 - cloth - light - leather, 0.0, 1.0);
+          // ---- the element on the skin ----
+          vec3 skin = mix(uSkinA, uSkinB, clamp(lum * 1.8, 0.0, 1.0));
+          vec3 em = vec3(0.0); float rough = 0.6, metal = 0.0;
+          ${ELEMENT_SKIN}
+          // Hair: close braids on the crown (not on Nyota, who wears the crown mask).
+          if (head && p.y > 1.735 && uEl < 3.5) { float br = abs(fract(ang * 5.0) - 0.5); skin = mix(vec3(0.02), vec3(0.06, 0.05, 0.05), smoothstep(0.1, 0.4, br)); em *= 0.0; rough = 0.8; metal = 0.0; }
+          diffuseColor.rgb = skin * skinM + dyed * cloth + leath * leather + pale * light;
+          mR = mix(rough, 0.85, cloth + leather) * (1.0 - light * 0.5);
+          mM = metal * skinM + (uEl > 3.5 ? light * 0.85 : light * 0.2);
+          mEm = em * skinM + uGlow * light * bead * 0.25;
+          // Mythic eyes: two slits of the element's light on the mannequin's smooth face.
+          if (head && p.z > 0.05 && abs(p.y - 1.645) < 0.009 && abs(ax - 0.034) < 0.016) { mEm += uGlow2 * 3.0 + uGlow * 2.0; diffuseColor.rgb = uGlow; }
+        }`)
+      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mR;")
+      .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = mM;")
+      .replace("#include <emissivemap_fragment>", /* glsl */ `#include <emissivemap_fragment>
+        {
+          float fr = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
+          totalEmissiveRadiance += mEm * (1.0 + uPower * 1.6) + uGlow * fr * (0.4 + uPower * 1.1 + uVeil * 0.9) + vec3(uFlash);
+          if (uDissolve > 0.0) totalEmissiveRadiance += uGlow2 * 5.0 * (1.0 - smoothstep(0.0, 0.07, mDn - uDissolve));
+        }`);
+  };
+  m.customProgramCacheKey = () => "mythic-mannequin";
   return m;
 }
 
