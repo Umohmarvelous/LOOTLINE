@@ -23,6 +23,7 @@ import type { GuardKind } from "../fx/figures";
 import { gearModel } from "../fx/figures";
 import { gearAtlas, bakeGear, placeTip, useGear, type Baked } from "../fx/skingear";
 import { LOD } from "../world/lodbatch";
+import { makeGrip, gripInFist, type Grip } from "./grip";
 import { gltfLoader } from "../render/renderer";
 import { createRetargeter } from "./retarget";
 import { MYTHIC, mythicMannequin, mythicGear, createAuraField, createDiscs, glowOf, fxOf, DARK_BLUE, type MythicFx, type MythicUniforms } from "../fx/mythic";
@@ -49,9 +50,32 @@ const dmgOf = (k: GuardKind) => 10 + GUARDS[k].str * 8;
 const sightOf = (k: GuardKind) => 10 + GUARDS[k].vig * 4;
 const TURN: Record<GuardKind, number> = { askari: 0.7, nyati: 0.45, mganga: 0.9, ngome: 1.1, nyota: 0.6 };
 const LEASH: Record<GuardKind, number> = { askari: 18, nyati: 45, mganga: 26, ngome: 0, nyota: 34 };
-const CLIPS = ["Idle_Loop", "Walk_Loop", "Jog_Fwd_Loop", "Sprint_Loop", "Sword_Attack", "Punch_Jab", "Spell_Simple_Enter",
+const CLIPS = ["Idle_Loop", "Walk_Loop", "Jog_Fwd_Loop", "Sprint_Loop", "Sword_Attack", "Punch_Jab", "Punch_Cross", "Spell_Simple_Enter", "Idle_Torch_Loop", "Sword_Idle",
   "Spell_Simple_Idle_Loop", "Spell_Simple_Shoot", "Hit_Chest", "Death01", "Jump_Loop", "Interact", "Crouch_Idle_Loop"];
-const ONCE = new Set(["Sword_Attack", "Punch_Jab", "Spell_Simple_Enter", "Spell_Simple_Shoot", "Hit_Chest", "Death01", "Interact"]);
+// From the second library (UE names, the mannequin's own): the sword set, blocks, shield moves, the hook, the throw, the leap.
+const CLIPS2 = ["Sword_Regular_A", "Sword_Regular_B", "Sword_Regular_C", "Sword_Regular_Combo", "Sword_Block", "Shield_OneShot",
+  "Idle_Shield_Loop", "Idle_Shield_Break", "OverhandThrow", "Melee_Hook", "NinjaJump_Idle_Loop", "NinjaJump_Land"];
+/**
+ * Each guard's fighting set (owner, 15 Dec: "the guards will have a separate pose of up to 10 attack and fighting
+ * animations"): [clip, impact as a fraction of the clip, speed]. A strike picks one at random (never the same twice
+ * running); the impact lands on its own frame. Casters (Mganga, Nyota) release their bolt at the impact.
+ */
+type Atk = [string, number, number];
+const ATTACKS: Record<GuardKind, Atk[]> = {
+  askari: [["Sword_Regular_A", 0.42, 1.2], ["Sword_Regular_B", 0.42, 1.2], ["Sword_Regular_C", 0.4, 1.2], ["Sword_Regular_Combo", 0.3, 1.25],
+    ["Sword_Attack", 0.38, 1.3], ["Shield_OneShot", 0.38, 1.2], ["Punch_Jab", 0.38, 1.2], ["Punch_Cross", 0.4, 1.2], ["Melee_Hook", 0.45, 1.2], ["OverhandThrow", 0.5, 1.2]],
+  nyati: [["Sword_Regular_A", 0.42, 1.35], ["Sword_Regular_B", 0.42, 1.35], ["Sword_Regular_C", 0.4, 1.35], ["Sword_Regular_Combo", 0.3, 1.4],
+    ["Sword_Attack", 0.38, 1.4], ["Melee_Hook", 0.45, 1.3], ["Punch_Cross", 0.4, 1.3], ["Punch_Jab", 0.38, 1.3], ["NinjaJump_Land", 0.3, 1.2], ["OverhandThrow", 0.5, 1.3]],
+  mganga: [["Spell_Simple_Shoot", 0.45, 1.1], ["OverhandThrow", 0.5, 1.15], ["Sword_Regular_A", 0.42, 1.1], ["Sword_Regular_B", 0.42, 1.1], ["Sword_Regular_C", 0.4, 1.1],
+    ["Punch_Cross", 0.4, 1.1], ["Sword_Attack", 0.38, 1.15], ["Melee_Hook", 0.45, 1.1], ["Spell_Simple_Enter", 0.6, 1.2], ["Sword_Regular_Combo", 0.3, 1.15]],
+  ngome: [["Sword_Regular_A", 0.45, 0.95], ["Sword_Regular_B", 0.45, 0.95], ["Sword_Regular_C", 0.42, 0.95], ["Sword_Regular_Combo", 0.3, 1.0], ["Sword_Attack", 0.42, 0.9],
+    ["Shield_OneShot", 0.4, 1.0], ["Melee_Hook", 0.45, 1.0], ["Punch_Cross", 0.42, 1.0], ["OverhandThrow", 0.5, 1.0], ["Punch_Jab", 0.4, 1.0]],
+  nyota: [["OverhandThrow", 0.5, 1.2], ["Spell_Simple_Shoot", 0.45, 1.2], ["Sword_Regular_A", 0.42, 1.25], ["Sword_Regular_B", 0.42, 1.25], ["Sword_Regular_C", 0.4, 1.25],
+    ["Sword_Regular_Combo", 0.3, 1.3], ["Sword_Attack", 0.38, 1.3], ["Melee_Hook", 0.45, 1.2], ["Punch_Cross", 0.4, 1.2], ["NinjaJump_Land", 0.3, 1.2]],
+};
+const BLOCKS: Record<GuardKind, string[]> = { askari: ["Shield_OneShot", "Idle_Shield_Break", "Sword_Block"], nyati: ["Sword_Block", "Hit_Chest"], mganga: ["Sword_Block", "Hit_Chest"], ngome: ["Idle_Shield_Break", "Shield_OneShot"], nyota: ["Sword_Block", "Hit_Chest"] };
+const ONCE = new Set(["Sword_Attack", "Punch_Jab", "Punch_Cross", "Spell_Simple_Enter", "Spell_Simple_Shoot", "Hit_Chest", "Death01", "Interact",
+  "Sword_Regular_A", "Sword_Regular_B", "Sword_Regular_C", "Sword_Regular_Combo", "Sword_Block", "Shield_OneShot", "Idle_Shield_Break", "OverhandThrow", "Melee_Hook", "NinjaJump_Land"]);
 
 export interface Guard {
   id: number; kind: GuardKind; house: string; home: THREE.Vector3; face: number; pos: THREE.Vector3; yaw: number;
@@ -60,6 +84,10 @@ export interface Guard {
   u: MythicUniforms; lods: THREE.SkinnedMesh[]; goal: THREE.Vector3 | null; target: Eleni | null; hitAt: number; hitDone: boolean;
   leap: { from: THREE.Vector3; to: THREE.Vector3; t: number } | null; veil: number; armed: boolean; flash: number; power: number;
   patrol: number; atAjire: number; tip: THREE.Object3D | null;
+  /** When the current strike's clip ends (s into the state), the last strike's clip, and whether foes are near. */
+  atkEnd: number; lastAtk: string; alert: boolean;
+  /** The hands' grips (src/game/grip.ts): the fingers close round the weapon and the shield's handle every frame. */
+  gripR: Grip; gripL: Grip;
 }
 
 interface Bolt { kind: GuardKind; mesh: THREE.Mesh; pos: THREE.Vector3; vel: THREE.Vector3; target: Eleni | null; life: number; dmg: number; t: number }
@@ -78,10 +106,25 @@ export interface GuardHooks {
 
 export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.Scene, nav: Nav, fx: MythicFx, hooks: GuardHooks) {
   const L = gltfLoader(renderer);
-  const [man, u1] = await Promise.all([L.loadAsync("./assets/chars/mannequin.glb"), L.loadAsync("./assets/anim/ual1.glb")]) as GLTF[];
+  const [man, u1, u2] = await Promise.all([L.loadAsync("./assets/chars/mannequin.glb"), L.loadAsync("./assets/anim/ual1.glb"), L.loadAsync("./assets/anim/ual2.glb")]) as GLTF[];
   const rt = createRetargeter(u1.scene, "rigify", u1.animations, man.scene, "ue");
+  const rt2 = createRetargeter(u2.scene, "ue", u2.animations, man.scene, "ue");
   const clips = new Map<string, THREE.AnimationClip>();
   for (const n of CLIPS) { const c = rt.clip(n); if (c) clips.set(n, c); }
+  for (const n of CLIPS2) { const c = rt2.clip(n); if (c) clips.set(n, c); }
+  // The mannequin's own idle (owner, 15 Dec: "Every character must use their original rig, bone structure and animations").
+  const ownIdle = man.animations.find((c) => c.name === "Idle_A");
+  if (ownIdle) clips.set("Idle_A", ownIdle);
+  // At rest: the mannequin's own Idle_A, with the arm that holds the weapon in a holding pose on top (the torch arm keeps
+  // a spear or staff upright; the ready-sword arm carries a blade), so the weapon held in the fist stands as it should.
+  const ARM = (n: string, side: string) => /^(clavicle|upperarm|lowerarm|hand|thumb|index|middle|ring|pinky)/.test(n) && n.endsWith(`_${side}`);
+  const HOLD: Record<GuardKind, [string, string[]]> = { askari: ["Idle_Torch_Loop", ["r"]], nyati: ["Sword_Idle", ["r", "l"]], mganga: ["Idle_Torch_Loop", ["r"]], ngome: ["Sword_Idle", ["r"]], nyota: ["Idle_Torch_Loop", ["r"]] };
+  for (const k of Object.keys(HOLD) as GuardKind[]) {
+    const base = clips.get("Idle_A") ?? clips.get("Idle_Loop")!, arm = clips.get(HOLD[k][0]), sides = HOLD[k][1];
+    const bone = (t: THREE.KeyframeTrack) => t.name.split(".")[0];
+    const tracks = arm ? [...base.tracks.filter((t) => !sides.some((sd) => ARM(bone(t), sd))), ...arm.tracks.filter((t) => sides.some((sd) => ARM(bone(t), sd)) && t.name.endsWith(".quaternion"))] : base.tracks;
+    clips.set(`rest_${k}`, new THREE.AnimationClip(`rest_${k}`, base.duration, tracks));
+  }
   const aura = createAuraField(scene, 8, 30);
   const discs = createDiscs(scene, 8);
   const slots: Array<Guard | null> = new Array(8).fill(null);
@@ -124,7 +167,7 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
   };
 
   // ---- a body for each kind, pooled; its gear baked into it (src/fx/skingear.ts): one draw per guard ----
-  const pool: Record<GuardKind, Array<Pick<Guard, "root" | "mixer" | "u" | "lods" | "tip">>> = { askari: [], nyati: [], mganga: [], ngome: [], nyota: [] };
+  const pool: Record<GuardKind, Array<Pick<Guard, "root" | "mixer" | "u" | "lods" | "tip" | "gripR" | "gripL">>> = { askari: [], nyati: [], mganga: [], ngome: [], nyota: [] };
   const atlas = await gearAtlas(renderer);
   const baked: Partial<Record<GuardKind, Baked>> = {};
   const build = async (kind: GuardKind) => {
@@ -143,19 +186,30 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
     });
     lods.sort((a, b) => b.name.localeCompare(a.name)); // lod2 (6k), lod1 (3k), lod0 (1.5k)
     const R = bones.hand_r, Lh = bones.hand_l, LF = bones.lowerarm_l, Hd = bones.head;
-    if (!baked[kind]) await dress(kind, root, R, Lh, LF, Hd, lods);
+    const gripR = makeGrip(root, "ue", "r"), gripL = makeGrip(root, "ue", "l"); // at rest: their bend axes
+    if (!baked[kind]) await dress(kind, root, R, Lh, LF, Hd, lods, gripR, gripL);
     const B = baked[kind]!;
     lods.forEach((m, i) => { m.geometry = B.geos[i]; });
     let tip: THREE.Object3D | null = null;
     for (const t of B.tips) tip = placeTip(bones, t);
     root.scale.setScalar(GUARDS[kind].scale);
     paintObject(root, "focal");
-    return { root, mixer: new THREE.AnimationMixer(root), u: mat.userData.u as MythicUniforms, lods, tip };
+    return { root, mixer: new THREE.AnimationMixer(root), u: mat.userData.u as MythicUniforms, lods, tip, gripR, gripL };
   };
   /** Place a kind's gear on its first body, in the idle pose, and bake it (the mask is left off the farthest level). */
-  const dress = async (kind: GuardKind, root: THREE.Group, R: THREE.Object3D, Lh: THREE.Object3D, LF: THREE.Object3D, Hd: THREE.Object3D, lods: THREE.SkinnedMesh[]) => {
+  const dress = async (kind: GuardKind, root: THREE.Group, R: THREE.Object3D, Lh: THREE.Object3D, LF: THREE.Object3D, Hd: THREE.Object3D, lods: THREE.SkinnedMesh[], gripR: Grip, gripL: Grip) => {
     const placed: THREE.Object3D[] = [];
     const hold = (obj: THREE.Object3D, bone: THREE.Object3D, off: [number, number, number], rot: [number, number, number]) => { holdAt(root, obj, bone, "Idle_Loop", off, rot); placed.push(obj); return obj; };
+    // Weapons in a closed fist (src/game/grip.ts): the grip point at the fist's centre, the shaft along the knuckles.
+    // Each weapon is set in the pose the guard rests in (its rest_<kind> idle: a spear or staff upright in the torch arm,
+    // blades in the ready-sword arms), the fingers closed.
+    const fistPose = () => {
+      const m2 = new THREE.AnimationMixer(root), a = m2.clipAction(clips.get(`rest_${kind}`) ?? clips.get("Idle_Loop")!); a.play(); m2.setTime(0.4);
+      gripR.pre(); gripL.pre(); root.updateMatrixWorld(true); gripR.post(); gripL.post(); root.updateMatrixWorld(true);
+      a.stop(); m2.uncacheRoot(root);
+    };
+    const UP = new THREE.Vector3(0, 1, 0.12); // stood upright, leaning a touch forward
+    const inFist = (obj: THREE.Object3D, g: Grip, roll = 0, axis?: THREE.Vector3) => { fistPose(); if (gripInFist(g, obj, roll, axis)) placed.push(obj); return obj; };
     // A mask over the face, carried by the head (placed in the bind pose, as the Phase 0 figures were).
     const maskOn = async (glow: number) => {
       root.updateMatrixWorld(true);
@@ -169,23 +223,23 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
     };
     const tipAt = (o: THREE.Object3D, y: number) => { const t = new THREE.Object3D(); t.position.set(0, y, 0); t.userData.tip = "tip"; o.add(t); };
     if (kind === "askari") {
-      hold(upright(await gear("spear", 1.8, kind, 0.3), 0.36), R, [0, 0.02, 0.03], [0.12, 0, -0.05]);
+      inFist(upright(await gear("spear", 1.8, kind, 0.3), 0.36), gripR, 0, UP);
       hold(await gear("shield", 0.6, kind, 0.05), LF, [0.07, -0.02, 0.12], [0, 0.4, 0]);
       await maskOn(0.06);
     } else if (kind === "nyati") {
-      hold(upright(await gear("shotel", 0.72, kind, 0.12), 0.12), R, [0, 0.02, 0.04], [0.35, Math.PI, 0.18]);
-      hold(upright(await gear("shotel", 0.72, kind, 0.12), 0.12), Lh, [0, 0.02, 0.04], [0.35, 0, -0.18]);
+      inFist(upright(await gear("shotel", 0.72, kind, 0.12), 0.12), gripR, Math.PI / 2);
+      inFist(upright(await gear("shotel", 0.72, kind, 0.12), 0.12), gripL, Math.PI / 2);
     } else if (kind === "mganga") {
       const staff = upright(await gear("spear", 1.95, kind, 0.45), 0.42);
       tipAt(staff, 1.95 * 0.58);
-      hold(staff, R, [0, 0.02, 0.03], [0.05, 0, -0.03]);
+      inFist(staff, gripR, 0, UP);
     } else if (kind === "ngome") {
       hold(await gear("shield", 0.82, kind, 0.04), LF, [0.08, -0.05, 0.15], [0, 0.35, 0]);
-      hold(upright(await gear("axe", 0.85, kind, 0.25), 0.15), R, [0, 0.02, 0.04], [0.25, 0, -0.1]);
+      inFist(upright(await gear("axe", 0.85, kind, 0.25), 0.15), gripR, Math.PI / 2);
     } else {
       const spear = upright(await gear("spear", 2.05, kind, 0.55), 0.4);
       tipAt(spear, 2.05 * 0.6);
-      hold(spear, R, [0, 0.02, 0.03], [0.08, 0, -0.04]);
+      inFist(spear, gripR, 0, UP);
       await maskOn(0.25);
     }
     baked[kind] = bakeGear(root, lods, placed, atlas, { skip: (lod, m) => lod === lods.length - 1 && !!m.userData.mask });
@@ -204,7 +258,19 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
     if (prev && prev !== a) prev.crossFadeTo(a, fade, false);
     g.cur = name;
   };
-  const idleClip = (k: GuardKind) => (k === "mganga" ? "Spell_Simple_Idle_Loop" : "Idle_Loop");
+  // At rest: the mannequin's own idle. With foes near: a fighting stance (shield up, crouched ready, casting hands).
+  const STANCE: Record<GuardKind, string> = { askari: "Idle_Shield_Loop", nyati: "NinjaJump_Idle_Loop", mganga: "Spell_Simple_Idle_Loop", ngome: "Idle_Shield_Loop", nyota: "Idle_Loop" };
+  const idleOf = (g: Guard) => { const n = g.alert ? STANCE[g.kind] : `rest_${g.kind}`; return clips.has(n) ? n : "Idle_Loop"; };
+  const idleClip = (k: GuardKind) => { const g = list.find((q) => q.kind === k); return g ? idleOf(g) : `rest_${k}`; };
+  /** Strike with a clip from the guard's set: the impact at its own frame, the state ending with the clip. */
+  const strike = (g: Guard, e: Eleni, state: "attack" | "cast" = "attack") => {
+    const set = ATTACKS[g.kind].filter((a) => clips.has(a[0]) && a[0] !== g.lastAtk);
+    const [name, at, speed] = set[Math.floor(Math.random() * set.length)] ?? ["Sword_Attack", 0.38, 1.3];
+    const dur = clips.get(name)!.duration / speed;
+    g.target = e; g.state = state; g.t = 0; g.hitAt = dur * at; g.hitDone = false; g.atkEnd = dur * 0.92; g.lastAtk = name;
+    play(g, name, 0.1, speed);
+    g.yaw = Math.atan2(e.pos.x - g.pos.x, e.pos.z - g.pos.z);
+  };
 
   // ---- projectiles: water serpents (Mganga), sun-spears (Nyota) ----
   const boltGeo = new THREE.SphereGeometry(0.13, 10, 8);
@@ -241,8 +307,8 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
       const pos = home.clone().add(new THREE.Vector3(Math.sin(face) * 1.6, 0, Math.cos(face) * 1.6));
       nav.pushOut(pos, 0.45); pos.y = nav.H(pos.x, pos.z);
       const g: Guard = { id: nextId++, kind, house, home: home.clone(), face, pos, yaw: face, hp: hpOf(kind), max: hpOf(kind), state: "spawn", t: 0, turn: 0.5, cool: 0.5, ult: 4,
-        slot, root: b.root, mixer: b.mixer, actions: new Map(), cur: "", u: b.u, lods: b.lods, goal: null, target: null, hitAt: -1, hitDone: true,
-        leap: null, veil: 0, armed: false, flash: 0, power: 1, patrol: Math.random() * 4, atAjire: 0, tip: b.tip };
+        slot, root: b.root, mixer: b.mixer, actions: new Map(), cur: "", u: b.u, lods: b.lods, goal: null, target: null, hitAt: -1, hitDone: true, gripR: b.gripR, gripL: b.gripL,
+        leap: null, veil: 0, armed: false, flash: 0, power: 1, patrol: Math.random() * 4, atAjire: 0, tip: b.tip, atkEnd: 0.8, lastAtk: "", alert: false };
       b.mixer.stopAllAction();
       g.u.uDissolve.value = 1; g.u.uVeil.value = 0;
       b.root.position.copy(pos); b.root.rotation.y = face; b.root.visible = true;
@@ -263,7 +329,7 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
       g.hp -= n; g.flash = 1; g.veil = 0; g.armed = false;
       if (from && g.kind !== "ngome" && g.state !== "leap") { tmp.copy(g.pos).sub(from).setY(0).normalize(); g.pos.addScaledVector(tmp, 0.15); }
       if (g.hp <= 0) { g.hp = 0; g.state = "dead"; g.t = 0; play(g, "Death01", 0.12); fx.burst(g.kind, g.pos, 0.4); }
-      else if (g.state === "idle" && Math.random() < 0.3) play(g, "Hit_Chest", 0.08, 1.4);
+      else if (g.state === "idle" && Math.random() < 0.35) { const b = BLOCKS[g.kind]; play(g, b[Math.floor(Math.random() * b.length)], 0.08, 1.4); }
     },
     /** Move a guard to another knot (an Ngome whose knot fell). */
     rehome(g: Guard, house: string, home: THREE.Vector3, face: number) { g.house = house; g.home.copy(home); g.face = face; g.goal = home.clone().add(new THREE.Vector3(Math.sin(face) * 1.6, 0, Math.cos(face) * 1.6)); },
@@ -271,7 +337,7 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
       scene.remove(g.root); g.root.visible = false;
       aura.off(g.slot); discs.off(g.slot); slots[g.slot] = null;
       list.splice(list.indexOf(g), 1);
-      pool[g.kind].push({ root: g.root, mixer: g.mixer, u: g.u, lods: g.lods, tip: g.tip });
+      pool[g.kind].push({ root: g.root, mixer: g.mixer, u: g.u, lods: g.lods, tip: g.tip, gripR: g.gripR, gripL: g.gripL });
     },
     clear() { for (const g of [...list]) api.remove(g); for (const b of bolts) scene.remove(b.mesh); bolts.length = 0; nyotaUsed = false; },
     /**
@@ -298,7 +364,7 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
           g.pos.y = THREE.MathUtils.lerp(L.from.y, L.to.y, k) + Math.sin(k * Math.PI) * 1.5;
           fx.trail(K, tmp.copy(g.pos).setY(g.pos.y + 1.0), 1);
           if (k >= 1) {
-            g.leap = null; g.state = "idle"; g.t = 0; g.pos.y = nav.H(g.pos.x, g.pos.z); play(g, "Idle_Loop", 0.12);
+            g.leap = null; g.state = "idle"; g.t = 0; g.pos.y = nav.H(g.pos.x, g.pos.z); play(g, "NinjaJump_Land", 0.08, 1.3);
             // Ṣàngó's Leap: lightning where it lands; everything within 3.5 m is struck and stunned.
             fx.lightning(g.pos.clone().setY(g.pos.y + 14), g.pos.clone(), new THREE.Color("#a8180e"), 0.26, 0.08);
             fx.ring(g.pos, 3.5, fxOf(K), 0.4, 0, 0.06);
@@ -336,13 +402,14 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
               hooks.shake(0.12);
             }
           }
-          if (g.t > (K === "ngome" ? 1.1 : K === "nyati" ? 0.75 : 0.8)) { g.state = "idle"; g.t = 0; play(g, idleClip(K), 0.2); }
+          if (g.t > g.atkEnd) { g.state = "idle"; g.t = 0; play(g, idleOf(g), 0.2); }
         } else if (hold) {
-          if (g.cur !== idleClip(K)) play(g, idleClip(K), 0.2);
+          if (g.cur !== idleOf(g)) play(g, idleOf(g), 0.2);
           g.veil = 0;
         } else {
           // ---- decide ----
           const sight = sightOf(K);
+          g.alert = alive.some((e) => flat(e.pos, g.pos) < sight * 0.8);
           const near = (r: number, from = g.pos) => alive.filter((e) => flat(e.pos, from) < r).sort((a, b) => flat(a.pos, g.pos) - flat(b.pos, g.pos));
           const dHome = flat(g.pos, g.home);
           if (K === "nyota" && ajHp < 30 && ajHp > 0 && g.ult <= 0) {
@@ -366,7 +433,7 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
               if (!e) { g.patrol += 1; const a = g.patrol * Math.PI / 2; g.goal = g.home.clone().add(new THREE.Vector3(Math.cos(a) * 3, 0, Math.sin(a) * 3)); }
               else {
                 const d = flat(e.pos, g.pos);
-                if (d < 2.8) { g.target = e; g.state = "attack"; g.t = 0; g.hitAt = 0.32; g.hitDone = false; play(g, "Punch_Jab", 0.1, 1.2); g.yaw = Math.atan2(e.pos.x - g.pos.x, e.pos.z - g.pos.z);
+                if (d < 2.8) { strike(g, e);
                   // The diagonal lunge.
                   const f = new THREE.Vector3(e.pos.x - g.pos.x, 0, e.pos.z - g.pos.z).normalize(); const sideS = Math.random() < 0.5 ? 1 : -1;
                   g.goal = g.pos.clone().add(new THREE.Vector3(f.x - f.z * sideS, 0, f.z + f.x * sideS).normalize().multiplyScalar(0.7)); }
@@ -381,7 +448,7 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
               if (!e && zone.length > 1) { let best = 0; for (const f of zone) { const c = zone.filter((q) => flat(q.pos, f.pos) < 6).length; if (c > best) { best = c; e = f; } } }
               const home = hooks.knotThreat(g.house) && dHome > 8;
               const goal = home ? g.home : e ? e.pos : dHome > 4 ? g.home : null;
-              if (e && !home && flat(e.pos, g.pos) < 2.4) { g.target = e; g.state = "attack"; g.t = 0; g.hitAt = 0.38; g.hitDone = false; play(g, "Sword_Attack", 0.1, 1.4); g.yaw = Math.atan2(e.pos.x - g.pos.x, e.pos.z - g.pos.z); }
+              if (e && !home && flat(e.pos, g.pos) < 2.4) strike(g, e);
               else if (goal && flat(goal, g.pos) > 2.2) {
                 // The L that lands nearest the goal.
                 let best: THREE.Vector3 | null = null, bd = flat(goal, g.pos) - 0.5;
@@ -409,7 +476,7 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
                 // Prefer one on a diagonal.
                 const score = (f: Eleni) => { const a = Math.atan2(f.pos.z - g.pos.z, f.pos.x - g.pos.x); const off = Math.abs(((a - Math.PI / 4) % (Math.PI / 2) + Math.PI / 2) % (Math.PI / 2) - 0); return Math.min(off, Math.PI / 2 - off) + flat(f.pos, g.pos) * 0.01; };
                 const e = inRange.sort((a, b) => score(a) - score(b))[0];
-                g.target = e; g.state = "cast"; g.t = 0; g.hitAt = 0.4; g.hitDone = false; g.cool = 1.4; play(g, "Spell_Simple_Shoot", 0.12, 1.1);
+                strike(g, e, "cast"); g.cool = 1.4;
                 g.yaw = Math.atan2(e.pos.x - g.pos.x, e.pos.z - g.pos.z);
               } else if (dHome > 6) g.goal = g.home.clone();
               else if (!inRange.length) { g.patrol += 1; const a = Math.PI / 4 + g.patrol * Math.PI / 2; g.goal = g.home.clone().add(new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(T)); }
@@ -422,14 +489,14 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
               if (dHome > 1.5) g.goal = g.home.clone();
               else if (g.cool <= 0) {
                 const lane = near(24).find((f) => Math.abs(f.pos.x - g.pos.x) < 1.4 || Math.abs(f.pos.z - g.pos.z) < 1.4 || flat(f.pos, g.pos) < 2.2);
-                if (lane) { g.target = lane; g.state = "attack"; g.t = 0; g.hitAt = 0.45; g.hitDone = false; g.cool = 1.6; play(g, "Sword_Attack", 0.12, 0.85); g.yaw = Math.atan2(lane.pos.x - g.pos.x, lane.pos.z - g.pos.z); }
+                if (lane) { strike(g, lane); g.cool = 1.6; }
               }
             } else {
               // Nyota: reads the lanes.
               const zone = near(LEASH[K] + 6, anchor);
               const e = zone.find((f) => f.state === "cut") ?? zone.find((f) => f.kind === "thief") ?? zone.find((f) => f.mode === "siege")
                 ?? zone.filter((f) => flat(f.pos, aj) < 15).sort((a, b) => flat(a.pos, aj) - flat(b.pos, aj))[0] ?? zone[0] ?? null;
-              if (e && flat(e.pos, g.pos) < sight && g.cool <= 0) { g.target = e; g.state = "cast"; g.t = 0; g.hitAt = 0.35; g.hitDone = false; g.cool = 1.1; play(g, "Spell_Simple_Shoot", 0.1, 1.2); g.yaw = Math.atan2(e.pos.x - g.pos.x, e.pos.z - g.pos.z); }
+              if (e && flat(e.pos, g.pos) < sight && g.cool <= 0) { strike(g, e, "cast"); g.cool = 1.1; }
               else if (e) { const d = flat(e.pos, g.pos); const f = new THREE.Vector3(e.pos.x - g.pos.x, 0, e.pos.z - g.pos.z).normalize(); g.goal = g.pos.clone().addScaledVector(f, d > 14 ? 4 : d < 7 ? -3 : 0).add(new THREE.Vector3(-f.z, 0, f.x).multiplyScalar(Math.random() < 0.5 ? 2 : -2)); }
               else if (flat(g.pos, anchor) > 5) g.goal = anchor.clone();
             }
@@ -448,8 +515,8 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
             let dy = Math.atan2(move.x, move.z) - g.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); g.yaw += dy * Math.min(1, dt * 9);
             play(g, speed > 4.5 ? "Jog_Fwd_Loop" : "Walk_Loop", 0.2, speed > 4.5 ? speed / 4.4 : speed / 1.6);
             g.state = "move";
-          } else if (g.state === "move") { g.state = "idle"; play(g, idleClip(K), 0.25); }
-          else if (g.state === "idle" && g.cur !== idleClip(K) && g.cur !== "Hit_Chest") play(g, idleClip(K), 0.25);
+          } else if (g.state === "move") { g.state = "idle"; play(g, idleOf(g), 0.25); }
+          else if (g.state === "idle" && g.cur !== idleOf(g) && !BLOCKS[K].includes(g.cur) && g.cur !== "NinjaJump_Land") play(g, idleOf(g), 0.35);
           // Askari's veil: fades in on a quiet patrol, breaks when Eleni come close.
           if (K === "askari") {
             const quiet = !alive.some((e) => flat(e.pos, g.pos) < 9);
@@ -468,7 +535,9 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
         const vis = g.state !== "dead" || g.t < 1.5;
         if (vis) { aura.set(g.slot, g.pos, D.scale, K, g.power); discs.set(g.slot, g.pos, 2.4 * D.scale, K, g.power * 0.4 + (g.state === "spawn" ? 1 : 0)); }
         else { aura.off(g.slot); discs.off(g.slot); }
+        g.gripR.pre(); g.gripL.pre();
         g.mixer.update(dt);
+        g.gripR.post(); g.gripL.post(); // both hands hold: a weapon, a second blade or the shield's handle
       }
       // Coils (Mganga's ultimate): slow and burn everything inside.
       for (let i = coils.length - 1; i >= 0; i--) {

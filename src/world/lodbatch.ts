@@ -19,7 +19,7 @@ export interface BatchCaster { geometry: THREE.BufferGeometry; local: THREE.Matr
 export class BatchSet { drawn = 0; }
 
 interface Entry {
-  levels: BatchLevel[]; mats: THREE.Matrix4[]; colors?: THREE.Color[]; caster?: BatchCaster; set: BatchSet;
+  levels: BatchLevel[]; mats: THREE.Matrix4[]; colors?: THREE.Color[]; caster?: BatchCaster; set: BatchSet; styles?: number[][];
   geo: number[]; tris: number[]; inst: number[]; cur: Int8Array; cx: Float32Array; cz: Float32Array; cy: Float32Array; r: Float32Array;
 }
 
@@ -59,16 +59,18 @@ export class LodBatch {
   readonly group = new THREE.Group();
   mesh: THREE.BatchedMesh | null = null;
   caster: THREE.BatchedMesh | null = null;
+  /** Per-copy style (four 0..1 values) when any model gave styles: a 64-wide RGBA texture indexed by the copy's id. */
+  styleTex: THREE.DataTexture | null = null;
   private entries: Entry[] = [];
   drawn = 0;
 
   constructor(private material: THREE.Material, name: string) { this.group.name = name; }
 
   /** Add one model's levels and its copies (world matrices, optional per-copy colours, an optional shadow caster). */
-  add(levels: BatchLevel[], mats: THREE.Matrix4[], colors?: THREE.Color[], caster?: BatchCaster): BatchSet {
+  add(levels: BatchLevel[], mats: THREE.Matrix4[], colors?: THREE.Color[], caster?: BatchCaster, styles?: number[][]): BatchSet {
     const set = new BatchSet();
     const n = mats.length;
-    this.entries.push({ levels, mats, colors, caster, set, geo: [], tris: [], inst: [], cur: new Int8Array(n).fill(-2),
+    this.entries.push({ levels, mats, colors, caster, set, styles, geo: [], tris: [], inst: [], cur: new Int8Array(n).fill(-2),
       cx: new Float32Array(n), cy: new Float32Array(n), cz: new Float32Array(n), r: new Float32Array(n) });
     return set;
   }
@@ -112,6 +114,13 @@ export class LodBatch {
       main[k].forEach((g) => g.dispose());
     });
     // Copies without colours stay white when any copy in the batch has one (BatchedMesh fills its colour texture white).
+    if (this.entries.some((e) => e.styles)) {
+      const W = 64, H = Math.max(1, Math.ceil(mn / W)), data = new Uint8Array(W * H * 4);
+      for (const e of this.entries) e.styles?.forEach((st, i) => { for (let c = 0; c < 4; c++) data[e.inst[i] * 4 + c] = Math.round(THREE.MathUtils.clamp(st[c] ?? 0, 0, 1) * 255); });
+      const t = new THREE.DataTexture(data, W, H, THREE.RGBAFormat);
+      t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true;
+      this.styleTex = t;
+    }
     this.mesh = bm;
     this.group.add(bm);
     if (cn > 0) {

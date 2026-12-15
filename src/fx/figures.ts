@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
+import { makeGrip, gripInFist } from "../game/grip";
 import { loadGlb, gearAtlas, bakeGear, useGear, GEAR_TEX, GEAR_VS_PARS, GEAR_VS, GEAR_FS_PARS, type Baked } from "./skingear";
 import { glyphStrip, GLYPHS } from "./glyphs";
 
@@ -532,6 +533,9 @@ export async function createEleniFigure(renderer: THREE.WebGLRenderer, clips: Ma
   });
   lods.sort((a, b) => b.name.localeCompare(a.name)); // lod2 (6k), lod1 (3k), lod0 (1.5k)
   const mixer = new THREE.AnimationMixer(root);
+  // Hands that hold (src/game/grip.ts): bend axes from the rest pose; the hands with gear close round it every frame.
+  const holds = new Set(ELENI_GEAR[ek].filter((g) => g.mode === "held" && g.bone.startsWith("hand_")).map((g) => g.bone));
+  const grips = [...holds].map((b) => makeGrip(root, "ue", b.endsWith("_l") ? "l" : "r"));
   const key = `${body}:${ek}`;
   if (!eleniBaked.has(key)) eleniBaked.set(key, (async () => {
     // Place the gear in the kind's idle pose: held pieces at the posed bone plus an offset in the figure's frame
@@ -555,7 +559,11 @@ export async function createEleniFigure(renderer: THREE.WebGLRenderer, clips: Ma
       bones[g.bone].add(obj); placed.push(obj);
     }
     if (clip) { const a = mixer.clipAction(clip); a.play(); mixer.setTime(0); root.updateMatrixWorld(true); }
+    for (const gr of grips) { gr.pre(); } root.updateMatrixWorld(true); for (const gr of grips) gr.post(); root.updateMatrixWorld(true);
     for (const [obj, g] of helds) {
+      // Weapons in a hand go in the closed fist (spears stood upright; blades along the knuckles).
+      const gr = g.bone.startsWith("hand_") ? grips[[...holds].indexOf(g.bone)] : null;
+      if (gr && gripInFist(gr, obj, g.file === "shotel" ? Math.PI / 2 : 0, g.file === "spear" ? new THREE.Vector3(0, 1, 0.12) : undefined)) { placed.push(obj); continue; }
       const bm = inRoot(bones[g.bone]);
       const pos = new THREE.Vector3().setFromMatrixPosition(bm).add(new THREE.Vector3(...g.at));
       const D = new THREE.Matrix4().compose(pos, new THREE.Quaternion().setFromEuler(new THREE.Euler(...g.rot)), new THREE.Vector3(1, 1, 1));
@@ -583,7 +591,12 @@ export async function createEleniFigure(renderer: THREE.WebGLRenderer, clips: Ma
       mixer.stopAllAction();
       action = mixer.clipAction(clip); action.play(); mixer.setTime(t);
     },
-    update(dt, time) { if (action) mixer.update(dt); (mat.userData.u as { uTime: THREE.IUniform }).uTime.value = time; },
+    update(dt, time) {
+      for (const g of grips) g.pre();
+      if (action) mixer.update(dt);
+      for (const g of grips) g.post();
+      (mat.userData.u as { uTime: THREE.IUniform }).uTime.value = time;
+    },
   };
 }
 

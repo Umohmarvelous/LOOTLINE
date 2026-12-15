@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import { gltfLoader } from "../render/renderer";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { makePaintMaterial } from "./paint";
+import { makePaintMaterial, PAINT_STYLE } from "./paint";
 import { SHADOW_LAYER } from "./lodset";
 import { LodBatch, type BatchSet } from "./lodbatch";
 import type { Terrain } from "./terrain";
@@ -59,6 +59,7 @@ function buildCompounds(terrain: Terrain, paint: THREE.Material, rnd: () => numb
   const h = terrain.heightAt;
   let P: number[] = [], N: number[] = [], A: number[] = [], I: number[] = [];
   const walls: Array<{ geometry: THREE.BufferGeometry; tint: THREE.Color }> = [];
+  const gates: Array<{ x: number; z: number; yaw: number; width: number; height: number; royal: boolean }> = [];
   const colliders: Collider[] = [], propColliders: Collider[] = [], granaries: THREE.Matrix4[] = [];
   const props: Record<string, THREE.Matrix4[]> = {};
   const S = layout.streets;
@@ -124,6 +125,10 @@ function buildCompounds(terrain: Terrain, paint: THREE.Material, rnd: () => numb
       walls.push({ geometry: g, tint: new THREE.Color(tint[0], tint[1], tint[2]) });
     }
     P = []; N = []; A = []; I = [];
+    // The gate (owner, 15 Dec: "design the gates as wooden frame"): a wooden frame of two posts and a lintel standing in
+    // the compound's opening, on the wall's line, facing the Acacia; wider and taller at a royal compound.
+    { const gx = bx + Math.cos(door) * rOf(door), gz = bz + Math.sin(door) * rOf(door);
+      if (streetDist(gx, gz) > S.width / 2 + 0.4) gates.push({ x: gx, z: gz, yaw: -door + Math.PI / 2, width: royal ? 3.8 : 3.0, height: royal ? 3.1 : 2.6, royal }); }
     // Granaries inside the wall, behind the house (away from the opening).
     for (let g = 0; g < (royal ? 2 : rnd() < 0.7 ? 1 : 2); g++) {
       const a = door + Math.PI + (g === 0 ? 0.9 : -0.9) + (rnd() - 0.5) * 0.4, d = b.size * 0.5 + 3.2;
@@ -149,7 +154,7 @@ function buildCompounds(terrain: Terrain, paint: THREE.Material, rnd: () => numb
     prop(kind, x, z, rnd() * 6.28, kind === "cart" ? 1 : 0.85 + rnd() * 0.3, kind === "cart" ? 1.2 : 0.5);
   }
   void paint;
-  return { walls, colliders, propColliders, granaries, props };
+  return { walls, colliders, propColliders, granaries, props, gates };
 }
 
 /** The village props (tools/import_rocks.mjs): clay pots in the hut paint, wood in the wood paint, iron plain dark. */
@@ -293,7 +298,17 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
     });
     const colors = bs.map((b) => { const pal = WALLS[b.type] ?? WALLS.common; const c = pal[Math.floor(rnd() * pal.length)]; return new THREE.Color(c[0], c[1], c[2]); });
     const casterSrc = src[Math.min(1, src.length - 1)];
-    const set = batchFor(royalHouse ? src[0].material as THREE.Material : paint, royalHouse ? "royal" : "paint").add(levels, mats, royalHouse ? undefined : colors, { geometry: casterSrc.geometry, local: local(casterSrc) });
+    // The huts' walls are painted (src/world/paint.ts wallArt): flag their geometry (_paint.w = 1) and give every house
+    // its own design: one of five patterns, a palette, a seed, and its rank (elders and priests carry more).
+    if (!royalHouse) for (const L of levels) { const pa = L.geometry.getAttribute("_paint") as THREE.BufferAttribute; if (pa) { for (let i = 0; i < pa.count; i++) pa.setW(i, 1); pa.needsUpdate = true; } }
+    const styles = bs.map((b) => {
+      let h = 0; for (const ch of b.id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+      const r = rng(1 + (h % 2147483000));
+      const pat = 1 + Math.floor(r() * 5), pal = Math.floor(r() * 3), seed = r();
+      const rank = b.type === "elder" ? 1 : b.type === "priest" ? 2 : 0;
+      return [pat / 5, pal / 2, seed, rank / 2];
+    });
+    const set = batchFor(royalHouse ? src[0].material as THREE.Material : paint, royalHouse ? "royal" : "paint").add(levels, mats, royalHouse ? undefined : colors, { geometry: casterSrc.geometry, local: local(casterSrc) }, royalHouse ? undefined : styles);
     sets[model] = set;
     const d = measureDoor(src[0].geometry, local(src[0]), DOOR[model], DOOR_Y[model] ?? 1, DOOR_FIXED[model]);
     if (!d.found) console.warn(`village: no doorway found on ${model}`);
@@ -328,6 +343,26 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
   }
   const propSets = await loadProps(loader, paint, comp.props, batchFor);
   for (const [k, v] of Object.entries(propSets)) sets[k] = v;
+  // ---- gates: posts from a dead quiver-tree trunk, the lintel a dead log (Poly Haven, CC0; tools/import_polyhaven.mjs) ----
+  {
+    const [tr, lg] = await Promise.all([loader.loadAsync("./assets/props/trunk.glb"), loader.loadAsync("./assets/props/log.glb")]);
+    const lv = (g: THREE.Object3D, bands: number[]) => ["lod0", "lod1", "lod2"].map((l, k) => { const m = firstMesh(g, l); return { geometry: m.geometry, local: local(m), maxDist: bands[k] }; });
+    const posts: THREE.Matrix4[] = [], beams: THREE.Matrix4[] = [];
+    const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    for (const g of comp.gates) {
+      const tx = Math.cos(-g.yaw), tz = Math.sin(-g.yaw); // along the frame (the wall's tangent)
+      for (const sd of [-1, 1]) {
+        const x = g.x + tx * sd * g.width / 2, z = g.z + tz * sd * g.width / 2, ps = g.height / 3.2;
+        posts.push(new THREE.Matrix4().compose(new THREE.Vector3(x, terrain.heightAt(x, z) - 0.25, z), q.setFromAxisAngle(up, rnd() * 6.28), new THREE.Vector3(ps, ps, ps)));
+        colliders.push({ x, z, r: 0.28 });
+      }
+      const len = g.width + 0.9, y = Math.max(terrain.heightAt(g.x + tx * g.width / 2, g.z + tz * g.width / 2), terrain.heightAt(g.x - tx * g.width / 2, g.z - tz * g.width / 2)) - 0.25 + g.height - 0.18;
+      beams.push(new THREE.Matrix4().compose(new THREE.Vector3(g.x, y, g.z), q.setFromAxisAngle(up, g.yaw), new THREE.Vector3(len / 3.6, 0.32, 0.32)));
+    }
+    const trm = firstMesh(tr.scene, "lod0").material as THREE.Material, lgm = firstMesh(lg.scene, "lod0").material as THREE.Material;
+    sets.gatePosts = batchFor(trm, "gates").add(lv(tr.scene, [25, 90, 260]), posts, undefined, { geometry: firstMesh(tr.scene, "lod2").geometry, local: local(firstMesh(tr.scene, "lod2")) });
+    sets.gateBeams = batchFor(lgm, "gates").add(lv(lg.scene, [25, 90, 260]), beams, undefined, { geometry: firstMesh(lg.scene, "lod2").geometry, local: local(firstMesh(lg.scene, "lod2")) });
+  }
   colliders.push(...comp.propColliders);
 
   // ---- landmarks ----
@@ -386,6 +421,7 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
   { const src = firstMesh(acacia.scene, "lod0") ?? firstMesh(acacia.scene); colliders.push({ x: layout.acacia[0], z: layout.acacia[1], r: baseRadius(src, local(src), 1.2, 0.35) }); }
 
   for (const b of batches.values()) { b.build(); group.add(b.group); }
+  const ps = batches.get(paint)?.styleTex; if (ps) PAINT_STYLE.value = ps;
   const update = (camera: THREE.Camera) => {
     camera.updateMatrixWorld();
     for (const b of batches.values()) b.update(camera.position);

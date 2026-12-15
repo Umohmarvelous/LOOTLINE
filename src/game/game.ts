@@ -190,6 +190,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     ground: H,
   });
   let skyT = 0, skyPin: number | null = null;
+  let freeCam: { p: THREE.Vector3; t: THREE.Vector3 } | null = null; // test shots only (__game.freeCam)
 
   const newRun = () => {
     eleni.clear();
@@ -622,6 +623,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     fx(dt);
     overlay.update(dt, t);
     if (fpsEl) fpsEl.textContent = `${fps.toFixed(0)} fps · ${renderer.info.render.calls} calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris`;
+    if (freeCam) { camera.position.copy(freeCam.p); camera.lookAt(freeCam.t); camera.updateMatrixWorld(); }
     skyT += dt;
     skyState.update(dt, skyT, skyPin ?? depth.strength(), camera);
     world.update(t);
@@ -705,6 +707,12 @@ export async function start(p: URLSearchParams): Promise<void> {
     /** Pin the village sky to a strength (0 evil .. 1 clear) for tests and shots; null follows the village again. */
     sky: (s: number | null) => { skyPin = s; if (s !== null) skyState.set(s, skyT); return skyState.phase; },
     skyPhase: () => skyState.phase,
+    /** A fixed camera for close-up shots (tests): from p looking at t; null gives the camera back. */
+    freeCam: (p: number[] | null, t?: number[]) => { freeCam = p && t ? { p: new THREE.Vector3(...p), t: new THREE.Vector3(...t) } : null; },
+    /** What each guard is doing (tests). */
+    guardInfo: () => depth.guards.list.map((g) => ({ kind: g.kind, state: g.state, cur: g.cur, alert: g.alert })),
+    /** A guard's bone in world space (tests: close-ups of hands). */
+    guardBone: (k: GuardKind, bone: string) => { const g = depth.guards.list.find((q) => q.kind === k); if (!g) return null; let b: THREE.Object3D | undefined; g.root.traverse((o) => { if (o.name === bone) b = o; }); return b ? b.getWorldPosition(new THREE.Vector3()).toArray() : null; },
     /** Scene children by name, and showing or hiding every one with a name (look-dev work). */
     sceneChildren: () => world.scene.children.map((c) => `${c.name || c.type}${c.visible ? "" : " (hidden)"}`),
     toggle: (name: string, on: boolean) => { for (const c of world.scene.children) if ((c.name || c.type) === name) c.visible = on; },

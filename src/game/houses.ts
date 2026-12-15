@@ -176,10 +176,13 @@ export function createHouses(scene: THREE.Scene, H: (x: number, z: number) => nu
         const c = h.lost ? COL.broken : h.state === "open" ? COL.open : h.state === "dim" ? COL.dim : h.state === "broken" ? COL.broken : hurt ? COL.hurt : COL.sealed;
         aCol.setXYZ(i, c.r, c.g, c.b);
         aMode.setXY(i, h.state === "open" ? 0 : h.state === "dim" ? 1 : h.state === "broken" ? 4 : hurt ? 3 : 2, Math.max(0, t - h.tiedAt));
-        const pa = h.state === "sealed" ? (hurt ? 0.35 + 0.35 * (Math.sin(t * 20) > 0 ? 1 : 0) : 0.5) * (h.lost ? 0.25 : 1) : h.state === "dim" ? 0.22 : 0;
+        // A struck knot's pillar pulses slowly (it blinked at 3 Hz; the owner: no fast flicker).
+        // The lamp-stand's fire now marks a tied knot (src/game/lamps.ts): the pillar only flashes as it is tied and pulses
+        // while it is struck.
+        const pa = h.state === "sealed" ? (hurt ? 0.35 + 0.3 * (0.5 + 0.5 * Math.sin(t * 5)) : 0.04) * (h.lost ? 0.25 : 1) : h.state === "dim" ? 0.06 : 0;
         pCol.setXYZW(i, c.r * 1.3, c.g * 1.3, c.b * 1.3, pa + Math.exp(-Math.max(0, t - h.tiedAt) * 1.5) * 1.6);
         const mk = h.state === "open" ? 0.35 : h.state === "broken" ? 0.15 : 1.0;
-        const mcol = h.taken ? (Math.sin(t * 12) > 0 ? COL.hurt : COL.sealed) : h.type === "royal" ? new THREE.Color("#ffd36a") : h.type === "common" ? new THREE.Color("#e8b088") : new THREE.Color("#f0e0b0");
+        const mcol = h.taken ? COL.hurt.clone().lerp(COL.sealed, 0.5 + 0.5 * Math.sin(t * 4)) : h.type === "royal" ? new THREE.Color("#ffd36a") : h.type === "common" ? new THREE.Color("#e8b088") : new THREE.Color("#f0e0b0");
         mc.setXYZ(i, mcol.r * mk * 1.6, mcol.g * mk * 1.6, mcol.b * mk * 1.6);
       });
       aCol.needsUpdate = aMode.needsUpdate = pCol.needsUpdate = mc.needsUpdate = true;

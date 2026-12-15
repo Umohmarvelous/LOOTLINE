@@ -9,15 +9,22 @@ import { MeshoptEncoder } from "meshoptimizer";
 import fs from "fs";
 
 const KEEP = {
-  // Rigify names (DEF-*): locomotion, the pistol, roll, hits, death, mending, casting.
+  // Rigify names (DEF-*): locomotion, the pistol, roll, hits, death, mending, casting; Phase 3: the second punch, and
+  // talking and sitting for Griot.
   ual1: ["A_TPose", "Idle_Loop", "Walk_Loop", "Jog_Fwd_Loop", "Sprint_Loop", "Crouch_Idle_Loop", "Crouch_Fwd_Loop",
     "Jump_Start", "Jump_Loop", "Jump_Land", "Roll", "Pistol_Idle_Loop", "Pistol_Aim_Neutral", "Pistol_Aim_Up",
     "Pistol_Aim_Down", "Pistol_Shoot", "Pistol_Reload", "Hit_Chest", "Hit_Head", "Death01", "Fixing_Kneeling",
     "Interact", "PickUp_Table", "Sword_Attack", "Spell_Simple_Enter", "Spell_Simple_Idle_Loop", "Spell_Simple_Shoot",
-    "Punch_Jab", "Push_Loop"],
-  // UE names (same as the mannequin): the Eleni's moves.
+    "Punch_Jab", "Push_Loop", "Punch_Cross", "Idle_Talking_Loop", "Sitting_Idle_Loop", "Sitting_Talking_Loop",
+    "Idle_Torch_Loop", "Sword_Idle"],
+  // UE names (same as the mannequin): the Eleni's moves; Phase 3 (owner, 15 Dec: "the guards will have a separate pose
+  // of up to 10 attack and fighting animations"): the sword set, block and shield moves, the hook, the throw, the leap;
+  // the opening film (waking, the box) and the village waking (chores).
   ual2: ["A_TPose", "Zombie_Idle_Loop", "Zombie_Walk_Fwd_Loop", "Zombie_Scratch", "Sword_Regular_A", "Sword_Regular_B",
-    "Hit_Knockback", "Melee_Hook", "Walk_Carry_Loop", "Idle_No_Loop", "TreeChopping_Loop"],
+    "Hit_Knockback", "Melee_Hook", "Walk_Carry_Loop", "Idle_No_Loop", "TreeChopping_Loop",
+    "Sword_Regular_C", "Sword_Regular_Combo", "Sword_Block", "Shield_OneShot", "Idle_Shield_Loop", "Idle_Shield_Break",
+    "OverhandThrow", "Melee_Hook_Rec", "NinjaJump_Start", "NinjaJump_Idle_Loop", "NinjaJump_Land",
+    "Chest_Open", "LayToIdle", "Yes", "Idle_FoldArms_Loop", "Farm_Harvest", "Farm_Watering", "Idle_Lantern_Loop", "Consume"],
 };
 
 await MeshoptEncoder.ready;

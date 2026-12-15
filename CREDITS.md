@@ -61,6 +61,28 @@ All from Sketchfab under **CC BY 4.0** (credit required, commercial use allowed)
 |---|---|---|---|
 | `public/assets/anim/ual1.glb`, `ual2.glb` (clips only, cut by `tools/clips.mjs`) | Universal Animation Library and Universal Animation Library 2, https://quaternius.com | Quaternius | **CC0** (public domain; credit given as thanks) |
 
+## Poly Haven models (added 15 Dec 2026)
+
+All **CC0** (public domain), https://polyhaven.com, fetched at 1k by `tools/import_polyhaven.mjs`, simplified to three
+levels of detail with KTX2 textures. Credit given as thanks to the Poly Haven team and the scan authors.
+
+| File (`public/assets/props/`) | Poly Haven asset | Use |
+|---|---|---|
+| `claypot.glb` | Ceramic Pot (`ceramic_pot`) | Ajire's hut (opening film) |
+| `terracotta.glb` | Planter Pot Clay (`planter_pot_clay`) | the lamp-stands' fire bowls; the hut |
+| `basket.glb`, `basket2.glb` | Wicker Basket 01, 02 | the hut |
+| `carving.glb` | Carved Wooden Elephant | the hut |
+| `plate.glb` | Carved Wooden Plate | the hut |
+| `brasspot.glb` | Brass Pot 01 | the hut |
+| `stool.glb` | Folding Wooden Stool | the hut |
+| `hearth.glb` | Stone Fire Pit | the hut's hearth |
+| `firewood.glb` | Dry Branches Medium 01 | the hut |
+| `yam.glb` | Sweet Potato | the hut |
+| `chest.glb`, `chestlid.glb` | Treasure Chest (body and lid) | Valin's box |
+| `forkpole.glb` | Dead Quiver Branch 01 | the lamp-stands' poles |
+| `trunk.glb` | Dead Quiver Trunk | the gates' posts |
+| `log.glb` | Dead Tree Trunk 02 | the gates' lintels |
+
 ## Sound (added 15 Dec 2026)
 
 | File | Source | Author | Licence |

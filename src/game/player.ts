@@ -10,10 +10,11 @@ import * as THREE from "three";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { gltfLoader } from "../render/renderer";
-import { createRetargeter, type Retargeter } from "./retarget";
+import { createRetargeter, findJoints, UPPER as UPPER_J, LOWER as LOWER_J, type Retargeter } from "./retarget";
 import { createDagger, type DaggerKind, type Dagger } from "../fx/dagger";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { conform } from "../world/lodbatch";
+import { makeGrip, TRIGGER } from "./grip";
 import { glyphStrip, GLYPHS } from "../fx/glyphs";
 import { paintObject } from "../render/painted";
 
@@ -113,14 +114,34 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
   });
   paintObject(model, "focal");
   const hips = bones.mixamorigHips, spine = bones.mixamorigSpine, spine2 = bones.mixamorigSpine2;
+  const gripR = makeGrip(model, "mixamo", "r", TRIGGER); // at rest: the fingers' bend axes
   const handR = bones.mixamorigRightHand, foreR = bones.mixamorigRightForeArm;
   const mixer = new THREE.AnimationMixer(model);
 
   // ---- actions and their weights ----
   type Slot = { a: THREE.AnimationAction; w: number; want: number };
   const slots = new Map<string, Slot>();
+  // His own clips (owner, 15 Dec: "my character (Ajire) must use its original rig and animations plus your fighting
+  // pose"): idle, walk, run, sprint and death come from his file, layered like the rest; the pistol, the roll, the
+  // dagger strike, kneeling and hauling stay the library's fighting poses.
+  const OWN: Record<string, string> = { Idle_Loop: "Idle", Walk_Loop: "Walking", Jog_Fwd_Loop: "Running", Sprint_Loop: "Run_03", Death01: "Dead" };
+  const joints = findJoints(gltf.scene, "mixamo");
+  const own = (name: string, which: "full" | "upper" | "lower"): THREE.AnimationClip | null => {
+    const src = gltf.animations.find((c) => c.name === OWN[name]);
+    if (!src) return null;
+    const set = which === "upper" ? UPPER_J : which === "lower" ? LOWER_J : null;
+    const names = new Set(Object.entries(joints).filter(([k]) => !set || set.has(k)).map(([, o]) => o.name));
+    const hips = joints.hips?.name;
+    const tracks = src.tracks.filter((t) => {
+      const [bone, prop] = t.name.split(".");
+      if (prop === "scale") return false;
+      if (prop === "position") return bone === hips && which !== "upper";
+      return names.has(bone);
+    });
+    return new THREE.AnimationClip(`${src.name}:${which}`, src.duration, tracks);
+  };
   const add = (name: string, which: "full" | "upper" | "lower") => {
-    const clip = which === "full" ? rt.clip(name) : rt.layer(name, which);
+    const clip = (OWN[name] ? own(name, which) : null) ?? (which === "full" ? rt.clip(name) : rt.layer(name, which));
     if (!clip) { console.warn("missing clip", name); return; }
     const a = mixer.clipAction(clip);
     if (ONCE.has(name)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
@@ -267,7 +288,9 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
         sl.w += (sl.want - sl.w) * Math.min(1, dt * (sl.want > sl.w ? 14 : 10));
         sl.a.setEffectiveWeight(sl.w < 0.002 ? 0 : sl.w);
       }
+      gripR.pre();
       mixer.update(dt);
+      gripR.post(); // his gun hand closes round the grip, the index on the trigger (src/game/grip.ts)
       // Hips toward the way he moves (strafing), chest back onto the aim.
       let want = 0;
       if (!full && s.speed > 0.4) {

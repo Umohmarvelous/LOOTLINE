@@ -6,6 +6,7 @@ import * as THREE from "three";
 import type { GuardKind } from "../fx/figures";
 import { createMythicFx, MYTHIC, ELEMENT, glowOf, KINDS } from "../fx/mythic";
 import { createGuards, GUARDS, type Guard } from "./guards";
+import { createLamps } from "./lamps";
 import { createHouses, type House } from "./houses";
 import { createObelisks } from "./obelisks";
 import { createThreat, createTopDown, type Mark } from "./threat";
@@ -60,6 +61,8 @@ export async function createDepth(c: DepthCtx) {
   const { scene, nav, eleni, hud, audio, input, run } = c;
   const fx = createMythicFx(scene);
   const houses = createHouses(scene, nav.H, c.line);
+  // The lamp-stands the knots are tied to (src/game/lamps.ts): one at each house's knot spot.
+  const lamps = await createLamps(c.renderer, scene, houses.list.map((h) => ({ pos: h.spot, face: h.face })), nav.H);
   const obelisks = createObelisks(scene, nav);
   const threat = createThreat(scene, nav.H);
   const top = createTopDown(scene);
@@ -393,6 +396,13 @@ export async function createDepth(c: DepthCtx) {
       }
       fx.update(dt, t, P);
       houses.update(t, P);
+      // Each lamp burns by its house: embers while open, a full fire once knotted, a slow pulse while struck, out when
+      // broken or its family is lost.
+      houses.list.forEach((h, i) => {
+        const struck = h.state === "sealed" && h.hp < h.max && t - h.hitT < 6;
+        lamps.set(i, h.lost || h.state === "broken" ? 0 : h.state === "open" ? 0.15 : h.state === "dim" ? 0.55 : struck ? 0.6 + 0.3 * Math.sin(t * 4) : 1);
+      });
+      lamps.update(dt, t, c.camera);
       threat.update(dt, t, () => api.lanes());
       return { prompts, usedE };
     },
