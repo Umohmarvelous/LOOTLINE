@@ -6,7 +6,7 @@
 import * as THREE from "three";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
-import { gltfLoader } from "../render/renderer";
+import { loadGlb, gearAtlas, bakeGear, useGear, GEAR_TEX, GEAR_VS_PARS, GEAR_VS, GEAR_FS_PARS, type Baked } from "./skingear";
 import { glyphStrip, GLYPHS } from "./glyphs";
 
 export type GuardKind = "askari" | "nyati" | "mganga" | "ngome" | "nyota";
@@ -23,8 +23,8 @@ const GUARD: Record<GuardKind, Zones> = {
   nyota: { skin: "#4e2e1e", torso: "#efe6d4", hips: "#efe6d4", legs: "#e6dcc8", arms: "#4e2e1e", feet: "#c9a24a", pattern: 5, trim: "#d4a23c", tattoo: 1 },
 };
 
-const loaded: Record<string, Promise<GLTF>> = {};
-const load = (renderer: THREE.WebGLRenderer, url: string) => (loaded[url] ??= gltfLoader(renderer).loadAsync(url));
+// One cache with src/fx/skingear.ts, so the gear atlas and the gear models share their images.
+const load = (renderer: THREE.WebGLRenderer, url: string): Promise<GLTF> => loadGlb(renderer, url);
 
 /** Clips by name from the given files (first file that has the name wins). */
 export async function loadClips(renderer: THREE.WebGLRenderer, urls: string[]): Promise<Map<string, THREE.AnimationClip>> {
@@ -45,24 +45,29 @@ function zoneMaterial(z: Zones, eleni: boolean): THREE.MeshStandardMaterial {
   m.userData.u = u;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
+    sh.uniforms.uGearAtlas = GEAR_TEX;
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vBind;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvBind = position;");
+      .replace("#include <common>", `#include <common>\nvarying vec3 vBind;\n${GEAR_VS_PARS}`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvBind = position;\n${GEAR_VS}`);
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", /* glsl */ `#include <common>
         varying vec3 vBind; uniform vec3 uSkin, uTorso, uHips, uLegs, uArms, uFeet, uTrim; uniform float uPattern, uTattoo, uEleni, uTime;
         uniform sampler2D uGlyphs;
-        float zr; float zEmis; vec3 zEm;
+        float zr, zm; float zEmis; vec3 zEm;
+        ${GEAR_FS_PARS}
         vec2 fh2(vec2 p){ p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453); }
         float fcrack(vec2 p){ vec2 i = floor(p), f = fract(p); float d1 = 8.0, d2 = 8.0;
           for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++){ vec2 g = vec2(x, y), o = fh2(i + g); float d = length(g + o - f);
             if (d < d1){ d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
           return d2 - d1; }`)
       .replace("#include <color_fragment>", /* glsl */ `#include <color_fragment>
+        #ifdef USE_GEAR
+        if (vGear.x > 0.5) { diffuseColor.rgb = gearAlbedo(); zr = vGear.y; zm = vGear.z; zEm = vGearEm; } else
+        #endif
         {
           vec3 p = vBind; float ax = abs(p.x);
           bool arm = ax > 0.2 && p.y > 1.25, head = p.y > 1.5 && ax < 0.16;
-          vec3 c = uSkin; float rough = 0.62; zEmis = 0.0; zEm = vec3(0.0);
+          vec3 c = uSkin; float rough = 0.62; zEmis = 0.0; zEm = vec3(0.0); zm = 0.0;
           if (head) c = uSkin;
           else if (arm) { c = ax < 0.42 ? uArms : uSkin; if (ax > 0.4 && ax < 0.46) c = uTrim; }        // sleeves, armbands
           else if (p.y > 1.0) { c = uTorso; rough = 0.8; }
@@ -94,14 +99,22 @@ function zoneMaterial(z: Zones, eleni: boolean): THREE.MeshStandardMaterial {
             float k = 1.0 - smoothstep(0.0, 0.05, fcrack(p.xy * 9.0 + p.z * 4.0));
             float k2 = 1.0 - smoothstep(0.0, 0.035, fcrack(p.yz * 15.0 + 7.0));
             float lum = dot(c, vec3(0.3, 0.59, 0.11));
-            c = cloth && c != uSkin ? mix(vec3(0.05, 0.03, 0.07), vec3(0.16, 0.06, 0.2), lum * 1.6) : vec3(0.025, 0.022, 0.03);
+            c = cloth && c != uSkin ? mix(vec3(0.05, 0.03, 0.07), vec3(0.13, 0.05, 0.17), clamp(lum * 1.6, 0.0, 1.0)) : vec3(0.025, 0.022, 0.03);
             rough = cloth ? 0.9 : 0.22;
             float br = 0.75 + 0.25 * sin(uTime * 2.0 + p.y * 6.0);
             zEm += vec3(0.55, 0.12, 1.0) * (k * 0.9 + k2 * 0.4) * br * (cloth ? 0.15 : 1.0);
+            // Violet eyes and a mouth slit, painted on the face (they show through a mask's openings).
+            if (head && p.z > 0.05) {
+              float eye = (1.0 - smoothstep(0.006, 0.01, abs(p.y - 1.645))) * (1.0 - smoothstep(0.011, 0.017, abs(ax - 0.034)));
+              float mouth = (1.0 - smoothstep(0.002, 0.0045, abs(p.y - 1.585))) * (1.0 - smoothstep(0.02, 0.027, ax));
+              float f = max(eye, mouth);
+              c = mix(c, vec3(0.5, 0.25, 0.9), f); zEm += vec3(0.7, 0.42, 1.0) * 5.0 * f;
+            }
           }
           diffuseColor.rgb = c; zr = rough;
         }`)
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = zr;")
+      .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = zm;")
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\ntotalEmissiveRadiance += zEm;");
   };
   m.customProgramCacheKey = () => "mannequin-zones";
@@ -318,6 +331,9 @@ export async function gearModel(renderer: THREE.WebGLRenderer, file: string, siz
   g.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
+    // The file's far level (tools/lods.mjs) rides along hidden: the gear bake uses it for the far bodies.
+    m.userData.gearLod = m.name === "lod1" || o.parent?.name === "lod1" ? 1 : 0;
+    if (m.userData.gearLod) m.visible = false;
     m.castShadow = true;
     if (recolour) { m.material = (m.material as THREE.MeshStandardMaterial).clone(); recolour(m.material as THREE.MeshStandardMaterial); }
   });
@@ -459,6 +475,113 @@ export async function createFigure(renderer: THREE.WebGLRenderer, clips: Map<str
         bm.invert().multiply(D).decompose(p.obj.position, p.obj.quaternion, p.obj.scale);
         bones[p.bone].add(p.obj);
       }
+    },
+    update(dt, time) { if (action) mixer.update(dt); (mat.userData.u as { uTime: THREE.IUniform }).uTime.value = time; },
+  };
+}
+
+/** Stand a gear model upright (its longest side along +Y) with its grip `grip` of the way up from the lower end. */
+export function upright(o: THREE.Object3D, grip: number): THREE.Group {
+  const w = new THREE.Group(); w.add(o);
+  const s0 = new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3());
+  if (s0.x >= s0.y && s0.x >= s0.z) o.rotation.z = Math.PI / 2; else if (s0.z >= s0.y && s0.z >= s0.x) o.rotation.x = Math.PI / 2;
+  w.updateMatrixWorld(true);
+  const b = new THREE.Box3().setFromObject(o), c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3());
+  o.position.sub(c); o.position.y += sz.y * (0.5 - grip);
+  return w;
+}
+
+/**
+ * The in-game Eleni (budget pass, 15 Dec): the painted mannequin in obsidian and violet with only the licensed gear
+ * files (no gear built in code, owner's rule), the gear baked into the body (src/fx/skingear.ts), eyes painted in the
+ * shader, and the mannequin's three levels of detail: one draw per Eleni. One merged geometry per kind, shared.
+ */
+type GearSpec = { file: string; size: number; bone: string; mode: "held" | "bind"; at: [number, number, number]; rot: [number, number, number]; grip?: number; plain?: [string, number, number] };
+const ELENI_GEAR: Record<EleniKind, GearSpec[]> = {
+  hunter: [
+    { file: "spear", size: 1.8, bone: "hand_r", mode: "held", at: [0, 0.02, 0.03], rot: [0.12, 0, -0.05], grip: 0.36 },
+    { file: "shield", size: 0.6, bone: "lowerarm_l", mode: "held", at: [0.07, -0.02, 0.12], rot: [0, 0.4, 0] },
+    { file: "mask", size: 0.22, bone: "head", mode: "bind", at: [0, 1.635, 0.1], rot: [0, 0, 0], plain: ["#5a3520", 0.55, 0.05] },
+  ],
+  severer: [
+    { file: "shotel", size: 0.72, bone: "hand_r", mode: "held", at: [0, 0.02, 0.04], rot: [0.35, Math.PI, 0.18], grip: 0.12 },
+    { file: "shotel", size: 0.72, bone: "hand_l", mode: "held", at: [0, 0.02, 0.04], rot: [0.35, 0, -0.18], grip: 0.12 },
+  ],
+  whisperer: [{ file: "spear", size: 1.9, bone: "hand_r", mode: "held", at: [0, 0.02, 0.03], rot: [0.05, 0, -0.03], grip: 0.42 }],
+  thief: [{ file: "mask", size: 0.21, bone: "head", mode: "bind", at: [0, 1.635, 0.1], rot: [0, 0, 0], plain: ["#d9a640", 0.3, 0.9] }],
+  nestling: [],
+};
+const eleniBaked = new Map<string, Promise<Baked>>();
+
+export interface EleniFigure extends Figure { lods: THREE.SkinnedMesh[]; setLod(i: number): void }
+
+export async function createEleniFigure(renderer: THREE.WebGLRenderer, clips: Map<string, THREE.AnimationClip>, body: GuardKind, ek: EleniKind, idle: string): Promise<EleniFigure> {
+  const src = await load(renderer, "./assets/chars/mannequin.glb");
+  const root = SkeletonUtils.clone(src.scene) as THREE.Group;
+  const mat = zoneMaterial(GUARD[body], true);
+  useGear(mat);
+  const bones: Record<string, THREE.Bone> = {};
+  const lods: THREE.SkinnedMesh[] = [];
+  root.traverse((o) => {
+    if ((o as THREE.Bone).isBone) bones[o.name] = o as THREE.Bone;
+    const m = o as THREE.SkinnedMesh;
+    if (m.isSkinnedMesh) {
+      m.material = mat; m.castShadow = false; m.receiveShadow = true; m.frustumCulled = false;
+      if (m.name.startsWith("lod")) lods.push(m); else m.visible = false;
+    }
+  });
+  lods.sort((a, b) => b.name.localeCompare(a.name)); // lod2 (6k), lod1 (3k), lod0 (1.5k)
+  const mixer = new THREE.AnimationMixer(root);
+  const key = `${body}:${ek}`;
+  if (!eleniBaked.has(key)) eleniBaked.set(key, (async () => {
+    // Place the gear in the kind's idle pose: held pieces at the posed bone plus an offset in the figure's frame
+    // (upright whatever the clip does to the hand), bind pieces at a bind-pose point (masks).
+    const atlas = await gearAtlas(renderer);
+    const clip = clips.get(idle);
+    root.updateMatrixWorld(true);
+    const rootInv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+    const inRoot = (b: THREE.Object3D) => new THREE.Matrix4().multiplyMatrices(rootInv, b.matrixWorld);
+    const placed: THREE.Object3D[] = [];
+    const binds: Array<[THREE.Object3D, GearSpec]> = [], helds: Array<[THREE.Object3D, GearSpec]> = [];
+    for (const g of ELENI_GEAR[ek]) {
+      const model = await gearModel(renderer, g.file, g.size, (m) => { if (g.plain) plain(m, ...g.plain); eleniGear(m); });
+      if (g.file === "mask") model.traverse((o) => { o.userData.mask = true; });
+      const obj = g.grip !== undefined ? upright(model, g.grip) : model;
+      (g.mode === "bind" ? binds : helds).push([obj, g]);
+    }
+    for (const [obj, g] of binds) {
+      const D = new THREE.Matrix4().compose(new THREE.Vector3(...g.at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...g.rot)), new THREE.Vector3(1, 1, 1));
+      inRoot(bones[g.bone]).invert().multiply(D).decompose(obj.position, obj.quaternion, obj.scale);
+      bones[g.bone].add(obj); placed.push(obj);
+    }
+    if (clip) { const a = mixer.clipAction(clip); a.play(); mixer.setTime(0); root.updateMatrixWorld(true); }
+    for (const [obj, g] of helds) {
+      const bm = inRoot(bones[g.bone]);
+      const pos = new THREE.Vector3().setFromMatrixPosition(bm).add(new THREE.Vector3(...g.at));
+      const D = new THREE.Matrix4().compose(pos, new THREE.Quaternion().setFromEuler(new THREE.Euler(...g.rot)), new THREE.Vector3(1, 1, 1));
+      bm.invert().multiply(D).decompose(obj.position, obj.quaternion, obj.scale);
+      bones[g.bone].add(obj); placed.push(obj);
+    }
+    const b = bakeGear(root, lods, placed, atlas, { skip: (lod, m) => lod === lods.length - 1 && !!m.userData.mask }); // no mask on the far level
+    for (const o of placed) o.removeFromParent();
+    mixer.stopAllAction();
+    return b;
+  })());
+  const B = await eleniBaked.get(key)!;
+  lods.forEach((m, i) => { m.geometry = B.geos[i]; });
+  const sc: Record<string, number> = { askari: 1, nyati: 1.06, mganga: 1.04, ngome: 1.1, nyota: 1.15 };
+  root.scale.setScalar(ek === "nestling" ? 0.45 : sc[body] ?? 1);
+  let li = -1;
+  const setLod = (i: number) => { if (i === li) return; li = i; lods.forEach((m, k) => { m.visible = k === i; }); };
+  setLod(0);
+  let action: THREE.AnimationAction | null = null;
+  return {
+    root, mixer, bones, mat, lods, setLod,
+    pose(name, t) {
+      const clip = clips.get(name);
+      if (!clip) return;
+      mixer.stopAllAction();
+      action = mixer.clipAction(clip); action.play(); mixer.setTime(t);
     },
     update(dt, time) { if (action) mixer.update(dt); (mat.userData.u as { uTime: THREE.IUniform }).uTime.value = time; },
   };

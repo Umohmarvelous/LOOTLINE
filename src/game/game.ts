@@ -22,6 +22,7 @@ import { GUARDS } from "./guards";
 import type { GuardKind } from "../fx/figures";
 import { createScreens, type RunResult } from "./screens";
 import { loadSettings, loadProfile, saveProfile, levelOf, type Settings } from "./settings";
+import { LOD } from "../world/lodbatch";
 import { createAudio } from "./audio";
 import { keyName } from "./input";
 import credits from "../../CREDITS.md?raw";
@@ -46,7 +47,7 @@ export async function start(p: URLSearchParams): Promise<void> {
   let files = 0, done = 0, stage = "Raising the land";
   THREE.DefaultLoadingManager.onStart = (_u, l, t) => { done = l; files = t; screens.progress(done / Math.max(1, files), `${stage}… ${done}/${files}`); };
   THREE.DefaultLoadingManager.onProgress = (_u, l, t) => { done = l; files = t; screens.progress(0.92 * (done / Math.max(1, files)), `${stage}… ${done}/${files}`); };
-  const world = await createWorld(renderer, camera, { look: Number(p.get("look") || 0) });
+  const world = await createWorld(renderer, camera, { look: Number(p.get("look") || 0), low: settings.quality === "low" }); // Low's lighter ground: read at start
   stage = "Waking Ajire";
   const H = world.terrain.heightAt, water = world.terrain.meta.water;
   const colliders: Collider[] = [...(world.village?.colliders ?? []), ...(world.dressing?.colliders ?? [])];
@@ -65,6 +66,8 @@ export async function start(p: URLSearchParams): Promise<void> {
   const overlay = createHealthOverlay();
   world.post.composer.addPass(lens.warp);
   world.post.composer.addPass(overlay.pass);
+  world.post.fxaa.enabled = false; // the lens-blood pass does FXAA (draw budget)
+  const syncPx = () => { const s = renderer.getDrawingBufferSize(new THREE.Vector2()); overlay.setPixels(s.x, s.y); };
 
   // ---- the spawn: at Ajire's hut door, facing the Acacia ----
   const hut = layout.buildings.find((b) => b.id === "A0")!;
@@ -196,7 +199,13 @@ export async function start(p: URLSearchParams): Promise<void> {
   const applySettings = (s: Settings) => {
     const q = s.quality === "low" ? 0.75 : s.quality === "medium" ? 1 : Math.min(1.5, devicePixelRatio || 1);
     renderer.setPixelRatio(q * s.resScale);
+    // Detail bands per tier (BRIEF §12: ≤ 300k triangles on High, ≤ 150k on Low).
+    LOD.scale = s.quality === "low" ? 0.3 : s.quality === "medium" ? 0.6 : 1;
+    LOD.minLevel = s.quality === "low" ? 1 : 0; // Low never draws a model's finest level (hut1's is 34k triangles)
+    player.setDetail(s.quality === "high" ? 0 : s.quality === "medium" ? 1 : 2);
+    console.info(`quality ${s.quality}: pixel ratio ${(q * s.resScale).toFixed(2)}, detail bands ×${LOD.scale}`);
     world.setSize(innerWidth, innerHeight);
+    if (typeof syncPx === "function") syncPx();
     lens.setHfov(s.hfov); lens.settings.edgeWarp = s.edgeWarp;
     input.setBinds(s.binds);
     audio.setVolumes({ music: s.music, sfx: s.sfx, voice: s.voice });
@@ -459,7 +468,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     // Enemies.
     if (state === "play") director(dt);
     const vulnerable = !(pose.roll > 0.1 && pose.roll < 0.75) && state === "play";
-    const ev = eleni.update(dt, run.t, pos, vulnerable);
+    const ev = eleni.update(dt, run.t, pos, vulnerable, camera.position);
     for (const h of ev.hits) hurt(h.dmg, h.from);
     if (ev.hits.some((h) => h.kind === "whisperer")) line.rope.uniforms.uPulse.value = 9; // the rope flickers
     for (const s of ev.cuts) {
@@ -577,8 +586,8 @@ export async function start(p: URLSearchParams): Promise<void> {
     line.update(dt, t, pos);
   };
 
-  addEventListener("resize", () => { world.setSize(innerWidth, innerHeight); overlay.setAspect(innerWidth / innerHeight); });
-  overlay.setAspect(innerWidth / innerHeight);
+  addEventListener("resize", () => { world.setSize(innerWidth, innerHeight); overlay.setAspect(innerWidth / innerHeight); syncPx(); });
+  overlay.setAspect(innerWidth / innerHeight); syncPx();
   renderer.info.autoReset = false;
   let last = performance.now(), fps = 60, prevFrame = last;
   const t0 = last;
@@ -649,5 +658,75 @@ export async function start(p: URLSearchParams): Promise<void> {
     burst: (k: GuardKind) => { const g = depth.guards.list.find((q) => q.kind === k); if (g) depth.fx.burst(k, g.pos); },
     obelisk: (i: number) => { const o = depth.obelisks.list[i]; return o ? { x: o.pos.x, z: o.pos.z, active: o.active } : null; },
     spawnOpt: (k: Kind, x: number, z: number, house?: string, mode?: "free" | "watch" | "siege") => eleni.spawn(k, pos, new THREE.Vector3(0, 0, 1), { at: new THREE.Vector3(x, H(x, z), z), house: house ?? null, mode }),
+    /** Every drawn mesh under a scene child, with its triangles (budget work). */
+    meshes: (top: string) => {
+      const out: Array<[string, number, number, string]> = [];
+      const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      const root = world.scene.children.find((c) => c.name === top) ?? world.scene.getObjectByName(top);
+      root?.traverseVisible((o) => {
+        const m = o as THREE.Mesh; if (!m.isMesh) return;
+        if (m.frustumCulled && !fr.intersectsObject(m)) return;
+        const g = m.geometry; const n = (g.index ? g.index.count : g.attributes.position.count) / 3;
+        const inst = (m as THREE.InstancedMesh).isInstancedMesh ? (m as THREE.InstancedMesh).count : 1;
+        if (!inst) return;
+        out.push([`${o.parent?.name || o.parent?.type}/${o.name || o.type}`, inst, Math.round(n * inst), (m.material as THREE.Material).type ?? "multi"]);
+      });
+      return out.sort((a, b) => b[2] - a[2]);
+    },
+    /** Rendered triangles and calls each scene child adds (hidden in turn, one render each; budget work). */
+    contrib: () => {
+      const draw = () => { renderer.info.reset(); world.render(run.t); return { c: renderer.info.render.calls, t: renderer.info.render.triangles }; };
+      const all = draw();
+      const out: Array<[string, number, number]> = [];
+      for (const ch of world.scene.children) {
+        if (!ch.visible || (ch as THREE.Light).isLight) continue; // hiding a light would recompile every material
+        ch.visible = false;
+        const r = draw();
+        ch.visible = true;
+        const dt = all.t - r.t, dc = all.c - r.c;
+        if (dt > 500 || dc > 0) out.push([ch.name || ch.type, dc, dt]);
+      }
+      draw();
+      return { calls: all.c, tris: all.t, by: out.sort((a, b) => b[2] - a[2]) };
+    },
+    /** Triangles each model would draw at its current levels, before frustum culling (budget work). */
+    lodStats: () => ({ village: world.village?.stats(), dressing: world.dressing?.stats() }),
+    /** Triangles each batch drew in the last main render, by model level (budget work). */
+    batches: () => {
+      const out: Array<[string, number, number]> = [];
+      world.scene.traverse((o) => {
+        const bm = o as THREE.BatchedMesh & { _multiDrawCount: number; _multiDrawCounts: Int32Array };
+        if (!bm.isBatchedMesh || bm.layers.mask !== 1) return;
+        let n = 0;
+        for (let i = 0; i < bm._multiDrawCount; i++) n += bm._multiDrawCounts[i];
+        out.push([bm.name, bm._multiDrawCount, Math.round(n / 3)]);
+      });
+      return out.sort((a, b) => b[2] - a[2]);
+    },
+    /** Budget probe (BRIEF §12): what the main camera draws, by owner (scene child > its child), frustum-tested. */
+    budget: () => {
+      camera.updateMatrixWorld();
+      const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      const by = new Map<string, { draws: number; tris: number }>();
+      let draws = 0, tris = 0;
+      world.scene.traverseVisible((o) => {
+        const m = o as THREE.Mesh;
+        if (!(m.isMesh || (o as THREE.Points).isPoints || (o as THREE.Line).isLine)) return;
+        if (m.frustumCulled && !fr.intersectsObject(m)) return;
+        const g = m.geometry as THREE.BufferGeometry;
+        const n = g.index ? g.index.count : g.attributes.position?.count ?? 0;
+        const inst = (m as THREE.InstancedMesh).isInstancedMesh ? (m as THREE.InstancedMesh).count : 1;
+        if (inst === 0) return;
+        const t = (m.isMesh ? Math.min(n, g.drawRange.count) / 3 : 0) * inst;
+        const d = Array.isArray(m.material) ? Math.max(1, g.groups.length) : 1;
+        let a: THREE.Object3D = o, b: THREE.Object3D | null = null;
+        while (a.parent && a.parent !== world.scene) { b = a; a = a.parent; }
+        const key = `${a.name || a.type}${b && b !== o ? " > " + (b.name || b.type) : ""}`;
+        const e = by.get(key) ?? { draws: 0, tris: 0 }; e.draws += d; e.tris += t; by.set(key, e);
+        draws += d; tris += t;
+      });
+      return { draws, tris: Math.round(tris), calls: renderer.info.render.calls, rtris: renderer.info.render.triangles, programs: renderer.info.programs?.length ?? 0,
+        by: [...by.entries()].map(([k, v]) => ({ k, d: v.draws, t: Math.round(v.tris) })).sort((x, y) => y.d - x.d) };
+    },
   };
 }

@@ -6,6 +6,7 @@
 //   cross — a straight double-edged blade with a cross-shaped pommel (after the Tuareg arm dagger)
 import * as THREE from "three";
 import { glyphWord } from "./glyphs";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 export type DaggerKind = "leaf" | "curve" | "cross";
 
@@ -61,37 +62,38 @@ export function createDagger(kind: DaggerKind): Dagger {
   blade.castShadow = true;
   root.add(blade);
 
-  const wood = new THREE.MeshStandardMaterial({ color: "#3b2416", roughness: 0.6 });
-  const brass = new THREE.MeshStandardMaterial({ color: "#b58a3e", metalness: 0.85, roughness: 0.35 });
-  const leather = new THREE.MeshStandardMaterial({ color: "#2a1a10", roughness: 0.85 });
+  // The hilt in ONE mesh (budget pass, 15 Dec): grip, brass wire wrap, guard and pommel merged, each piece's colour and
+  // metal in its vertices (was ten draws).
+  const WOOD = "#3b2416", BRASS = "#b58a3e", LEATHER = "#2a1a10";
+  const pieces: THREE.BufferGeometry[] = [];
+  const piece = (g: THREE.BufferGeometry, col: string, metal: number, at: (m: THREE.Object3D) => void) => {
+    const o = new THREE.Object3D(); at(o); o.updateMatrix();
+    const geo = g.applyMatrix4(o.matrix);
+    const n = geo.attributes.position.count, c = new THREE.Color(col), cs = new Float32Array(n * 3), ms = new Float32Array(n);
+    for (let i = 0; i < n; i++) { cs.set([c.r, c.g, c.b], i * 3); ms[i] = metal; }
+    geo.setAttribute("color", new THREE.BufferAttribute(cs, 3));
+    geo.setAttribute("aMetal", new THREE.BufferAttribute(ms, 1));
+    pieces.push(geo);
+  };
   const gripLen = kind === "curve" ? 0.13 : 0.105;
-  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.0125, 0.014, gripLen, 12), kind === "cross" ? leather : wood);
-  grip.rotation.z = Math.PI / 2;
-  grip.position.x = -gripLen / 2 - 0.008;
-  root.add(grip);
-  // Brass wire wrap.
-  for (let i = 0; i < 6; i++) {
-    const w = new THREE.Mesh(new THREE.TorusGeometry(0.0138, 0.0018, 5, 16), brass);
-    w.rotation.y = Math.PI / 2;
-    w.position.x = -0.02 - i * (gripLen - 0.03) / 5;
-    root.add(w);
-  }
-  // Guard.
-  const guard = new THREE.Mesh(kind === "leaf" ? new THREE.SphereGeometry(0.02, 12, 8) : new THREE.BoxGeometry(0.012, kind === "cross" ? 0.06 : 0.045, 0.02), brass);
-  if (kind === "leaf") guard.scale.set(0.6, 1.3, 0.9);
-  guard.position.x = -0.004;
-  root.add(guard);
-  // Pommel.
+  piece(new THREE.CylinderGeometry(0.0125, 0.014, gripLen, 12), kind === "cross" ? LEATHER : WOOD, 0, (o) => { o.rotation.z = Math.PI / 2; o.position.x = -gripLen / 2 - 0.008; });
+  for (let i = 0; i < 6; i++) piece(new THREE.TorusGeometry(0.0138, 0.0018, 5, 16), BRASS, 1, (o) => { o.rotation.y = Math.PI / 2; o.position.x = -0.02 - i * (gripLen - 0.03) / 5; });
+  piece(kind === "leaf" ? new THREE.SphereGeometry(0.02, 12, 8) : new THREE.BoxGeometry(0.012, kind === "cross" ? 0.06 : 0.045, 0.02), BRASS, 1, (o) => { if (kind === "leaf") o.scale.set(0.6, 1.3, 0.9); o.position.x = -0.004; });
   if (kind === "cross") {
-    const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.07, 0.016), brass);
-    const p2 = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.014, 0.016), brass);
-    p1.position.x = p2.position.x = -gripLen - 0.02;
-    root.add(p1, p2);
-  } else {
-    const p = new THREE.Mesh(new THREE.SphereGeometry(kind === "curve" ? 0.017 : 0.021, 14, 10), brass);
-    p.position.x = -gripLen - 0.016;
-    root.add(p);
-  }
+    piece(new THREE.BoxGeometry(0.014, 0.07, 0.016), BRASS, 1, (o) => { o.position.x = -gripLen - 0.02; });
+    piece(new THREE.BoxGeometry(0.045, 0.014, 0.016), BRASS, 1, (o) => { o.position.x = -gripLen - 0.02; });
+  } else piece(new THREE.SphereGeometry(kind === "curve" ? 0.017 : 0.021, 14, 10), BRASS, 1, (o) => { o.position.x = -gripLen - 0.016; });
+  const hiltMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0 });
+  hiltMat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float aMetal; varying float vMetal;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvMetal = aMetal;");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vMetal;")
+      .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = mix(0.0, 0.85, vMetal); roughnessFactor = mix(kRough, 0.35, vMetal);")
+      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nfloat kRough = roughnessFactor;");
+  };
+  hiltMat.customProgramCacheKey = () => "dagger-hilt";
+  const hilt = new THREE.Mesh(mergeGeometries(pieces)!, hiltMat);
+  pieces.forEach((g) => g.dispose());
+  root.add(hilt);
   root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
   return { root, glow: steel, setGlow(k) { steel.emissiveIntensity = 3.5 * k; } };
 }

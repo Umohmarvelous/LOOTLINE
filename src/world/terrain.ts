@@ -165,6 +165,43 @@ reflectedLight.indirectDiffuse *= ambientOcclusion;
 #endif
 `;
 
+/** Split an indexed mesh into n × n meshes by triangle centre (world x, z), sharing its vertex attributes. */
+function chunkGround(m: THREE.Mesh, n: number): THREE.Mesh[] {
+  const g = m.geometry, idx = g.index!, pos = g.attributes.position;
+  const v = new THREE.Vector3(), w = m.matrixWorld;
+  const box = new THREE.Box3();
+  for (let i = 0; i < pos.count; i++) box.expandByPoint(v.fromBufferAttribute(pos, i).applyMatrix4(w));
+  const sx = (box.max.x - box.min.x) / n, sz = (box.max.z - box.min.z) / n;
+  const lists: number[][] = Array.from({ length: n * n }, () => []);
+  const c = new THREE.Vector3();
+  for (let t = 0; t < idx.count; t += 3) {
+    c.set(0, 0, 0);
+    for (let k = 0; k < 3; k++) c.add(v.fromBufferAttribute(pos, idx.getX(t + k)).applyMatrix4(w));
+    c.multiplyScalar(1 / 3);
+    const i = Math.min(n - 1, Math.max(0, Math.floor((c.x - box.min.x) / sx))), j = Math.min(n - 1, Math.max(0, Math.floor((c.z - box.min.z) / sz)));
+    lists[j * n + i].push(idx.getX(t), idx.getX(t + 1), idx.getX(t + 2));
+  }
+  const out: THREE.Mesh[] = [];
+  lists.forEach((l, k) => {
+    if (!l.length) return;
+    const cg = new THREE.BufferGeometry();
+    for (const [name, a] of Object.entries(g.attributes)) cg.setAttribute(name, a);
+    cg.setIndex(new THREE.BufferAttribute(pos.count > 65535 ? new Uint32Array(l) : new Uint16Array(l), 1));
+    // Bounds of this chunk's own vertices (three would take every vertex of the shared buffer).
+    const b = new THREE.Box3();
+    for (const i of l) b.expandByPoint(v.fromBufferAttribute(pos, i));
+    cg.boundingBox = b;
+    cg.boundingSphere = b.getBoundingSphere(new THREE.Sphere());
+    const cm = new THREE.Mesh(cg, m.material);
+    cm.name = `ground-${k}`;
+    cm.position.copy(m.position); cm.quaternion.copy(m.quaternion); cm.scale.copy(m.scale);
+    cm.matrixWorld.copy(m.matrixWorld);
+    cm.receiveShadow = m.receiveShadow; cm.castShadow = false;
+    out.push(cm);
+  });
+  return out;
+}
+
 /** Look tint on the ground and mountain albedo (linear multiplier), set per look by src/world/sky.ts. */
 export const GROUND_TINT = { value: new THREE.Color(1, 1, 1) };
 
@@ -195,7 +232,7 @@ export function makeGroundMaterial(o: { albedo: THREE.Texture; normal: THREE.Tex
   return mat;
 }
 
-export async function loadTerrain(renderer: THREE.WebGLRenderer, opts: { base?: string; hires?: string } = {}): Promise<Terrain> {
+export async function loadTerrain(renderer: THREE.WebGLRenderer, opts: { base?: string; hires?: string; low?: boolean } = {}): Promise<Terrain> {
   const base = opts.base ?? "./assets/terrain/";
   const meta: TerrainMeta = await (await fetch(base + "terrain.json")).json();
   const C = meta.collider.grid, step = meta.collider.step, half = meta.size / 2;
@@ -232,7 +269,8 @@ export async function loadTerrain(renderer: THREE.WebGLRenderer, opts: { base?: 
   };
   const group = new THREE.Group();
   group.name = "terrain";
-  let ground = byName("ground");
+  // Low: the ground's second index buffer, simplified outside the village only (tools/terrain_low.mjs).
+  let ground = opts.low ? (() => { try { return byName("ground_low"); } catch { return byName("ground"); } })() : byName("ground");
   const groundMaterial = makeGroundMaterial({ albedo, normal, macro, splat, mapSize: meta.size });
   ground.material = groundMaterial;
   if (opts.hires) {
@@ -243,8 +281,12 @@ export async function loadTerrain(renderer: THREE.WebGLRenderer, opts: { base?: 
   const mountains = byName("mountains");
   mountains.material = makeGroundMaterial({ albedo, normal, mountain: true, mapSize: meta.size });
   const river = byName("river");
-  for (const m of [ground, mountains, river]) { m.removeFromParent(); m.updateMatrixWorld(); group.add(m); }
+  for (const m of [mountains, river]) { m.removeFromParent(); m.updateMatrixWorld(); group.add(m); }
+  ground.removeFromParent(); ground.updateMatrixWorld();
   ground.receiveShadow = true;
   mountains.receiveShadow = false;
+  // The ground in 3 × 3 chunks (budget pass, 15 Dec): one mesh covering the whole map was drawn whole from anywhere;
+  // chunks are culled by the view, so a usual view draws about half of it. They share the ground's vertex buffers.
+  for (const c of chunkGround(ground, 3)) group.add(c);
   return { group, ground, mountains, river, meta, heightAt, heightTex, albedo, normal, groundMaterial };
 }

@@ -7,11 +7,12 @@
 // One rope mesh for the whole Line: a 4096-texel state strip says where it is shown, how healthy and where it glows
 // (src/fx/line.ts), so binding and cutting change texels, not geometry. Each shifted stretch is its own small mesh.
 import * as THREE from "three";
+import { loadSettings } from "./settings";
 import layout from "../world/layout.json";
 import type { Door, Collider } from "../world/village";
-import { createLine, createScar, drape, shiftedPath, smoothPath, type Line } from "../fx/line";
+import { createLine, createScars, drape, shiftedPath, smoothPath, type Line } from "../fx/line";
 
-export interface Stretch { leg: number; s0: number; s1: number; mesh: Line; scar: ReturnType<typeof createScar>; trueXZ: Array<[number, number]>; shifted: THREE.Vector3[]; truePts: THREE.Vector3[]; state: "shifted" | "binding" | "bound"; t: number }
+export interface Stretch { leg: number; s0: number; s1: number; mesh: Line; scar: number; trueXZ: Array<[number, number]>; shifted: THREE.Vector3[]; truePts: THREE.Vector3[]; state: "shifted" | "binding" | "bound"; t: number }
 export interface Wound { s: number; kind: "cut" | "scorch"; gap: number; mend: number }
 export interface Orb { mesh: THREE.Mesh; mode: "hop" | "slide" | "fly" | "wait"; s: number; t: number; from: THREE.Vector3; to: THREE.Vector3; value: number }
 
@@ -52,7 +53,10 @@ export function createLinePlay(scene: THREE.Scene, H: (x: number, z: number) => 
   nodeAt.push(ctrl.length); ctrl.push(nodes[nodes.length - 1]);
   const path = smoothPath(ctrl, 0.5);
   const pts = drape(path, H, 0.5, 0);
-  const rope = createLine(pts, { perMetre: 2.2, radial: 6, texels: 4096 });
+  // 1.6 rings per metre (was 2.2): 35k → 25k triangles; Low: 0.9 and four sides, 9.6k (read at start; a tier change
+  // takes effect on the next load).
+  const low = loadSettings().quality === "low";
+  const rope = createLine(pts, { perMetre: low ? 0.9 : 1.6, radial: low ? 4 : 6, texels: 4096 });
   scene.add(rope.mesh);
   const L = rope.length, N = rope.texels, D = rope.data;
   // Arc length of each control node on the rope (nearest dense point).
@@ -101,11 +105,11 @@ export function createLinePlay(scene: THREE.Scene, H: (x: number, z: number) => 
     const mesh = createLine(shifted, { perMetre: 5, radial: 6 });
     mesh.setHealth((s) => 0.42 + 0.2 * Math.sin(s * 0.9 + leg));
     scene.add(mesh.mesh);
-    const scar = createScar(trueXZ, H, 0.8);
-    scene.add(scar.mesh);
     for (let i = ti(s0); i <= ti(s1); i++) shown[i] = 0;
-    stretches.push({ leg, s0, s1, mesh, scar, trueXZ, shifted, truePts, state: "shifted", t: 0 });
+    stretches.push({ leg, s0, s1, mesh, scar: stretches.length, trueXZ, shifted, truePts, state: "shifted", t: 0 });
   }
+  const scars = createScars(stretches.map((q) => q.trueXZ), H, 0.8);
+  scene.add(scars.mesh);
   // The first leg starts tied at the hut: Valin's old knot keeps the first metres alive.
   for (let i = 0; i < ti(6); i++) health[i] = 0.7;
 
@@ -267,10 +271,10 @@ export function createLinePlay(scene: THREE.Scene, H: (x: number, z: number) => 
           st.mesh.mesh.geometry.dispose();
           const curve = new THREE.CatmullRomCurve3(pts2.map((p) => p.clone().setY(p.y + 0.06)), false, "centripetal", 0.5);
           st.mesh.mesh.geometry = new THREE.TubeGeometry(curve, Math.max(8, Math.round(curve.getLength() * 5)), 0.06, 6, false);
-          st.scar.uniforms.uGain.value = 1.2 * (1 - k);
+          scars.setGain(st.scar, 1.2 * (1 - k));
           if (st.t >= 1) {
             st.state = "bound";
-            scene.remove(st.mesh.mesh, st.scar.mesh);
+            scene.remove(st.mesh.mesh); scars.setGain(st.scar, 0);
             st.mesh.mesh.geometry.dispose();
             for (let i = ti(st.s0); i <= ti(st.s1); i++) shown[i] = 1;
             const mid = (st.s0 + st.s1) / 2, a = legS[st.leg], b = legS[st.leg + 1];
@@ -281,11 +285,12 @@ export function createLinePlay(scene: THREE.Scene, H: (x: number, z: number) => 
             dirty = true;
           }
         } else if (st.state === "shifted") {
-          const near = Math.hypot(st.shifted[0].x - ajire.x, st.shifted[0].z - ajire.z) < 110;
-          st.mesh.mesh.visible = st.scar.mesh.visible = near;
-          if (near) { st.mesh.update(t); st.scar.update(t); }
+          const near = Math.hypot(st.shifted[0].x - ajire.x, st.shifted[0].z - ajire.z) < 80;
+          st.mesh.mesh.visible = near; scars.setGain(st.scar, near ? 1.2 : 0);
+          if (near) st.mesh.update(t);
         }
       }
+      scars.update(t);
       // Relight fronts: the glyphs come alive as a hot front runs along the leg.
       for (let f = fronts.length - 1; f >= 0; f--) {
         const fr = fronts[f];
@@ -339,7 +344,8 @@ export function createLinePlay(scene: THREE.Scene, H: (x: number, z: number) => 
     litAt: (s: number) => shown[ti(s)] === 1 && health[ti(s)] > 0.6,
     dispose() {
       scene.remove(rope.mesh); rope.mesh.geometry.dispose();
-      for (const st of stretches) { scene.remove(st.mesh.mesh, st.scar.mesh); st.mesh.mesh.geometry.dispose(); }
+      for (const st of stretches) { scene.remove(st.mesh.mesh); st.mesh.mesh.geometry.dispose(); }
+      scene.remove(scars.mesh); scars.mesh.geometry.dispose();
       for (const ob of orbs) scene.remove(ob.mesh);
     },
     setColourblind(on: boolean) { (rope.uniforms.uDamaged.value as THREE.Color).set(on ? "#4aa0ff" : "#ff4a1c"); },

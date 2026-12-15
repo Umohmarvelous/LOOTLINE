@@ -1,5 +1,5 @@
 // Terrain Phase 2 bake. From the shared height function (tools/lib/heightfield.mjs, layout from src/world/layout.json):
-//   1. a 1201² high-res surface (0.5 m), simplified with meshoptimizer to ≤ 29k triangles (the ground mesh);
+//   1. a 1201² high-res surface (0.5 m), simplified with meshoptimizer to ≤ 23k triangles (the ground mesh);
 //   2. a world-space normal + AO map baked from the high-res surface (the detail the simplified mesh drops);
 //   3. a splat map: village earth (base), savanna soil, river mud, rock, streets;
 //   4. one height collider rasterised from the simplified mesh itself (so feet match the picture);
@@ -17,7 +17,7 @@ import { toKTX2 } from "./lib/ktx2.mjs";
 const L = JSON.parse(fs.readFileSync("src/world/layout.json", "utf8"));
 const TER = makeTerrain(L);
 const S = L.mapSize, half = S / 2;
-const TARGET_TRIS = 29000;
+const TARGET_TRIS = 23000; // 15 Dec: ground 23k + mountains ~4.5k + river ~1.4k ≤ 30k (BRIEF §12, owner: budgets non-negotiable)
 const OUT = "public/assets/terrain";
 fs.mkdirSync(OUT, { recursive: true });
 const t0 = Date.now();
@@ -262,7 +262,14 @@ for (let k = 1; k < rings.length; k++) {
     mIdx.push(a, b, c, b, d, c);
   }
 }
-const mP = new Float32Array(mPos), mI = new Uint32Array(mIdx);
+let mP = new Float32Array(mPos), mI = new Uint32Array(mIdx);
+{ // 15 Dec (draw budget): simplify the ring to ~4.5k triangles, both boundary loops locked (the inner one is stitched).
+  const [sI] = MeshoptSimplifier.simplify(mI, mP, 3, 4500 * 3, 0.05, ["LockBorder"]);
+  const used = new Map(); const np = [];
+  const ni = new Uint32Array(sI.length);
+  for (let k = 0; k < sI.length; k++) { const v = sI[k]; if (!used.has(v)) { used.set(v, np.length / 3); np.push(mP[v * 3], mP[v * 3 + 1], mP[v * 3 + 2]); } ni[k] = used.get(v); }
+  mP = new Float32Array(np); mI = ni;
+}
 // Make every triangle face up (+Y).
 for (let t = 0; t < mI.length; t += 3) {
   const a = mI[t] * 3, b = mI[t + 1] * 3, c = mI[t + 2] * 3;
@@ -272,7 +279,7 @@ for (let t = 0; t < mI.length; t += 3) {
 log(`mountain ring: ${mI.length / 3} tris, border loop ${border.length} verts`);
 
 // ---------- 7. river ribbon ----------
-const RW = 46, RA = 7, zMin = -1400, zMax = 1400, RS = 8;
+const RW = 46, RA = 5, zMin = -1400, zMax = 1400, RS = 16; // 15 Dec: coarser ribbon (draw budget)
 const rPos = [], rUv = [], rIdx = [];
 const rows = Math.round((zMax - zMin) / RS) + 1;
 for (let r = 0; r < rows; r++) {

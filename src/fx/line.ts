@@ -204,37 +204,45 @@ export function createLine(pts: THREE.Vector3[], o: LineOpts = {}): Line {
 }
 
 /**
- * The gold scar (BRIEF §4.1): faint gold cracks in the soil along the Line's true path. A ribbon draped on the ground,
- * additive, never written to depth.
+ * The gold scars (BRIEF §4.1): faint gold cracks in the soil along the Line's true path, one ribbon per shifted stretch,
+ * all in ONE mesh (draw budget, 15 Dec): each vertex knows its stretch (aSt) and fades by uG[stretch]. Additive, never
+ * written to depth.
  */
-export function createScar(path: Array<[number, number]>, heightAt: HeightAt, width = 0.7) {
-  const pts = path;
-  const pos: number[] = [], uv: number[] = [], idx: number[] = [];
-  let s = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const [x, z] = pts[i];
-    const [xa, za] = pts[Math.max(0, i - 1)], [xb, zb] = pts[Math.min(pts.length - 1, i + 1)];
-    const tx = xb - xa, tz = zb - za, tl = Math.hypot(tx, tz) || 1;
-    const nx = -tz / tl, nz = tx / tl;
-    if (i) s += Math.hypot(x - pts[i - 1][0], z - pts[i - 1][1]);
-    for (const side of [-1, 1]) {
-      const px = x + nx * side * width / 2, pz = z + nz * side * width / 2;
-      pos.push(px, heightAt(px, pz) + 0.03, pz);
-      uv.push(s, side);
+export function createScars(paths: Array<Array<[number, number]>>, heightAt: HeightAt, width = 0.7) {
+  const pos: number[] = [], uv: number[] = [], st: number[] = [], idx: number[] = [];
+  paths.forEach((full, k) => {
+    const pts = full.filter((_, i) => i % 2 === 0 || i === full.length - 1); // every 0.5 m is plenty for a ground ribbon
+    const base = pos.length / 3;
+    let s = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const [x, z] = pts[i];
+      const [xa, za] = pts[Math.max(0, i - 1)], [xb, zb] = pts[Math.min(pts.length - 1, i + 1)];
+      const tx = xb - xa, tz = zb - za, tl = Math.hypot(tx, tz) || 1;
+      const nx = -tz / tl, nz = tx / tl;
+      if (i) s += Math.hypot(x - pts[i - 1][0], z - pts[i - 1][1]);
+      for (const side of [-1, 1]) {
+        const px = x + nx * side * width / 2, pz = z + nz * side * width / 2;
+        pos.push(px, heightAt(px, pz) + 0.03, pz);
+        uv.push(s, side); st.push(k);
+      }
+      if (i) { const a = base + (i - 1) * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
     }
-    if (i) { const a = (i - 1) * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
-  }
+  });
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  geo.setAttribute("aSt", new THREE.Float32BufferAttribute(st, 1));
   geo.setIndex(idx);
-  const uniforms = { uTime: { value: 0 }, uGain: { value: 1.2 }, uCol: { value: new THREE.Color("#ffb040") } };
+  const gains = new Array(32).fill(1.2);
+  const uniforms = { uTime: { value: 0 }, uG: { value: gains }, uCol: { value: new THREE.Color("#ffb040") } };
   const mat = new THREE.ShaderMaterial({
     uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
-    vertexShader: /* glsl */ `varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    vertexShader: /* glsl */ `attribute float aSt; uniform float uG[32]; varying vec2 vUv; varying vec3 vW; varying float vG;
+      void main(){ vUv = uv; vG = uG[int(aSt + 0.5)]; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz;
+        gl_Position = vG < 0.001 ? vec4(0.0, 0.0, -2.0, 1.0) : projectionMatrix * viewMatrix * w; }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime, uGain; uniform vec3 uCol; varying vec2 vUv; varying vec3 vW;
+      uniform float uTime; uniform vec3 uCol; varying vec2 vUv; varying vec3 vW; varying float vG;
       vec2 h2(vec2 p){ p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3))); return fract(sin(p) * 43758.5453); }
       // Distance to the nearest Voronoi edge: thin cracks.
       float crack(vec2 p){
@@ -256,11 +264,19 @@ export function createScar(path: Array<[number, number]>, heightAt: HeightAt, wi
         float spine = exp(-across * across * 7.0);
         float m = (c * 0.9 + c2 * 0.4) * smoothstep(1.0, 0.3, across) * (0.35 + 0.65 * spine) + spine * 0.08;
         float breathe = 0.8 + 0.2 * sin(uTime * 1.3 + vUv.x * 0.35);
-        gl_FragColor = vec4(uCol * m * uGain * breathe, 1.0);
+        gl_FragColor = vec4(uCol * m * vG * breathe, 1.0);
       }`,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = "line-scar";
   mesh.renderOrder = 3;
-  return { mesh, uniforms, update(t: number) { uniforms.uTime.value = t; } };
+  mesh.frustumCulled = false;
+  return { mesh, uniforms, setGain(i: number, g: number) { gains[i] = g; }, update(t: number) { uniforms.uTime.value = t; } };
+}
+
+/** One scar on its own (the look-dev views): the merged mesh with a single ribbon. */
+export function createScar(path: Array<[number, number]>, heightAt: HeightAt, width = 0.7) {
+  const s = createScars([path], heightAt, width);
+  const uGain = { get value() { return s.uniforms.uG.value[0] as number; }, set value(v: number) { s.setGain(0, v); } };
+  return { mesh: s.mesh, uniforms: { uTime: s.uniforms.uTime, uGain, uCol: s.uniforms.uCol }, update: s.update };
 }

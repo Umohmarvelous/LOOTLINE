@@ -11,23 +11,6 @@
  "water": -3.4,
  "macro": "macro.ktx2",
  "splat": "splat.ktx2",
- "tris": {
-  "ground": 29000,
-  "mountains": 39880,
-  "river": 4200,
-  "highres": 2880000
- },
- "error_m": {
-  "simplifier": 0.284,
-  "maxOverall": 4.024,
-  "maxVillage": 0.478
- },
- "bytes": {
-  "glb": 400868,
-  "macro": 1114197,
-  "splat": 523465,
-  "height": 722402
- },
  "knolls": [
   {
    "x": 126,
@@ -65,5 +48,22 @@
    "r": 29.9,
    "h": 2.93
   }
- ]
+ ],
+ "tris": {
+  "ground": 22997,
+  "mountains": 4499,
+  "river": 1400,
+  "highres": 2880000
+ },
+ "error_m": {
+  "simplifier": 0.332,
+  "maxOverall": 3.239,
+  "maxVillage": 0.519
+ },
+ "bytes": {
+  "glb": 189956,
+  "macro": 1114197,
+  "splat": 523465,
+  "height": 722402
+ }
 }

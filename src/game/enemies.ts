@@ -16,8 +16,9 @@
 import * as THREE from "three";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { gltfLoader } from "../render/renderer";
-import { createFigure, type Figure, type EleniKind, type GuardKind } from "../fx/figures";
+import { createEleniFigure, type EleniFigure, type EleniKind, type GuardKind } from "../fx/figures";
 import { createRetargeter } from "./retarget";
+import { LOD } from "../world/lodbatch";
 import type { Nav } from "./nav";
 import { paintObject } from "../render/painted";
 import type { LinePlay } from "./lineplay";
@@ -33,7 +34,7 @@ const STATS: Record<Kind, { hp: number; speed: number; r: number; dmg: number }>
 export const NAMES: Record<Kind, string> = { hunter: "Hunter", severer: "Severer", whisperer: "Whisperer", thief: "Soul Thief", nestling: "Nestling", elite: "Nyati hunter" };
 
 export interface Eleni {
-  id: number; kind: Kind; fig: Figure; pos: THREE.Vector3; yaw: number; hp: number; max: number;
+  id: number; kind: Kind; fig: EleniFigure; pos: THREE.Vector3; yaw: number; hp: number; max: number;
   state: "rise" | "move" | "attack" | "cut" | "charge" | "steal" | "dead"; t: number; cool: number; target: THREE.Vector3 | null; cutS: number;
   actions: Map<string, THREE.AnimationAction>; cur: string; flash: number; hitT: number; orb: THREE.Object3D | null;
   mode: Mode; house: string | null; watchPt: THREE.Vector3 | null; stun: number; slowT: number; slowK: number; burnT: number;
@@ -76,11 +77,11 @@ export async function createEleni(renderer: THREE.WebGLRenderer, scene: THREE.Sc
   const H = nav.H;
   const clips = await eleniClips(renderer);
   // Pre-build one of each so the first spawn does not hitch (gear models load once).
-  const pool: Record<Kind, Figure[]> = { hunter: [], severer: [], whisperer: [], thief: [], nestling: [], elite: [] };
+  const pool: Record<Kind, EleniFigure[]> = { hunter: [], severer: [], whisperer: [], thief: [], nestling: [], elite: [] };
   const make = async (k: Kind) => {
-    const f = await createFigure(renderer, clips, BODY[k], true, SKIN[k]);
-    f.pose(k === "whisperer" ? "Spell_Simple_Idle_Loop" : "Zombie_Idle_Loop", 0);
-    f.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = false; });
+    const idle = k === "whisperer" ? "Spell_Simple_Idle_Loop" : "Zombie_Idle_Loop";
+    const f = await createEleniFigure(renderer, clips, BODY[k], SKIN[k], idle); // one draw: gear baked in
+    f.pose(idle, 0);
     if (k === "elite") f.root.scale.multiplyScalar(1.12);
     paintObject(f.root, "focal");
     return f;
@@ -204,7 +205,7 @@ export async function createEleni(renderer: THREE.WebGLRenderer, scene: THREE.Sc
      * Per frame. aj: Ajire's feet. Returns what the Eleni did: hits on Ajire (with direction), cuts in the Line, deaths,
      * soul-pieces stolen / escaped with / returned (by house), sparks where the Line burned them.
      */
-    update(dt: number, time: number, aj: THREE.Vector3, ajVulnerable: boolean) {
+    update(dt: number, time: number, aj: THREE.Vector3, ajVulnerable: boolean, cam?: THREE.Vector3) {
       const hits: Array<{ dmg: number; from: THREE.Vector3; kind: Kind }> = [], cuts: number[] = [], deaths: Eleni[] = [];
       const stolen: string[] = [], escaped: string[] = [], returned: string[] = [], burns: THREE.Vector3[] = [];
       let cast = false;
@@ -383,6 +384,9 @@ export async function createEleni(renderer: THREE.WebGLRenderer, scene: THREE.Sc
         const burning = e.burnT > 0 && line.litNear(e.pos, 0.9);
         e.fig.mat.emissive.setRGB(0.5 * e.flash + (burning ? 0.6 : 0), 0.2 * e.flash + (burning ? 0.35 : 0), 0.9 * e.flash);
         e.fig.update(dt, time);
+        // Detail level by distance from the camera (Ajire's when none is given): 6k near, 3k, then 1.5k.
+        const dc = cam ? cam.distanceTo(e.pos) : flat(e.pos, aj) + 4;
+        e.fig.setLod(dc < 12 * LOD.scale ? 0 : dc < 30 * LOD.scale ? 1 : 2);
       }
       // Orbs in flight.
       for (let i = shots.length - 1; i >= 0; i--) {

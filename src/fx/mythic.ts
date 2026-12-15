@@ -10,6 +10,7 @@
 import * as THREE from "three";
 import { glyphStrip, GLYPHS } from "./glyphs";
 import type { GuardKind } from "./figures";
+import { GEAR_TEX, GEAR_VS_PARS, GEAR_VS, GEAR_FS_PARS } from "./skingear";
 
 export const KINDS: GuardKind[] = ["askari", "nyati", "mganga", "ngome", "nyota"];
 export const ELEMENT: Record<GuardKind, number> = { askari: 0, nyati: 1, mganga: 2, ngome: 3, nyota: 4 };
@@ -233,12 +234,24 @@ export function mythicMannequin(kind: GuardKind): THREE.MeshStandardMaterial {
   m.userData.u = u;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
+    sh.uniforms.uGearAtlas = GEAR_TEX;
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vBind;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvBind = position;");
+      .replace("#include <common>", `#include <common>\nvarying vec3 vBind;\n${GEAR_VS_PARS}`)
+      .replace("#include <begin_vertex>", `#include <begin_vertex>\nvBind = position;\n${GEAR_VS}`);
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", `#include <common>\n${MYTHIC_COMMON}`)
+      .replace("#include <common>", `#include <common>\n${MYTHIC_COMMON}\n${GEAR_FS_PARS}`)
       .replace("#include <color_fragment>", /* glsl */ `#include <color_fragment>
+        #ifdef USE_GEAR
+        if (vGear.x > 0.5) {
+          // Gear baked into the body (src/fx/skingear.ts): its own painted texture and finish; it dissolves and veils
+          // with the body.
+          vec3 p = vBind;
+          mDn = mn(p * 14.0) * 0.7 + mn(p * 37.0) * 0.3;
+          if (mDn < uDissolve) discard;
+          if (uVeil > 0.001) { ivec2 q = ivec2(mod(gl_FragCoord.xy, 4.0)); if (BAYER[q.x + q.y * 4] / 16.0 < uVeil * 0.75) discard; }
+          diffuseColor.rgb = gearAlbedo(); mR = vGear.y; mM = vGear.z; mEm = vGearEm;
+        } else
+        #endif
         {
           vec3 p = vBind; float ax = abs(p.x), ang = atan(p.x, p.z);
           bool arm = ax > 0.2 && p.y > 1.25;

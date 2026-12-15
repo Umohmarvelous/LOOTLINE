@@ -6,7 +6,7 @@
 // the river channel or steep rock. Deterministic (seeded), so every run and every capture is the same.
 import * as THREE from "three";
 import { gltfLoader, ktx2Loader } from "../render/renderer";
-import { LodSet, SHADOW_LAYER } from "./lodset";
+import { LodBatch, type BatchSet } from "./lodbatch";
 import type { Terrain } from "./terrain";
 import type { Collider } from "./village";
 import layout from "./layout.json";
@@ -177,35 +177,33 @@ export async function buildDressing(renderer: THREE.WebGLRenderer, terrain: Terr
   scatter(16, 1500, ring(50, 230), (x, z) => { const s = 0.8 + rnd() * 0.5; if (!free(x, z, 0.8 * s, 2)) return false; rock("stump", x, z, s, 0.8 * s, 0.05, true); return true; });
   scatter(6, 1500, ring(150, 260), (x, z) => { const s = 0.22 + rnd() * 0.1; if (!free(x, z, 5 * s, 3)) return false; rock("deadtree", x, z, s, 5 * s, 0.02, false); colliders.push({ x, z, r: 0.6 }); return true; });
 
-  // ---- instanced levels: trees and pines cast cached shadows; bushes do not (BRIEF §12: buildings and trees only) ----
-  const sets: Record<string, LodSet> = {};
-  const BANDS: Record<string, number[]> = { tree: [28, Infinity], pine: [25, 320], bush: [20, 150] };
+  // ---- levels of detail, one draw per material (src/world/lodbatch.ts): every plant shares the atlas material, each
+  //      rock scan has its own. Trees and pines cast cached shadows; bushes do not (BRIEF §12: buildings and trees only) ----
+  const sets: Record<string, BatchSet> = {};
+  const batches = new Map<THREE.Material, LodBatch>();
+  const batchFor = (m: THREE.Material, name: string) => { let b = batches.get(m); if (!b) { b = new LodBatch(m, name); batches.set(m, b); } return b; };
+  const BANDS: Record<string, number[]> = { tree: [28, 90, Infinity], pine: [25, 320], bush: [20, 150] };
   const ROCK_BANDS: Record<string, number[]> = { boulder: [25, 110, Infinity], cracked: [20, 90, Infinity], cliff: [50, 200, Infinity], stone: [12, 40, 80], stone2: [12, 40, 80], stump: [18, 60, 140], deadtree: [45, 160, Infinity] };
   for (const [kind, list] of Object.entries(mats)) {
     const ri = (ROCKS as readonly string[]).indexOf(kind);
     if (ri >= 0) {
       const lv = ["lod0", "lod1", "lod2"].map((l, k) => ({ ...rockLod(ri, l), maxDist: ROCK_BANDS[kind][k] }));
       const caster = kind === "deadtree" ? rockLod(ri, "lod1") : undefined; // a dead tree is a tree (BRIEF §12)
-      const set = new LodSet(lv.map(({ geometry, local, maxDist }) => ({ geometry, local, maxDist })), lv[0].material, list, undefined, caster);
-      sets[kind] = set;
-      group.add(set.group);
+      sets[kind] = batchFor(lv[0].material, kind).add(lv.map(({ geometry, local, maxDist }) => ({ geometry, local, maxDist })), list, undefined, caster);
       continue;
     }
     const band = BANDS[kind.replace(/\d$/, "")];
-    const levels = ["lod0", "lod1"].map((l, k) => ({ ...geo(`${kind}_${l}`), maxDist: band[k] }));
+    // Trees have a third, far level (tools/lods.mjs, budget pass 15 Dec).
+    const levels = (band.length > 2 ? ["lod0", "lod1", "lod2"] : ["lod0", "lod1"]).map((l, k) => ({ ...geo(`${kind}_${l}`), maxDist: band[k] }));
     const caster = kind.startsWith("bush") ? undefined : geo(`${kind}_lod1`);
-    const set = new LodSet(levels, mat, list, undefined, caster);
-    if (set.caster) set.caster.layers.set(SHADOW_LAYER);
-    sets[kind] = set;
-    group.add(set.group);
+    sets[kind] = batchFor(mat, "plants").add(levels, list, undefined, caster);
   }
-  const frustum = new THREE.Frustum(), pv = new THREE.Matrix4();
+  for (const b of batches.values()) { b.build(); group.add(b.group); }
   return {
     group, colliders,
     update(camera) {
-      frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-      for (const s of Object.values(sets)) s.update(camera.position, frustum);
+      for (const b of batches.values()) b.update(camera.position);
     },
-    stats: () => Object.fromEntries([...Object.entries(mats).map(([k, v]) => [k, v.length]), ["tris", Object.values(sets).reduce((a, s) => a + s.drawn, 0)]]),
+    stats: () => Object.fromEntries([...Object.entries(mats).map(([k, v]) => [k, v.length]), ["tris", Object.values(sets).reduce((a, s) => a + s.drawn, 0)], ...Object.entries(sets).map(([k, v]) => [`${k}Tris`, v.drawn])]),
   };
 }

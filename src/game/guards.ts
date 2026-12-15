@@ -21,6 +21,8 @@ import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import type { GuardKind } from "../fx/figures";
 import { gearModel } from "../fx/figures";
+import { gearAtlas, bakeGear, placeTip, useGear, type Baked } from "../fx/skingear";
+import { LOD } from "../world/lodbatch";
 import { gltfLoader } from "../render/renderer";
 import { createRetargeter } from "./retarget";
 import { MYTHIC, mythicMannequin, mythicGear, createAuraField, createDiscs, glowOf, fxOf, DARK_BLUE, type MythicFx, type MythicUniforms } from "../fx/mythic";
@@ -121,11 +123,14 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
     bone.add(obj);
   };
 
-  // ---- a body for each kind, pooled ----
+  // ---- a body for each kind, pooled; its gear baked into it (src/fx/skingear.ts): one draw per guard ----
   const pool: Record<GuardKind, Array<Pick<Guard, "root" | "mixer" | "u" | "lods" | "tip">>> = { askari: [], nyati: [], mganga: [], ngome: [], nyota: [] };
+  const atlas = await gearAtlas(renderer);
+  const baked: Partial<Record<GuardKind, Baked>> = {};
   const build = async (kind: GuardKind) => {
     const root = SkeletonUtils.clone(man.scene) as THREE.Group;
     const mat = mythicMannequin(kind);
+    useGear(mat);
     const bones: Record<string, THREE.Object3D> = {};
     const lods: THREE.SkinnedMesh[] = [];
     root.traverse((o) => {
@@ -138,39 +143,53 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
     });
     lods.sort((a, b) => b.name.localeCompare(a.name)); // lod2 (6k), lod1 (3k), lod0 (1.5k)
     const R = bones.hand_r, Lh = bones.hand_l, LF = bones.lowerarm_l, Hd = bones.head;
+    if (!baked[kind]) await dress(kind, root, R, Lh, LF, Hd, lods);
+    const B = baked[kind]!;
+    lods.forEach((m, i) => { m.geometry = B.geos[i]; });
+    let tip: THREE.Object3D | null = null;
+    for (const t of B.tips) tip = placeTip(bones, t);
+    root.scale.setScalar(GUARDS[kind].scale);
+    paintObject(root, "focal");
+    return { root, mixer: new THREE.AnimationMixer(root), u: mat.userData.u as MythicUniforms, lods, tip };
+  };
+  /** Place a kind's gear on its first body, in the idle pose, and bake it (the mask is left off the farthest level). */
+  const dress = async (kind: GuardKind, root: THREE.Group, R: THREE.Object3D, Lh: THREE.Object3D, LF: THREE.Object3D, Hd: THREE.Object3D, lods: THREE.SkinnedMesh[]) => {
+    const placed: THREE.Object3D[] = [];
+    const hold = (obj: THREE.Object3D, bone: THREE.Object3D, off: [number, number, number], rot: [number, number, number]) => { holdAt(root, obj, bone, "Idle_Loop", off, rot); placed.push(obj); return obj; };
     // A mask over the face, carried by the head (placed in the bind pose, as the Phase 0 figures were).
     const maskOn = async (glow: number) => {
       root.updateMatrixWorld(true);
       const mask = await gear("mask", kind === "nyota" ? 0.23 : 0.22, kind, glow);
+      mask.traverse((o) => { o.userData.mask = true; });
       const toRoot = new THREE.Matrix4().multiplyMatrices(new THREE.Matrix4().copy(root.matrixWorld).invert(), Hd.matrixWorld);
       const D = new THREE.Matrix4().compose(new THREE.Vector3(0, 1.635, 0.1), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1));
       toRoot.invert().multiply(D).decompose(mask.position, mask.quaternion, mask.scale);
       Hd.add(mask);
+      placed.push(mask);
     };
-    let tip: THREE.Object3D | null = null;
+    const tipAt = (o: THREE.Object3D, y: number) => { const t = new THREE.Object3D(); t.position.set(0, y, 0); t.userData.tip = "tip"; o.add(t); };
     if (kind === "askari") {
-      holdAt(root, upright(await gear("spear", 1.8, kind, 0.3), 0.36), R, "Idle_Loop", [0, 0.02, 0.03], [0.12, 0, -0.05]);
-      holdAt(root, await gear("shield", 0.6, kind, 0.05), LF, "Idle_Loop", [0.07, -0.02, 0.12], [0, 0.4, 0]);
+      hold(upright(await gear("spear", 1.8, kind, 0.3), 0.36), R, [0, 0.02, 0.03], [0.12, 0, -0.05]);
+      hold(await gear("shield", 0.6, kind, 0.05), LF, [0.07, -0.02, 0.12], [0, 0.4, 0]);
       await maskOn(0.06);
     } else if (kind === "nyati") {
-      holdAt(root, upright(await gear("shotel", 0.72, kind, 0.12), 0.12), R, "Idle_Loop", [0, 0.02, 0.04], [0.35, Math.PI, 0.18]);
-      holdAt(root, upright(await gear("shotel", 0.72, kind, 0.12), 0.12), Lh, "Idle_Loop", [0, 0.02, 0.04], [0.35, 0, -0.18]);
+      hold(upright(await gear("shotel", 0.72, kind, 0.12), 0.12), R, [0, 0.02, 0.04], [0.35, Math.PI, 0.18]);
+      hold(upright(await gear("shotel", 0.72, kind, 0.12), 0.12), Lh, [0, 0.02, 0.04], [0.35, 0, -0.18]);
     } else if (kind === "mganga") {
       const staff = upright(await gear("spear", 1.95, kind, 0.45), 0.42);
-      holdAt(root, staff, R, "Idle_Loop", [0, 0.02, 0.03], [0.05, 0, -0.03]);
-      tip = new THREE.Object3D(); tip.position.set(0, 1.95 * 0.58, 0); staff.add(tip);
+      tipAt(staff, 1.95 * 0.58);
+      hold(staff, R, [0, 0.02, 0.03], [0.05, 0, -0.03]);
     } else if (kind === "ngome") {
-      holdAt(root, await gear("shield", 0.82, kind, 0.04), LF, "Idle_Loop", [0.08, -0.05, 0.15], [0, 0.35, 0]);
-      holdAt(root, upright(await gear("axe", 0.85, kind, 0.25), 0.15), R, "Idle_Loop", [0, 0.02, 0.04], [0.25, 0, -0.1]);
+      hold(await gear("shield", 0.82, kind, 0.04), LF, [0.08, -0.05, 0.15], [0, 0.35, 0]);
+      hold(upright(await gear("axe", 0.85, kind, 0.25), 0.15), R, [0, 0.02, 0.04], [0.25, 0, -0.1]);
     } else {
       const spear = upright(await gear("spear", 2.05, kind, 0.55), 0.4);
-      holdAt(root, spear, R, "Idle_Loop", [0, 0.02, 0.03], [0.08, 0, -0.04]);
-      tip = new THREE.Object3D(); tip.position.set(0, 2.05 * 0.6, 0); spear.add(tip);
+      tipAt(spear, 2.05 * 0.6);
+      hold(spear, R, [0, 0.02, 0.03], [0.08, 0, -0.04]);
       await maskOn(0.25);
     }
-    root.scale.setScalar(GUARDS[kind].scale);
-    paintObject(root, "focal");
-    return { root, mixer: new THREE.AnimationMixer(root), u: mat.userData.u as MythicUniforms, lods, tip };
+    baked[kind] = bakeGear(root, lods, placed, atlas, { skip: (lod, m) => lod === lods.length - 1 && !!m.userData.mask });
+    for (const o of placed) o.removeFromParent();
   };
   for (const k of Object.keys(GUARDS) as GuardKind[]) pool[k].push(await build(k));
 
@@ -442,7 +461,7 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
         g.root.position.copy(g.pos); g.root.rotation.y = g.yaw;
         // Detail level by distance; aura, disc and skin uniforms.
         const dc = cam.position.distanceTo(g.pos);
-        const li = dc < 24 ? 0 : dc < 48 ? 1 : 2;
+        const li = dc < 16 * LOD.scale ? 0 : dc < 40 * LOD.scale ? 1 : 2;
         g.lods.forEach((m, i) => { m.visible = i === li; });
         g.u.uTime.value = time; g.u.uPower.value = g.power; g.u.uFlash.value = g.flash * 0.6;
         g.u.uVeil.value = K === "askari" ? g.veil * 0.7 : 0;

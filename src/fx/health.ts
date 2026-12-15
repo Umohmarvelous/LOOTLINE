@@ -11,16 +11,19 @@
 // Uniforms uHealth, uHitFlash, uHitDir, uSplatterSeed, uPulse. API: update / takeDamage / heal / setHealth / set / dispose.
 import * as THREE from "three";
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+import { FXAA_GLSL } from "../render/post";
 
 const HealthShader = {
   uniforms: {
     tDiffuse: { value: null }, uHealth: { value: 1 }, uHitFlash: { value: 0 }, uHitDir: { value: new THREE.Vector2(0, 0) },
     uSplatterSeed: { value: 1.7 }, uPulse: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 16 / 9 }, uFlashLimit: { value: 1 },
+    uPx: { value: new THREE.Vector2(1 / 1280, 1 / 720) }, uFxaa: { value: 1 },
   },
   vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse; uniform float uHealth, uHitFlash, uSplatterSeed, uPulse, uTime, uAspect, uFlashLimit;
-    uniform vec2 uHitDir; varying vec2 vUv;
+    uniform vec2 uHitDir, uPx; uniform float uFxaa; varying vec2 vUv;
+    ${FXAA_GLSL}
     float h1(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }
@@ -35,7 +38,7 @@ const HealthShader = {
       float hurt = smoothstep(0.22, 0.95, dmg);  // blood shows from ~78% health down
       float crit = 1.0 - smoothstep(0.05, 0.3, uHealth);
 
-      vec3 col = texture2D(tDiffuse, vUv).rgb;
+      vec3 col = uFxaa > 0.5 ? fxaa(tDiffuse, vUv, uPx) : texture2D(tDiffuse, vUv).rgb; // FXAA folded in (draw budget)
       float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
       // Colour drains toward grey as health falls (more at the edges), and the edges darken a little.
       col = mix(col, vec3(l), smoothstep(0.35, 1.0, dmg) * (0.25 + 0.4 * smoothstep(0.3, 1.0, e)));
@@ -102,6 +105,8 @@ export function createHealthOverlay() {
     /** Accessibility: 0..1 scale on flashes and pulses. */
     setFlashLimit(k: number) { u.uFlashLimit.value = k; },
     setAspect(a: number) { u.uAspect.value = a; },
+    /** Drawing-buffer size, for the folded-in FXAA. */
+    setPixels(w: number, h: number) { (u.uPx.value as THREE.Vector2).set(1 / w, 1 / h); },
     update(dt: number, t: number) {
       flash = Math.max(0, flash - dt * 3.4);
       u.uHitFlash.value = flash * flash;

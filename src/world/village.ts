@@ -1,12 +1,13 @@
-// The village placed from src/world/layout.json on the terrain collider: houses (instanced levels of detail, doors
-// facing the Acacia Tree), the Meshy landmarks (Acacia, baobabs, Deep Well, shrine) and savanna trees. Houses and trees
-// draw through LodSets (per-instance culling and distance levels) and cast shadows from fixed-detail casters into the
-// cached shadow map (src/world/shadows.ts).
+// The village placed from src/world/layout.json on the terrain collider: houses (levels of detail, doors facing the
+// Acacia Tree), the Meshy landmarks (Acacia, baobabs, Deep Well, shrine) and savanna trees. Houses, props and trees draw
+// through LodBatches (one draw per material: per-instance culling and distance levels, src/world/lodbatch.ts) and cast
+// shadows from fixed-detail casters into the cached shadow map (src/world/shadows.ts).
 import * as THREE from "three";
 import { gltfLoader } from "../render/renderer";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { makePaintMaterial } from "./paint";
-import { LodSet, SHADOW_LAYER } from "./lodset";
+import { SHADOW_LAYER } from "./lodset";
+import { LodBatch, type BatchSet } from "./lodbatch";
 import type { Terrain } from "./terrain";
 import layout from "./layout.json";
 
@@ -31,8 +32,8 @@ const DOOR_FIXED: Record<string, { yaw: number; width: number; bottom: number; t
 };
 /** Model footprint in metres at scale 1 (the size the slimming tool baked). */
 const FOOT: Record<string, number> = { hut1: 8, hut2: 7, hut3: 7, hut4: 8, stylized_desert_house: 6.75 };
-/** Distance bands (m) for the house and tree levels of detail. */
-const HOUSE_LOD = [35, 95, Infinity], TREE_LOD = [40, 120, Infinity];
+/** Distance bands (m) for the house and tree levels of detail (budget pass, 15 Dec: hut1's near level is 34k). */
+const HOUSE_LOD = [20, 80, 200, Infinity], TREE_LOD = [40, 120, Infinity]; // huts' lod3: the overview (tools/cluster_lod.mjs)
 
 // Wall paint per house type (linear multipliers on the mud colour).
 const WALLS: Record<string, number[][]> = {
@@ -56,7 +57,8 @@ function granaryFar(src: THREE.BufferGeometry, local: THREE.Matrix4): THREE.Buff
 /** Compound walls, granary spots and prop spots for every house in layout.json. */
 function buildCompounds(terrain: Terrain, paint: THREE.Material, rnd: () => number) {
   const h = terrain.heightAt;
-  const P: number[] = [], N: number[] = [], A: number[] = [], C: number[] = [], I: number[] = [];
+  let P: number[] = [], N: number[] = [], A: number[] = [], I: number[] = [];
+  const walls: Array<{ geometry: THREE.BufferGeometry; tint: THREE.Color }> = [];
   const colliders: Collider[] = [], propColliders: Collider[] = [], granaries: THREE.Matrix4[] = [];
   const props: Record<string, THREE.Matrix4[]> = {};
   const S = layout.streets;
@@ -102,13 +104,26 @@ function buildCompounds(terrain: Terrain, paint: THREE.Material, rnd: () => numb
       // pts: 0/1 inner a0 bottom/top, 2/3 outer a0, 4/5 inner a1, 6/7 outer a1. AO: darker near the ground.
       const quad = (q: number[], n: number[]) => {
         const base = P.length / 3;
-        for (const i of q) { P.push(...pts[i]); N.push(...n); A.push(i % 2 === 0 ? 0.45 : 0.72, 0, ((bx * 0.013 + bz * 0.007) % 1 + 1) % 1); C.push(...tint); }
+        for (const i of q) { P.push(...pts[i]); N.push(...n); A.push(i % 2 === 0 ? 0.45 : 0.72, 0, ((bx * 0.013 + bz * 0.007) % 1 + 1) % 1); }
         I.push(base, base + 1, base + 2, base, base + 2, base + 3);
       };
       const out = [Math.cos(am), 0, Math.sin(am)], inn = [-Math.cos(am), 0, -Math.sin(am)];
       quad([2, 6, 7, 3], out); quad([4, 0, 1, 5], inn); quad([1, 3, 7, 5], [0, 1, 0]);
       colliders.push({ x: mx, z: mz, r: 0.55 });
     }
+    // This compound's wall: one geometry, its tint as the copy's colour in the paint batch (culled per compound).
+    if (I.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
+      g.setAttribute("normal", new THREE.Float32BufferAttribute(N, 3));
+      // _paint per vertex: (exposure AO, class / 5 → 0 = mud wall, random) as the hut paint expects (src/world/paint.ts).
+      const pa = new Float32Array((A.length / 3) * 4);
+      for (let v = 0; v < A.length / 3; v++) pa.set([A[v * 3], A[v * 3 + 1], A[v * 3 + 2], 0], v * 4);
+      g.setAttribute("_paint", new THREE.BufferAttribute(pa, 4));
+      g.setIndex(I);
+      walls.push({ geometry: g, tint: new THREE.Color(tint[0], tint[1], tint[2]) });
+    }
+    P = []; N = []; A = []; I = [];
     // Granaries inside the wall, behind the house (away from the opening).
     for (let g = 0; g < (royal ? 2 : rnd() < 0.7 ? 1 : 2); g++) {
       const a = door + Math.PI + (g === 0 ? 0.9 : -0.9) + (rnd() - 0.5) * 0.4, d = b.size * 0.5 + 3.2;
@@ -133,33 +148,17 @@ function buildCompounds(terrain: Terrain, paint: THREE.Material, rnd: () => numb
     const kind = k % 5 === 0 ? "cart" : k % 2 ? "barrel" : "crate";
     prop(kind, x, z, rnd() * 6.28, kind === "cart" ? 1 : 0.85 + rnd() * 0.3, kind === "cart" ? 1.2 : 0.5);
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3));
-  g.setAttribute("normal", new THREE.Float32BufferAttribute(N, 3));
-  // _paint per vertex: (exposure AO, class / 5 → 0 = mud wall, random) as the hut paint expects (src/world/paint.ts).
-  const paintAttr = new Float32Array((A.length / 3) * 4);
-  for (let v = 0; v < A.length / 3; v++) paintAttr.set([A[v * 3], A[v * 3 + 1], A[v * 3 + 2], 0], v * 4);
-  g.setAttribute("_paint", new THREE.BufferAttribute(paintAttr, 4));
-  g.setAttribute("color", new THREE.Float32BufferAttribute(C, 3));
-  g.setIndex(I);
-  g.computeBoundingSphere();
-  const wallPaint = (paint as THREE.MeshStandardMaterial).clone();
-  wallPaint.onBeforeCompile = (paint as THREE.MeshStandardMaterial).onBeforeCompile;
-  wallPaint.customProgramCacheKey = () => "paint-walls";
-  wallPaint.vertexColors = true;
-  const walls = new THREE.Mesh(g, wallPaint);
-  walls.name = "compound-walls";
-  walls.receiveShadow = true;
-  walls.castShadow = false;
+  void paint;
   return { walls, colliders, propColliders, granaries, props };
 }
 
 /** The village props (tools/import_rocks.mjs): clay pots in the hut paint, wood in the wood paint, iron plain dark. */
-async function loadProps(loader: ReturnType<typeof gltfLoader>, paint: THREE.Material, props: Record<string, THREE.Matrix4[]>): Promise<Record<string, LodSet>> {
+async function loadProps(loader: ReturnType<typeof gltfLoader>, paint: THREE.Material, props: Record<string, THREE.Matrix4[]>, batchFor: (m: THREE.Material, name: string) => LodBatch): Promise<Record<string, BatchSet>> {
   const CLASS: Record<string, number> = { pot: 0, cart: 2, barrel: 2, crate: 2, fork: 2, shovel: 2 };
   const iron = new THREE.MeshStandardMaterial({ color: 0x2a2623, metalness: 0.55, roughness: 0.6 });
-  const BANDS: Record<string, number[]> = { pot: [14, 45, 90], cauldron: [10, 40, 80], cart: [12, 60, 150], barrel: [14, 60, 140], crate: [14, 60, 140], fork: [10, 35, 60], shovel: [10, 35, 60] };
-  const out: Record<string, LodSet> = {};
+  // Near levels only close up: the cart's is 16k triangles, the cauldron's 9k (budget pass, 15 Dec).
+  const BANDS: Record<string, number[]> = { pot: [12, 45, 90], cauldron: [5, 35, 80], cart: [6, 50, 150], barrel: [10, 50, 140], crate: [10, 50, 140], fork: [8, 35, 60], shovel: [8, 35, 60] };
+  const out: Record<string, BatchSet> = {};
   await Promise.all(Object.entries(props).map(async ([kind, mats]) => {
     const gl = await loader.loadAsync(`./assets/props/${kind}.glb`);
     const levels = ["lod0", "lod1", "lod2"].map((l, k) => {
@@ -174,7 +173,7 @@ async function loadProps(loader: ReturnType<typeof gltfLoader>, paint: THREE.Mat
       }
       return { geometry, local: m!.matrixWorld.clone(), maxDist: BANDS[kind][k] };
     });
-    out[kind] = new LodSet(levels, kind in CLASS ? paint : iron, mats, kind === "pot" ? mats.map(() => new THREE.Color(0.95, 0.8, 0.72)) : undefined);
+    out[kind] = batchFor(kind in CLASS ? paint : iron, kind in CLASS ? "paint" : "iron").add(levels, mats, kind === "pot" ? mats.map(() => new THREE.Color(0.95, 0.8, 0.72)) : kind in CLASS ? mats.map(() => new THREE.Color(1, 1, 1)) : undefined);
   }));
   return out;
 }
@@ -264,8 +263,12 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
     new THREE.Matrix4().compose(new THREE.Vector3(x, terrain.heightAt(x, z) - sink, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(yawDeg)), new THREE.Vector3(scale, scale, scale));
   const faceCentre = (x: number, z: number, model: string) => THREE.MathUtils.radToDeg(Math.atan2(-x, -z)) - DOOR[model];
 
+  // ---- one batch per material: every house, granary, prop and tree that shares it is one draw ----
+  const batches = new Map<THREE.Material, LodBatch>();
+  const batchFor = (m: THREE.Material, name: string) => { let b = batches.get(m); if (!b) { b = new LodBatch(m, name); batches.set(m, b); } return b; };
+
   // ---- houses ----
-  const sets: Record<string, LodSet> = {};
+  const sets: Record<string, BatchSet> = {};
   const counts: Record<string, number> = {};
   const doors: Door[] = [];
   const doorInfo: Record<string, ReturnType<typeof measureDoor>> = {};
@@ -281,13 +284,17 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
       return place(b.pos[0], b.pos[1], faceCentre(b.pos[0], b.pos[1], model), s, 0.05);
     });
     const royalHouse = model === "stylized_desert_house";
-    const src = royalHouse ? [firstMesh(royal.scene)] : ["lod0", "lod1", "lod2"].map((n) => firstMesh(hutGltf[model], n) ?? firstMesh(hutGltf[model], "lod1"));
-    const levels = HOUSE_LOD.map((maxDist, k) => { const m = src[Math.min(k, src.length - 1)]; return { geometry: m.geometry, local: local(m), maxDist }; });
+    const src = royalHouse ? [firstMesh(royal.scene)] : ["lod0", "lod1", "lod2", "lod3"].map((n) => firstMesh(hutGltf[model], n) ?? firstMesh(hutGltf[model], "lod1"));
+    // One level per distinct mesh (a model without a level reuses the one before it for that band too).
+    const levels: Array<{ geometry: THREE.BufferGeometry; local: THREE.Matrix4; maxDist: number }> = [];
+    HOUSE_LOD.forEach((maxDist, k) => {
+      const m = src[Math.min(k, src.length - 1)], last = levels[levels.length - 1];
+      if (last && last.geometry === m.geometry) last.maxDist = maxDist; else levels.push({ geometry: m.geometry, local: local(m), maxDist });
+    });
     const colors = bs.map((b) => { const pal = WALLS[b.type] ?? WALLS.common; const c = pal[Math.floor(rnd() * pal.length)]; return new THREE.Color(c[0], c[1], c[2]); });
     const casterSrc = src[Math.min(1, src.length - 1)];
-    const set = new LodSet(levels, royalHouse ? src[0].material as THREE.Material : paint, mats, royalHouse ? undefined : colors, { geometry: casterSrc.geometry, local: local(casterSrc) });
+    const set = batchFor(royalHouse ? src[0].material as THREE.Material : paint, royalHouse ? "royal" : "paint").add(levels, mats, royalHouse ? undefined : colors, { geometry: casterSrc.geometry, local: local(casterSrc) });
     sets[model] = set;
-    group.add(set.group);
     const d = measureDoor(src[0].geometry, local(src[0]), DOOR[model], DOOR_Y[model] ?? 1, DOOR_FIXED[model]);
     if (!d.found) console.warn(`village: no doorway found on ${model}`);
     doorInfo[model] = d;
@@ -308,20 +315,19 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
   // opening (here toward the Acacia and the street); slim round granaries stand in the yard; water and storage pots by
   // the door; a cooking pot on hearth stones. (Sources on the plan page.) Royal houses: wider walls, two granaries.
   const comp = buildCompounds(terrain, paint, rng(31));
-  group.add(comp.walls);
+  const I4 = new THREE.Matrix4();
+  comp.walls.forEach((w, i) => { sets[`wall${i}`] = batchFor(paint, "paint").add([{ geometry: w.geometry, local: I4, maxDist: 260 }], [I4], [w.tint]); });
   colliders.push(...comp.colliders);
   {
     // A granary is a third the size of a hut: hut1's far level (1,547 triangles) is enough up close.
     const g2 = firstMesh(hutGltf.hut1, "lod2") ?? firstMesh(hutGltf.hut1, "lod1");
     // Beyond 30 m: a mud cylinder under a thatch cone (about 60 triangles), sized like hut1 at granary scale.
     const far = granaryFar(g2.geometry, local(g2));
-    const gran = new LodSet([{ geometry: g2.geometry, local: local(g2), maxDist: 30 }, { geometry: far, local: new THREE.Matrix4(), maxDist: 260 }], paint, comp.granaries, comp.granaries.map(() => new THREE.Color(0.92, 0.86, 0.8)));
-    sets.granary = gran;
-    group.add(gran.group);
+    sets.granary = batchFor(paint, "paint").add([{ geometry: g2.geometry, local: local(g2), maxDist: 30 }, { geometry: far, local: new THREE.Matrix4(), maxDist: 260 }], comp.granaries, comp.granaries.map(() => new THREE.Color(0.92, 0.86, 0.8)));
     comp.granaries.forEach((m) => { const c = at(m); colliders.push({ x: c.x, z: c.z, r: 3.1 * c.s }); });
   }
-  const propSets = await loadProps(loader, paint, comp.props);
-  for (const [k, v] of Object.entries(propSets)) { sets[k] = v; group.add(v.group); }
+  const propSets = await loadProps(loader, paint, comp.props, batchFor);
+  for (const [k, v] of Object.entries(propSets)) sets[k] = v;
   colliders.push(...comp.propColliders);
 
   // ---- landmarks ----
@@ -332,7 +338,7 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
     group.add(o);
     return o;
   };
-  addSingle(acacia.scene, layout.acacia[0], layout.acacia[1], 200, 1.0, 0.25);
+  // The Acacia itself joins the acacias' batch below (its levels of detail used to draw all three at once).
   const sceneR = (o: THREE.Object3D) => { const b = new THREE.Box3().setFromObject(o); return Math.min(b.max.x - b.min.x, b.max.z - b.min.z) / 2; };
   colliders.push({ x: layout.deepWell[0], z: layout.deepWell[1], r: sceneR(well.scene) * 0.9 });
   addSingle(well.scene, layout.deepWell[0], layout.deepWell[1], faceCentre(layout.deepWell[0], layout.deepWell[1], "hut1") + 180, 1.0, 0.05);
@@ -356,7 +362,7 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
     const a = tr() * Math.PI * 2, r = 165 + tr() * 70, x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (okGround(x, z, 14)) baobabs.push(place(x, z, tr() * 360, 0.75 + tr() * 0.4, 0.6));
   }
-  const acacias: THREE.Matrix4[] = [];
+  const acacias: THREE.Matrix4[] = [place(layout.acacia[0], layout.acacia[1], 200, 1.0, 0.25)];
   for (const [dx, dz] of layout.streets.radials as number[][]) {
     const n = Math.hypot(dx, dz), ux = dx / n, uz = dz / n;
     for (let d = 80, side = 1; d < 134; d += 38, side = -side) { // a few Meshy acacias by the streets; the owner's trees fill the rest (src/world/dressing.ts)
@@ -364,7 +370,7 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
       if (okGround(x, z, 4)) acacias.push(place(x, z, tr() * 360, 0.42 + tr() * 0.2, 0.2));
     }
   }
-  for (let i = 0; acacias.length < 22 && i < 2000; i++) {
+  for (let i = 0; acacias.length < 23 && i < 2000; i++) { // 22 + the Acacia itself
     const a = tr() * Math.PI * 2, r = 150 + tr() * 110, x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (Math.abs(x) > 250 || Math.abs(z) > 250) continue;
     if (okGround(x, z, 6)) acacias.push(place(x, z, tr() * 360, 0.45 + tr() * 0.45, 0.2));
@@ -373,22 +379,19 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
     const src = ["lod0", "lod1", "lod2"].map((n) => firstMesh(gl, n) ?? firstMesh(gl));
     const trunk = baseRadius(src[0], local(src[0]), 1.2, 0.35);
     mats.forEach((m) => { const c = at(m); colliders.push({ x: c.x, z: c.z, r: Math.max(0.25, trunk * c.s) }); });
-    const set = new LodSet(TREE_LOD.map((maxDist, k) => ({ geometry: src[k].geometry, local: local(src[k]), maxDist })), src[0].material as THREE.Material, mats, undefined, { geometry: src[1].geometry, local: local(src[1]) });
-    group.add(set.group);
-    return set;
+    return batchFor(src[0].material as THREE.Material, "tree").add(TREE_LOD.map((maxDist, k) => ({ geometry: src[k].geometry, local: local(src[k]), maxDist })), mats, undefined, { geometry: src[1].geometry, local: local(src[1]) });
   };
   sets.baobab = treeSet(baobab.scene, baobabs);
   sets.acacia = treeSet(acacia.scene, acacias);
   { const src = firstMesh(acacia.scene, "lod0") ?? firstMesh(acacia.scene); colliders.push({ x: layout.acacia[0], z: layout.acacia[1], r: baseRadius(src, local(src), 1.2, 0.35) }); }
 
-  const frustum = new THREE.Frustum(), pv = new THREE.Matrix4();
+  for (const b of batches.values()) { b.build(); group.add(b.group); }
   const update = (camera: THREE.Camera) => {
     camera.updateMatrixWorld();
-    frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    for (const set of Object.values(sets)) set.update(camera.position, frustum);
+    for (const b of batches.values()) b.update(camera.position);
   };
   const stats = () => ({
-    houses: layout.buildings.length, acacias: acacias.length + 1, baobabs: baobabs.length, ...counts,
+    houses: layout.buildings.length, acacias: acacias.length, batches: batches.size, baobabs: baobabs.length, ...counts,
     lodTris: Object.fromEntries(Object.entries(sets).map(([k, v]) => [k, v.drawn])),
     doors: Object.fromEntries(Object.entries(doorInfo).map(([k, d]) => [k, `r ${d.r.toFixed(2)} yaw ${THREE.MathUtils.radToDeg(d.yaw).toFixed(0)} w ${d.width.toFixed(2)} ${d.bottom.toFixed(2)}–${d.top.toFixed(2)}${d.found ? "" : " NOT FOUND"}`])),
   });

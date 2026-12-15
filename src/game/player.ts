@@ -12,6 +12,8 @@ import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { gltfLoader } from "../render/renderer";
 import { createRetargeter, type Retargeter } from "./retarget";
 import { createDagger, type DaggerKind, type Dagger } from "../fx/dagger";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { conform } from "../world/lodbatch";
 import { glyphStrip, GLYPHS } from "../fx/glyphs";
 import { paintObject } from "../render/painted";
 
@@ -48,6 +50,8 @@ export interface Player {
   setGlow(k: number): void;
   /** Back to standing idle (a new run). */
   reset(): void;
+  /** Body detail by quality tier: 0 the full mesh (17k triangles), 1 its 8k level, 2 its 3.6k level. */
+  setDetail(level: 0 | 1 | 2): void;
 }
 
 let warriorP: Promise<GLTF> | null = null;
@@ -71,11 +75,14 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
   const model = SkeletonUtils.clone(gltf.scene) as THREE.Group;
   root.add(model);
   const bones: Record<string, THREE.Object3D> = {};
+  const levels: THREE.SkinnedMesh[] = [];
   model.traverse((o) => {
     if ((o as THREE.Bone).isBone) bones[o.name] = o;
     const m = o as THREE.SkinnedMesh;
-    if (m.isSkinnedMesh) { if (m.name.startsWith("lod")) m.visible = false; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; }
+    if (m.isSkinnedMesh) { if (m.name.startsWith("lod")) m.visible = false; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; levels.push(m); }
   });
+  // [full, lod2, lod1]: the full mesh and the file's 8k and 3.6k levels (they share its vertices).
+  levels.sort((a, b) => (a.name.startsWith("lod") ? 1 : 0) - (b.name.startsWith("lod") ? 1 : 0) || b.name.localeCompare(a.name));
   // Power at 12+ knots (BRIEF §5): Ajire glows and the glyphs on his arms light, gold, in the Line's pulse.
   const glowU = { value: 0 }, glowT = { value: 0 };
   model.traverse((o) => {
@@ -136,7 +143,16 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
     // Grip at the origin: the back third of the gun, at its bottom-middle height; barrel along +Z.
     const c = b2.getCenter(new THREE.Vector3());
     pg.position.set(-c.x, -c.y + 0.02, -c.z + 0.035);
-    pg.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+    // One mesh (budget pass, 15 Dec): the file's two parts share a material, so they merge into one draw.
+    pg.updateMatrixWorld(true);
+    const parts: THREE.Mesh[] = [];
+    pg.traverse((o) => { if ((o as THREE.Mesh).isMesh) parts.push(o as THREE.Mesh); });
+    const inv = new THREE.Matrix4().copy(pg.matrixWorld).invert();
+    const merged = mergeGeometries(parts.map((m) => conform(m.geometry, new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld), ["position", "normal", "uv"])))!;
+    const one = new THREE.Mesh(merged, parts[0].material);
+    one.castShadow = true;
+    pg.clear();
+    pg.add(one);
     pistol.add(pg);
   }
   const muzzleAt = new THREE.Object3D();
@@ -209,6 +225,7 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
     },
     recoil() { kick = 1; },
     setDagger(kind) { dagger = createDagger(kind); placeDagger(); },
+    setDetail(level) { levels.forEach((m, i) => { m.visible = i === level && !(m.name === "lod0"); }); if (!levels[level]) levels[0].visible = true; },
     setGlow(k) { glowU.value += (k - glowU.value) * 0.08; },
     reset() {
       action = "none"; actT = 0; actLen = 0; kick = 0; hipYaw = 0;

@@ -14,13 +14,13 @@ import { createFirelight } from "./firelight";
 import { createShadowCache } from "./shadows";
 
 /** fire: the doorway glows, off by default since 14 Dec (the owner: they sat wrong in the huts; removed). */
-export interface WorldOptions { village?: boolean; grass?: boolean; motes?: boolean; fire?: boolean; post?: boolean; hires?: string; royalScale?: number; look?: number }
+export interface WorldOptions { village?: boolean; grass?: boolean; motes?: boolean; fire?: boolean; post?: boolean; hires?: string; royalScale?: number; look?: number; low?: boolean }
 
 export async function createWorld(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, o: WorldOptions = {}) {
   const scene = new THREE.Scene();
   let look: SkyLook = LOOKS[o.look ?? 0] ?? LOOKS[0];
   const sky = createSky(scene, renderer);
-  const terrain: Terrain = await loadTerrain(renderer, { hires: o.hires });
+  const terrain: Terrain = await loadTerrain(renderer, { hires: o.hires, low: o.low });
   scene.add(terrain.group);
   const water = makeWaterMaterial({ heightTex: terrain.heightTex, mapSize: terrain.meta.size, level: terrain.meta.water });
   terrain.river.material = water;

@@ -13,7 +13,8 @@ await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready, MeshoptSimplifier
 MeshoptSimplifier.useExperimentalFeatures = true; // for "Prune": drops small detached bits (leaf clumps) at far LODs
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ "meshopt.decoder": MeshoptDecoder, "meshopt.encoder": MeshoptEncoder });
 
-// [file, source node (null = the only mesh node), [[new name, target ratio of the source, max error], ...]]
+// [source node (null = the only mesh node), rename the source to, [[new name, target ratio of the source, max error], ...],
+//  file (default public/assets/models/<name>.glb)]
 const ASSETS = {
   acacia: [null, "lod0", [["lod1", 0.24, 0.04], ["lod2", 0.07, 0.12]]],
   baobab: [null, "lod0", [["lod1", 0.24, 0.04], ["lod2", 0.07, 0.12]]],
@@ -21,13 +22,24 @@ const ASSETS = {
   hut2: ["lod1", null, [["lod2", 0.3, 0.05]]],
   hut3: ["lod1", null, [["lod2", 0.2, 0.05]]],
   // hut4 is built from many small separate parts: below its lod1 (8,223) the simplifier only removes whole parts
-  // (7,344 at 27% error), so it keeps lod1 as its far level.
+  // (7,344 at 27% error); its far level comes from vertex clustering instead (tools/cluster_lod.mjs).
+  // Budget pass (15 Dec): far levels for the gear (baked into the figures' far bodies, src/fx/skingear.ts) and the
+  // savanna trees.
+  spear: [null, null, [["lod1", 0.3, 0.06]], "public/assets/gear/spear.glb"],
+  shield: [null, null, [["lod1", 0.25, 0.06]], "public/assets/gear/shield.glb"],
+  shotel: [null, null, [["lod1", 0.25, 0.06]], "public/assets/gear/shotel.glb"],
+  axe: [null, null, [["lod1", 0.25, 0.06]], "public/assets/gear/axe.glb"],
+  mask: [null, null, [["lod1", 0.2, 0.06]], "public/assets/gear/mask.glb"],
+  tree1: ["tree1_lod1", null, [["tree1_lod2", 0.35, 0.1]], "public/assets/plants/plants.glb"],
+  tree2: ["tree2_lod1", null, [["tree2_lod2", 0.35, 0.1]], "public/assets/plants/plants.glb"],
+  tree3: ["tree3_lod1", null, [["tree3_lod2", 0.4, 0.1]], "public/assets/plants/plants.glb"],
+  // Rock scans cannot go lower: their many UV seams hold the simplifier (boulder lod2 419 → 391).
 };
 
 const only = process.argv.slice(2);
-for (const [name, [srcName, rename, lods]] of Object.entries(ASSETS)) {
+for (const [name, [srcName, rename, lods, file]] of Object.entries(ASSETS)) {
   if (only.length && !only.includes(name)) continue;
-  const path = `public/assets/models/${name}.glb`;
+  const path = file ?? `public/assets/models/${name}.glb`;
   const doc = await io.read(path);
   const root = doc.getRoot();
   const meshNodes = root.listNodes().filter((n) => n.getMesh());

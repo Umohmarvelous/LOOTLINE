@@ -33,7 +33,10 @@ export function loadSettings(): Settings {
     const s = JSON.parse(localStorage.getItem(SKEY) || "{}");
     // The lens kept its own key in Phase 0: carry its FOV over.
     const lens = JSON.parse(localStorage.getItem("lootline.lens") || "{}");
-    return { ...DEFAULTS, ...(lens.hfov ? { hfov: lens.hfov } : {}), ...s, binds: { ...DEFAULT_BINDS, ...(s.binds ?? {}) } };
+    // ?q=low|medium|high pins the quality tier for a test or a benchmark (not saved).
+    const q = new URLSearchParams(location.search).get("q");
+    const pin = q === "low" || q === "medium" || q === "high" ? { quality: q as Quality } : {};
+    return { ...DEFAULTS, ...(lens.hfov ? { hfov: lens.hfov } : {}), ...s, ...pin, binds: { ...DEFAULT_BINDS, ...(s.binds ?? {}) } };
   } catch { return { ...DEFAULTS, binds: { ...DEFAULT_BINDS } }; }
 }
 export function saveSettings(s: Settings): void { localStorage.setItem(SKEY, JSON.stringify(s)); }

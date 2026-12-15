@@ -21,7 +21,9 @@ export function makePaintMaterial(albedo: THREE.Texture): THREE.MeshStandardMate
       .replace("#include <common>", "#include <common>\nattribute vec4 _paint;\nvarying vec4 vPaint;\nvarying vec3 vObj;\nvarying vec3 vObjN;\nvarying float vInst;")
       .replace("#include <begin_vertex>", `#include <begin_vertex>
         vPaint = _paint; vObj = position; vObjN = normal;
-        #ifdef USE_INSTANCING
+        #if defined(USE_BATCHING)
+          vInst = getIndirectIndex(gl_DrawID);
+        #elif defined(USE_INSTANCING)
           vInst = float(gl_InstanceID);
         #else
           vInst = 0.0;
