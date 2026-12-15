@@ -107,7 +107,7 @@ levels of detail with KTX2 textures. Credit given as thanks to the Poly Haven te
 
 The readings on the guards (`public/assets/ui/inscriptions.png`, baked by `tools/inscriptions.mjs`) are real text:
 Article 1 of the Universal Declaration of Human Rights (and its title) from the **"UDHR in XML" project**
-(http://efele.net/udhr, the Unicode UDHR texts). Tamazight in Tifinagh (translation by Azetta Amazigh, as credited in
+(efele.net/udhr, the Unicode UDHR texts). Tamazight in Tifinagh (translation by Azetta Amazigh, as credited in
 the text), Vai, Pular in Adlam, and Yoruba.
 
 | Font | Use | Licence |
