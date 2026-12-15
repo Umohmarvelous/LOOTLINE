@@ -339,6 +339,30 @@ const CSS = /* css */ `
 #hud .ebar u{display:block;width:84px;height:6px;background:#0c0605;border:1px solid var(--m1);position:relative;overflow:hidden}
 #hud .ebar u:after{content:"";position:absolute;left:0;top:0;bottom:0;width:var(--hp);background:linear-gradient(#ff5a4a,#a8101a)}
 #hud .ebar s{width:0;height:0;border:5px solid transparent;border-left:7px solid var(--m1);margin-left:1px}
+#hud #u-aux-f{filter:hue-rotate(var(--vhue,0deg)) saturate(var(--vsat,1))}
+#hud .slots .thr b{color:#ffcf7a;font-size:13px}#hud .slots .cd{opacity:.45}#hud .slots .live{border-color:#ff5a3a;color:#ffd0c0;box-shadow:0 0 10px #ff3a1a66}
+#hud .sub.fake p{color:#e8d8ff;text-shadow:0 0 6px #9a4aff,0 1px 2px #000;animation:h-glitch .18s steps(2) infinite}
+#hud .sub.fake small{color:#c59aff}
+@keyframes h-glitch{0%{transform:translateX(0)}50%{transform:translateX(1px) skewX(-2deg)}100%{transform:translateX(-1px)}}
+#hud .cards[hidden]{display:none}
+#hud .cards{display:block;margin:0;width:max-content;position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:auto;text-align:center;
+  padding:18px 22px 16px;background:radial-gradient(ellipse at 50% 0,rgba(40,26,14,.94),rgba(10,7,5,.94));border:1px solid var(--m1);
+  box-shadow:0 0 0 1px #0009,inset 0 0 0 1px #0008,0 14px 50px #000c;max-width:min(1180px,96vw)}
+#hud .cards h2{margin:0 0 2px;font:700 22px/1.2 var(--font);letter-spacing:.12em;text-transform:uppercase;color:#fff3dc}
+#hud .cards .cs{margin:0 0 14px;color:var(--m1);font-size:13px}
+#hud .cards .row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+#hud .card{position:relative;width:200px;padding:12px 12px 10px;text-align:left;cursor:pointer;background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(0,0,0,.25));
+  border:1px solid color-mix(in srgb,var(--c,#d9bb7a) 70%,transparent);box-shadow:inset 0 0 18px color-mix(in srgb,var(--c,#d9bb7a) 18%,transparent)}
+#hud .card:hover{transform:translateY(-2px)}
+#hud .card.off{opacity:.42;filter:grayscale(.6)}
+#hud .card kbd{position:absolute;right:8px;top:8px}
+#hud .card b{display:block;font:700 17px/1.15 var(--font);color:var(--c,#fff3dc);letter-spacing:.04em;padding-right:30px}
+#hud .card i{display:block;font-style:normal;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#d9c8a8;margin:2px 0 7px}
+#hud .card p{margin:6px 0 0;font:500 12.5px/1.35 system-ui,"Segoe UI",sans-serif;color:#efe4cf}
+#hud .card .st{display:grid;grid-template-columns:auto 1fr;gap:2px 8px;font-size:11px;margin-top:4px;color:#d9c8a8}
+#hud .card .st u{display:block;height:6px;margin-top:4px;background:linear-gradient(90deg,var(--c,#d9bb7a) var(--v),#2a1d12 var(--v));text-decoration:none}
+#hud .card .cost{position:absolute;right:10px;bottom:8px;font-weight:700;color:#ffcf7a}
+#hud .cards .foot{margin-top:12px;font-size:12px;color:#bfae90}
 `;
 
 export interface Marker { yaw: number; icon: string; color?: string }
@@ -355,7 +379,9 @@ export function createHud(skinId: SkinId = "ori", portrait = "./assets/ui/ajire_
     <div class="hit" id="h-hit"><i></i><i></i><i></i><i></i></div>
     <div class="tr"><div class="mini"><canvas id="h-mini" width="320" height="320"></canvas><div id="h-ring"></div></div><div class="feed" id="h-feed"></div></div>
     <div class="br"><div class="ammo" id="h-ammo">0<small>/ 0</small></div><div class="rule"></div><div class="weap" id="h-weap"></div>
-      <div class="slots"><div class="on"><kbd>LMB</kbd>Pistol</div><div><kbd id="h-mkey">F</kbd>Dagger</div></div></div>
+      <div class="slots"><div class="on"><kbd>LMB</kbd>Pistol</div><div><kbd id="h-mkey">F</kbd>Dagger</div></div>
+      <div class="slots"><div class="thr"><b>✦</b><span id="h-thread">0</span>&nbsp;Thread</div><div id="h-threat"><kbd id="h-tkey">T</kbd><span>Threat Sense</span></div></div></div>
+    <div class="cards" id="h-cards" hidden></div>
     <div class="prompts" id="h-prompts"></div>
     <div class="sub" id="h-sub" hidden><small></small><p></p></div>
     <div class="toast" id="h-toast" hidden><b></b><small></small></div>
@@ -414,9 +440,32 @@ export function createHud(skinId: SkinId = "ori", portrait = "./assets/ui/ajire_
     /** The plaque under the compass: any value and label (Phase 1 shows Thread until souls arrive in Phase 2). */
     setPlaque(value: string, label: string) { $("h-souls").textContent = value; el.querySelector<HTMLElement>(".souls small")!.textContent = label; },
     setMeleeKey(k: string) { $("h-mkey").textContent = k; },
+    setThread(n: number) { $("h-thread").textContent = `${n}`; },
+    /** Threat Sense chip: "on" while it lasts, "cool" while it recharges (with seconds), else ready. */
+    setThreat(mode: "ready" | "on" | "cool", key: string, secs = 0) {
+      const c = $("h-threat"); c.className = mode === "on" ? "live" : mode === "cool" ? "cd" : "";
+      $("h-tkey").textContent = key; c.querySelector("span")!.textContent = mode === "cool" ? `Threat Sense ${Math.ceil(secs)}s` : "Threat Sense";
+    },
+    /**
+     * Picker cards (guards, Mother's Lessons): number keys or a click pick one. Returns nothing; onPick gets the index.
+     * Each card: name, a line under it, body text, optional stats (label, 1..5), cost, colour, disabled.
+     */
+    cards(title: string | null, sub = "", list: Array<{ name: string; tag: string; text: string; stats?: Array<[string, number]>; cost?: string; color?: string; off?: boolean }> = [], foot = "", onPick?: (i: number) => void) {
+      const c = $("h-cards");
+      c.hidden = !title;
+      if (!title) { c.innerHTML = ""; return; }
+      c.innerHTML = `<h2>${title}</h2><div class="cs">${sub}</div><div class="row">${list.map((k, i) => `<div class="card${k.off ? " off" : ""}" data-i="${i}" style="--c:${k.color ?? "#d9bb7a"}">
+        <kbd>${i + 1}</kbd><b>${k.name}</b><i>${k.tag}</i>${k.stats ? `<div class="st">${k.stats.map(([l, v]) => `<span>${l}</span><u style="--v:${v * 20}%"></u>`).join("")}</div>` : ""}
+        <p>${k.text}</p>${k.cost ? `<span class="cost">${k.cost}</span>` : ""}</div>`).join("")}</div>${foot ? `<div class="foot">${foot}</div>` : ""}`;
+      if (onPick) c.querySelectorAll<HTMLElement>(".card").forEach((e) => e.addEventListener("click", () => onPick(Number(e.dataset.i))));
+    },
     show(on: boolean) { el.style.display = on ? "" : "none"; },
     /** The village's strength, 0..1: the compact charge bar under the stamina. */
-    setVillage(v: number) { st.village = v; paint(); },
+    setVillage(v: number) {
+      st.village = v; paint();
+      // Weak: cold violet-grey; strong: gold (BRIEF §5, a small meter with a colour shift).
+      el.style.setProperty("--vhue", `${Math.round(v * 40 - (1 - v) * 95)}deg`); el.style.setProperty("--vsat", `${(0.55 + 0.6 * v).toFixed(2)}`);
+    },
     /** Health and shield, 0..100. A drop flashes the bar and shakes the portrait; the pale drain layer catches up later. */
     setHealth(hp: number, shield: number) {
       if (hp < st.hp - 0.5) { el.classList.remove("hit"); void el.offsetWidth; el.classList.add("hit"); hitT = performance.now(); }
@@ -451,9 +500,9 @@ export function createHud(skinId: SkinId = "ori", portrait = "./assets/ui/ajire_
       p.innerHTML = list.map(([k, l, h]) => `<div class="chip${h ? " hold" : ""}" data-k="${k}"><kbd>${k}</kbd><span>${l}</span></div>`).join("");
       if (onClick) p.querySelectorAll<HTMLElement>(".chip").forEach((c) => c.addEventListener("click", () => onClick(c.dataset.k!)));
     },
-    subtitle(name: string | null, line = "") {
+    subtitle(name: string | null, line = "", fake = false) {
       const s = $("h-sub");
-      s.hidden = !name;
+      s.hidden = !name; s.classList.toggle("fake", fake);
       if (name) { s.querySelector("small")!.textContent = name; s.querySelector("p")!.textContent = line; }
     },
     toast(title: string | null, sub = "") {

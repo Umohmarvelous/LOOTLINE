@@ -306,7 +306,7 @@ export interface Figure {
 interface Part { obj: THREE.Object3D; bone: string; mode: "bind" | "held" | "ground"; at: THREE.Vector3; rot: THREE.Euler }
 
 /** Load an external gear model (art file) scaled to a length along its longest axis, centred on its grip. */
-async function gearModel(renderer: THREE.WebGLRenderer, file: string, size: number, recolour?: (m: THREE.MeshStandardMaterial) => void): Promise<THREE.Object3D> {
+export async function gearModel(renderer: THREE.WebGLRenderer, file: string, size: number, recolour?: (m: THREE.MeshStandardMaterial) => void): Promise<THREE.Object3D> {
   const g = (await load(renderer, `./assets/gear/${file}.glb`)).scene.clone(true);
   const box = new THREE.Box3().setFromObject(g), s = box.getSize(new THREE.Vector3());
   const k = size / Math.max(s.x, s.y, s.z);
@@ -472,16 +472,20 @@ export function obelisk(): THREE.Group {
   for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setX(i, p.getX(i) * (1 + Math.sin(y * 3.1) * 0.03)); }
   geo.computeVertexNormals();
   const m = new THREE.MeshStandardMaterial({ color: "#0b0a0d", roughness: 0.28, metalness: 0.2 });
+  // uOn: 1 live (violet glyphs), 0 silenced by Sabotage (the glyphs gutter to a dull gold).
+  const uOn = { value: 1 };
+  g.userData.uOn = uOn;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uGlyphs = { value: glyphStrip() };
+    sh.uniforms.uOn = uOn;
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vP;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvP = position;");
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vP; uniform sampler2D uGlyphs;")
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vP; uniform sampler2D uGlyphs; uniform float uOn;")
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
         { float a = atan(vP.x, vP.z) / 6.2832 + 0.5; float u = a * 4.0, v = (vP.y + 2.6) / 0.42;
           float gi = floor(fract(sin(floor(v) * 7.7 + floor(u) * 3.1) * 4375.5) * ${GLYPHS}.0);
           float g = texture2D(uGlyphs, vec2((gi + clamp((fract(u) - 0.3) / 0.4, 0.0, 1.0)) / ${GLYPHS}.0, fract(v))).r;
           g *= step(0.3, fract(u)) * step(fract(u), 0.7) * step(-1.6, vP.y);
-          totalEmissiveRadiance += vec3(0.6, 0.15, 1.0) * g * 3.0; }`);
+          totalEmissiveRadiance += mix(vec3(0.5, 0.3, 0.08) * 0.5, vec3(0.6, 0.15, 1.0) * 3.0, uOn) * g; }`);
   };
   const stone = new THREE.Mesh(geo, m);
   stone.position.y = 2.6;

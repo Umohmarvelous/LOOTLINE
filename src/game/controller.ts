@@ -48,6 +48,10 @@ export class Controller {
   free = true;
   /** Set by the game: a speed multiplier (power by knots, dragging). */
   speedK = 1;
+  /** Stamina drain per second of sprint (0.5 = twice the sprint; BRIEF §5 power at 12+ knots). */
+  drainK = 1;
+  /** Roll length multiplier. */
+  rollK = 1;
   private sinceSprint = 99;
   private crouchHeld = 0;
   private slideT = -1;
@@ -110,14 +114,14 @@ export class Controller {
     const canSprint = this.stance === 0 && !back && push > 0.5 && this.stamina > MOVE.sprintMin * MOVE.sprintFor * (this.sinceSprint < 0.05 ? 0 : 1);
     const sprinting = sprintWanted && canSprint && this.grounded && this.slideT < 0 && this.rollT < 0;
     this.sprinting = sprinting;
-    if (sprinting) { this.stamina = Math.max(0, this.stamina - dt); this.sinceSprint = 0; }
+    if (sprinting) { this.stamina = Math.max(0, this.stamina - dt * this.drainK); this.sinceSprint = 0; }
     else { this.sinceSprint += dt; if (this.sinceSprint > MOVE.refillDelay) this.stamina = Math.min(MOVE.sprintFor, this.stamina + dt * (MOVE.sprintFor / MOVE.sprintRefill)); }
 
     // Ground velocity.
     let slide = -1;
     if (this.rollT >= 0) {
       this.rollT += dt / MOVE.rollTime;
-      const v = (MOVE.rollDist / MOVE.rollTime) * 1.35 * (1 - this.rollT * 0.7);
+      const v = (MOVE.rollDist / MOVE.rollTime) * 1.35 * this.rollK * (1 - this.rollT * 0.7);
       this.vel.x = this.slideDir.x * v; this.vel.z = this.slideDir.y * v;
       if (this.rollT >= 1) this.rollT = -1;
     } else if (this.slideT >= 0) {

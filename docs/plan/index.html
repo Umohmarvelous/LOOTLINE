@@ -35,7 +35,7 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
   <span class="tag">OpenGame Jam #1 entry</span>
   <h1>LOOTLINE: The Last Line-Keeper</h1>
   <p>Ajire wakes after twenty years and reclaims his village house by house. With his mother Valin's dagger he binds the glowing Line, ties knots, summons guards and holds off the Eleni.</p>
-  <div class="now"><b>Building now:</b> <span id="nowText">Done: <b>Screens</b> (BRIEF §12b) and <b>Phase 1: core feel</b>, with all your picks wired in: Ajire A (African Warrior) with real moves, Valin's leaf dagger, the 90° lens with the raised camera, the raised nav arrow, the <b>H3 Herald's Shield</b> HUD, the new blood on the lens, and Repair Line showing Ajire mending the rope up close. Your look stays as it was (no S1/S2). The world rework and your Dark Evil Cloud are saved for the final polish. Play: <code>npm run dev</code>, <b>http://localhost:5181</b>.</span><br><span class="mut">Next build: Phase 2: depth · Opus 5.5 · effort max (for the guard AI)</span></div>
+  <div class="now"><b>Building now:</b> <span id="nowText">Done: <b>Phase 2: depth</b>. Houses and souls, knots and the re-tie penalty, the watching Eleni, all <b>five mythic guards</b> with their AI and stat cards (your Mythic prompt: each an African warrior with its own element, aura, glyph light and Mythic Burst, kept light for the web), Waking Cost, power by knots, the starving Line, Mother's Lessons, the Line burning the Eleni, obelisks and Sabotage, Soul Thieves, Threat Sense and the top-down view. Your <b>High-Contrast Painted Surfaces</b> are on every model. Play: <code>npm run dev</code>, <b>http://localhost:5181</b>.</span><br><span class="mut">Next build: Phase 3: story and polish · Opus 5.5 · effort max (for the opening film)</span></div>
   <div class="mut">Entries close in</div><div class="clock" id="clock">…</div><div class="mut">Sat 19 Dec, 09:00 WAT · final deploy by Fri 18 Dec evening</div>
  </div>
  <img src="img/map_v1.jpg" alt="Top-down village map: flat village round the Acacia, royal district raised north, river and Deep Well west, mountains at the edge">
@@ -60,6 +60,67 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
  <div class="steps" id="steps"></div>
 </div></section>
 
+
+<section id="phase2"><div class="w">
+ <h2>Phase 2: depth</h2>
+ <p class="mut">Built 15 Dec. Real renders and screenshots from the game. Play it: <code>npm run dev</code>, <b>http://localhost:5181</b>, click to begin, PLAY, Begin.</p>
+ <h3>Your mythic guards</h3>
+ <p>From your Mythic prompt: five legendary guards, each <b>dressed as an African warrior</b> (the African Warrior model, the same body as Ajire; the old game's female warrior is not used, as you asked) with its own element, palette, glyph light, aura, trails, kill and spawn effects, and a <b>Mythic Burst</b> when its ability fires. Kept light for the web: the skins are a shader on the warrior's own texture, all five auras are one draw, and the effects are pooled. About 3 draw calls and 9–11k triangles per guard up close. Full design document: <code>docs/specs/mythic_guards.md</code>.</p>
+ <img src="img/p2/mythic_lineup.jpg" alt="The five mythic guards in a line: Nyota, Ngome, Mganga, Nyati, Askari" loading="lazy" style="width:100%">
+ <div class="sg" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+  <figure><img src="img/p2/guard_askari.jpg" alt="" loading="lazy"><figcaption><b>Askari · pawn</b><br>Òṣùpá, the Moon-Leopard Sentinel<br>Moon Silver &amp; Obsidian · <i>Leopard's Veil</i></figcaption></figure>
+  <figure><img src="img/p2/guard_nyati.jpg" alt="" loading="lazy"><figcaption><b>Nyati · knight</b><br>Ṣàngó's Thunder Buffalo<br>Thunder Red &amp; White-hot · <i>Ṣàngó's Leap</i></figcaption></figure>
+  <figure><img src="img/p2/guard_mganga.jpg" alt="" loading="lazy"><figcaption><b>Mganga · bishop</b><br>Aido-Hwedo's Tide-Priest<br>Lagoon Teal &amp; Pearl · <i>Aido-Hwedo's Coil</i></figcaption></figure>
+  <figure><img src="img/p2/guard_ngome.jpg" alt="" loading="lazy"><figcaption><b>Ngome · rook</b><br>The Granite King of the Great Walls<br>Malachite &amp; Granite · <i>Walls of the Ancients</i></figcaption></figure>
+  <figure><img src="img/p2/guard_nyota.jpg" alt="" loading="lazy"><figcaption><b>Nyota · queen</b><br>Ìràwọ̀, the Sun-Crowned<br>Solar Gold &amp; Ivory · <i>Sunrise Crown</i></figcaption></figure>
+ </div>
+ <h3>The Mythic Bursts</h3>
+ <p class="mut">Eclipse Pounce (moonlight shaft and forked moon-bolts), Thunderhoof (four bolts out of a clear sky), Tidal Crown (a ring wave and a pearl column), Kingdom of Stone (the ground cracks open in green light), Solar Flare (a column of sunlight).</p>
+ <div class="sg" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
+  <figure><img src="img/p2/burst_askari.jpg" alt="" loading="lazy"><figcaption>Eclipse Pounce · Askari</figcaption></figure>
+  <figure><img src="img/p2/burst_nyati.jpg" alt="" loading="lazy"><figcaption>Thunderhoof · Nyati</figcaption></figure>
+  <figure><img src="img/p2/burst_mganga.jpg" alt="" loading="lazy"><figcaption>Tidal Crown · Mganga</figcaption></figure>
+  <figure><img src="img/p2/burst_ngome.jpg" alt="" loading="lazy"><figcaption>Kingdom of Stone · Ngome</figcaption></figure>
+  <figure><img src="img/p2/burst_nyota.jpg" alt="" loading="lazy"><figcaption>Solar Flare · Nyota</figcaption></figure>
+ </div>
+ <h3>Your High-Contrast Painted Surfaces (before · after)</h3>
+ <p>One shader on every model's final colour: each texel against a blurred read of its own texture, so painted cracks, mortar, seams and scratches sink and worn edges lift; deeper painted crevices; richer tonal shading; the world muted a little and the outfits lifted; crisper highlights. No outlines. I could not find your full prompt on this page (only the part you sent in chat), so please paste it in chat if there is more to apply.</p>
+ <div class="sg" style="grid-template-columns:1fr">
+  <img src="img/p2/painted_village2.jpg" alt="A village street without and with the painted surfaces" loading="lazy"><img src="img/p2/painted_ngome.jpg" alt="Ngome and Nyota close up, without and with" loading="lazy"><img src="img/p2/painted_lineup.jpg" alt="The line-up without and with" loading="lazy">
+ </div>
+ <h3>Controls added</h3>
+ <p><b>E</b> Tie Knot at a door (once the Line reaching it is lit) · <b>Q</b> Summon Guard at a knot (then <b>1–5</b>) · <b>1–3</b> pick a Mother's Lesson · <b>Hold X</b> Sabotage an obelisk · <b>T</b> Threat Sense · <b>Hold Tab</b> top-down view. Every key can be changed in Settings → Controls.</p>
+ <p class="mut">Threat Sense is on T, not C: C crouches in your old controls. Say if you want it moved.</p>
+ <h3>Play</h3>
+ <div class="sg" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr))">
+  <figure><img src="img/p2/g_knot_prompt.jpg" alt="" loading="lazy"><figcaption>At a door the Line has reached: Tie Knot, 1 Thread</figcaption></figure>
+  <figure><img src="img/p2/g_knot_tying.jpg" alt="" loading="lazy"><figcaption>Ajire ties it: the gold ring lights under him</figcaption></figure>
+  <figure><img src="img/p2/g_lessons.jpg" alt="" loading="lazy"><figcaption>A Mother's Lesson: pick one of three</figcaption></figure>
+  <figure><img src="img/p2/g_guard_cards.jpg" alt="" loading="lazy"><figcaption>Set a guard: stat cards (Strength, Stealth, Endurance, Vigilance)</figcaption></figure>
+  <figure><img src="img/p2/g_askari_rises.jpg" alt="" loading="lazy"><figcaption>An Askari rises out of moonlight at the knot</figcaption></figure>
+  <figure><img src="img/p2/g_askari_fight.jpg" alt="" loading="lazy"><figcaption>The Askari holds the door against Hunters and Nestlings</figcaption></figure>
+  <figure><img src="img/p2/g_mganga.jpg" alt="" loading="lazy"><figcaption>The Mganga at the Elder's house</figcaption></figure>
+  <figure><img src="img/p2/g_ngome.jpg" alt="" loading="lazy"><figcaption>The Ngome planted at the Priest's house</figcaption></figure>
+  <figure><img src="img/p2/g_threat.jpg" alt="" loading="lazy"><figcaption>Threat Sense: every Eleni's next move in red</figcaption></figure>
+  <figure><img src="img/p2/g_topdown.jpg" alt="" loading="lazy"><figcaption>Top-down (Tab): knots, guards, Eleni, obelisks</figcaption></figure>
+  <figure><img src="img/p2/g_thief.jpg" alt="" loading="lazy"><figcaption>The Nyati runs down a Soul Thief (kill feed)</figcaption></figure>
+  <figure><img src="img/p2/g_obelisk.jpg" alt="" loading="lazy"><figcaption>An obelisk: the Eleni rise on its side</figcaption></figure>
+  <figure><img src="img/p2/g_sabotaged.jpg" alt="" loading="lazy"><figcaption>Sabotaged: silent for 60 s</figcaption></figure>
+  <figure><img src="img/p2/g_starving.jpg" alt="" loading="lazy"><figcaption>The starving Line: dark fog, drained colour, Griot's warning</figcaption></figure>
+  <figure><img src="img/p2/g_royal.jpg" alt="" loading="lazy"><figcaption>A Royal knot: its Waking Cost raises an obelisk closer</figcaption></figure>
+  <figure><img src="img/p2/g_obelisk_rises.jpg" alt="" loading="lazy"><figcaption>The crown mark lit over the Royal house; Summon Guard</figcaption></figure>
+ </div>
+ <h3>How it plays</h3>
+ <ul>
+  <li><b>Houses and souls:</b> 22 houses, 74 souls. Valin's three old knots start dim and hold 10. Tie a knot at a door: the house is sealed and its souls are safe. A knot breaks only after its guard falls; a broken one costs double Thread to re-tie and weakens you for 30 s.</li>
+  <li><b>Guards:</b> Askari 1 Thread (up to 3), Nyati 3, Mganga 5, Ngome 4, Nyota 8 (once a run, at a Royal knot, after your 7th knot). They move like their chess pieces on a 2.6 m tile.</li>
+  <li><b>Every knot wakes something:</b> Common: +2 Thread, 2 Nestlings. Elder: faster repairs, and Majan sends a Nyati hunter. Royal: +10% damage, crying, an obelisk rises closer. 7th knot: Nyota, and Majan's false whisper.</li>
+  <li><b>Power by knots:</b> 0 weak and slow; 3 normal; 7 faster, stronger, the Line heals; 12+ Ajire glows, arm glyphs lit.</li>
+  <li><b>Pressure:</b> watchers gather at unguarded knots; Soul Thieves steal soul-pieces (escaped, that family is lost); no knot for 3 minutes and the Line starves.</li>
+  <li><b>Win:</b> every house sealed, the Line whole to the Well with the Final Knot, more than half the souls safe, a guard standing. <b>Lose:</b> death, every house fallen, half the souls lost, or the Line in pieces for 45 s.</li>
+  <li><b>Speed:</b> 80–140 draw calls and 210–370k triangles in busy views with all five guards, above the budget as in Phase 1; the Phase 4 speed pass merges each guard's gear and trims the village.</li>
+ </ul>
+</div></section>
 
 <section id="phase1"><div class="w">
  <h2>Screens and Phase 1: core feel</h2>
@@ -269,7 +330,7 @@ figcaption{padding:10px 12px;font-size:14px;color:var(--mut)}figcaption b{color:
  </ul>
 </div></section>
 
-<section class="foot"><div class="w">Updated 15 Dec 2026, 01:00 WAT. The build session republishes this page after every step.</div></section>
+<section class="foot"><div class="w">Updated 15 Dec 2026, 05:45 WAT. The build session republishes this page after every step.</div></section>
 
 <script>{
 const steps=[
@@ -286,8 +347,9 @@ const steps=[
  ["done","Your picks, round 3","HUD H3 Herald's Shield. Look: your old pick stays (no S1/S2). Blood redone in the style of popular shooters. Your Dark Evil Cloud prompt saved for the world polish.","—"],
  ["done","Screens (BRIEF §12b)","Boot with an honest load bar, menu with Ajire on show, mode select, loadout, profile and awards, how to play, settings (graphics, controls with key binds, audio, accessibility), pause, results with count-up, credits, error card. All in the H3 Herald style. Solo only, nothing for sale.","Opus 5.5 · xhigh"],
  ["done","Phase 1: core feel","Ajire (African Warrior) with moves from a free animation library: run, sprint, crouch, jump, roll, aim, reload, kneel, strike. Pistol and Valin's dagger. The Line door to door: drag stretches back (hold E), Severers cut it, mend it (R) with a close-up. Thread slides along the rope to you. Hunters, Severers, Whisperers. New blood, heartbeat, music by state, the H3 HUD, nav arrow, minimap, compass.","Opus 5.5 · xhigh"],
- ["next","Phase 2: depth","Houses and knots, the five guards and their AI, Waking Cost, starving timer, obelisks and Sabotage, Soul Thieves, Threat Sense, top-down view.","Opus 5.5 · max for guard AI"],
- ["later","Phase 3: story and polish","Opening film, Griot's voice (ElevenLabs), music, families appear, dawn to golden hour, Echoes, Endless and Daily Seed.","Opus 5.5 · max for the film"],
+ ["done","Phase 2: depth","Houses and souls (74 souls in 22 houses), knots and the re-tie penalty, the watching Eleni, the five mythic guards with chess AI and stat cards, Waking Cost, power by knots, the starving Line, Mother's Lessons, the Line burning crossers, obelisks and Sabotage, Soul Thieves, Threat Sense, the top-down view, and the win and loss rules that go with them. Pictures below.","Opus 5.5 · xhigh"],
+ ["done","Your Mythic guards and painted surfaces","Each guard is the African Warrior with its own mythic skin, palette, glyph light, aura, trails, kill and spawn effects and a Mythic Burst (design: docs/specs/mythic_guards.md). Your High-Contrast Painted Surfaces as one shader on every model: deep contrast inside the textures, colour only on focal points, no outlines.","Opus 5.5 · xhigh"],
+ ["next","Phase 3: story and polish","Opening film, Griot's voice (ElevenLabs), music, families appear, dawn to golden hour, Echoes, Endless and Daily Seed.","Opus 5.5 · max for the film"],
  ["later","Phase 4: ship","Graphics tiers, speed pass, opengame check, deploy rehearsal by Thu 17 Dec, final deploy and publish with the owner's yes.","Opus 5.5 · xhigh"],
  ["later","World polish and model upgrade (your notes)","Your world notes (grass from your GLB, desert sand, ground bumps, closer mountains, no rivers, ruins and broken pots, IFE gates, downloaded rocks) plus your Dark Evil Cloud over the village while the Line is broken. Every model upgraded with Meshy AI from real photos, or licensed downloads; masquerade Eleni and mythic guards.","Opus 5.5 · xhigh"]
 ];

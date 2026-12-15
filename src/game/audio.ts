@@ -97,6 +97,27 @@ export function createAudio() {
     ui() { tone("triangle", 880, 660, 0.05, 0.06); },
     spawn() { tone("sawtooth", 70, 140, 0.9, 0.12); hiss("lowpass", 300, 1, 0.9, 0.3, 0, 900); },
     knot() { [392, 494, 587, 784].forEach((f, i) => tone("sine", f, f, 1.6, 0.14, i * 0.12)); tone("sine", 98, 98, 1.8, 0.25); },
+    // ---- Phase 2 ----
+    /** Underground crying when a knot breaks or a family is lost (filtered voices, wavering). k: loudness. */
+    crying(k = 1) {
+      for (let i = 0; i < 4; i++) { const f = 300 + Math.random() * 180; tone("sine", f, f * 0.82, 1.4 + Math.random(), 0.035 * k, i * 0.35); tone("triangle", f * 1.5, f * 1.2, 1.2, 0.015 * k, i * 0.35 + 0.1); }
+      hiss("bandpass", 650, 5, 3.0, 0.07 * k, 0, 380);
+    },
+    /** A guard summoned: a chord in the element's register. */
+    summon(el: number) { const base = [330, 196, 262, 147, 392][el] ?? 262; [1, 1.26, 1.5, 2].forEach((m, i) => tone("sine", base * m, base * m, 1.2, 0.09, i * 0.06)); hiss("highpass", 4000, 0.8, 0.6, 0.06); },
+    /** A Mythic Burst. */
+    burst() { tone("sine", 75, 30, 1.3, 0.55); hiss("lowpass", 1400, 0.7, 1.0, 0.35, 0, 200); tone("triangle", 660, 990, 0.5, 0.06, 0.05); },
+    thunder() { hiss("lowpass", 900, 0.8, 1.4, 0.6, 0, 120); tone("sawtooth", 60, 30, 0.9, 0.2); },
+    /** Sabotage: the dagger into stone, the glyphs dying. */
+    sabotage() { tone("sawtooth", 140, 40, 0.9, 0.3); hiss("lowpass", 500, 1, 1.0, 0.5, 0, 90); [880, 660, 440].forEach((f, i) => tone("triangle", f, f * 0.7, 0.4, 0.05, 0.2 + i * 0.12)); },
+    /** A Soul Thief has a soul-piece. */
+    alarm() { [0, 0.22, 0.44].forEach((d) => tone("square", 760, 560, 0.16, 0.06, d)); },
+    /** Majan's false whisper. */
+    whisper() { tone("sine", 520, 290, 1.4, 0.05); hiss("bandpass", 2600, 9, 1.2, 0.05, 0, 1400); },
+    /** The starving Line: a low unease. */
+    starve() { tone("sine", 52, 46, 2.6, 0.18); hiss("lowpass", 220, 1, 2.6, 0.12); },
+    /** An obelisk rises. */
+    rumble() { hiss("lowpass", 140, 1, 3.0, 0.7, 0, 60); tone("sine", 40, 32, 3.0, 0.3); },
   };
 }
 export type GameAudio = ReturnType<typeof createAudio>;

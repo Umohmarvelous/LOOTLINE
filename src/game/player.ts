@@ -12,6 +12,8 @@ import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { gltfLoader } from "../render/renderer";
 import { createRetargeter, type Retargeter } from "./retarget";
 import { createDagger, type DaggerKind, type Dagger } from "../fx/dagger";
+import { glyphStrip, GLYPHS } from "../fx/glyphs";
+import { paintObject } from "../render/painted";
 
 export type Act = "none" | "drag" | "repair" | "melee" | "roll" | "hit" | "dead" | "reload" | "knot";
 
@@ -42,6 +44,8 @@ export interface Player {
   recoil(): void;
   update(dt: number, s: AnimIn): void;
   setDagger(kind: DaggerKind): void;
+  /** Power glow, 0..1 (12+ knots). */
+  setGlow(k: number): void;
   /** Back to standing idle (a new run). */
   reset(): void;
 }
@@ -72,6 +76,35 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
     const m = o as THREE.SkinnedMesh;
     if (m.isSkinnedMesh) { if (m.name.startsWith("lod")) m.visible = false; m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; }
   });
+  // Power at 12+ knots (BRIEF §5): Ajire glows and the glyphs on his arms light, gold, in the Line's pulse.
+  const glowU = { value: 0 }, glowT = { value: 0 };
+  model.traverse((o) => {
+    const m = o as THREE.SkinnedMesh;
+    if (!m.isSkinnedMesh) return;
+    const mat = m.material as THREE.MeshStandardMaterial;
+    if (mat.userData.ajireGlow) return;
+    mat.userData.ajireGlow = true;
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uKGlow = glowU; sh.uniforms.uKTime = glowT; sh.uniforms.uKGlyphs = { value: glyphStrip() };
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vKB;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvKB = position;");
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
+        varying vec3 vKB; uniform float uKGlow, uKTime; uniform sampler2D uKGlyphs;`)
+        .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+        if (uKGlow > 0.001) {
+          float ax = abs(vKB.x);
+          if (ax > 0.3 && ax < 0.78 && vKB.y > 1.2) {
+            float u = ax * 10.0, v = fract(atan(vKB.y - 1.42, vKB.z) / 6.2832 * 2.0);
+            float gi = floor(fract(sin(floor(u) * 12.9) * 4375.5) * ${GLYPHS}.0);
+            float g = texture2D(uKGlyphs, vec2((gi + fract(u)) / ${GLYPHS}.0, v)).r;
+            totalEmissiveRadiance += vec3(1.0, 0.68, 0.25) * g * 2.2 * uKGlow * (0.7 + 0.3 * sin(uKTime * 4.0));
+          }
+          float fr = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
+          totalEmissiveRadiance += vec3(1.0, 0.62, 0.22) * fr * 0.55 * uKGlow;
+        }`);
+    };
+    mat.customProgramCacheKey = () => "ajire-glow";
+  });
+  paintObject(model, "focal");
   const hips = bones.mixamorigHips, spine = bones.mixamorigSpine, spine2 = bones.mixamorigSpine2;
   const handR = bones.mixamorigRightHand, foreR = bones.mixamorigRightForeArm;
   const mixer = new THREE.AnimationMixer(model);
@@ -176,13 +209,14 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
     },
     recoil() { kick = 1; },
     setDagger(kind) { dagger = createDagger(kind); placeDagger(); },
+    setGlow(k) { glowU.value += (k - glowU.value) * 0.08; },
     reset() {
       action = "none"; actT = 0; actLen = 0; kick = 0; hipYaw = 0;
       for (const [n, sl] of slots) { if (ONCE.has(n)) sl.a.stop(); sl.w = 0; sl.a.setEffectiveWeight(0); sl.a.play(); }
       slots.get("Idle_Loop")!.w = 1; slots.get("Pistol_Idle_Loop")!.w = 1;
     },
     update(dt, s) {
-      actT += dt;
+      actT += dt; glowT.value += dt;
       if (action !== "none" && action !== "dead" && actT >= actLen) action = "none";
       for (const sl of slots.values()) sl.want = 0;
       const set = (n: string, w: number) => { const sl = slots.get(n); if (sl) sl.want += w; };

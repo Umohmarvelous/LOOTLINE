@@ -1,6 +1,7 @@
 // The game world in the locked look (BRIEF §10, version 1): terrain, river, village, grass, embers, firelight, sky,
 // cached sun shadows and the post chain. Shared by the look-dev views and the game.
 import * as THREE from "three";
+import { paintObject } from "../render/painted";
 import { createPost } from "../render/post";
 import { loadTerrain, type Terrain } from "./terrain";
 import { createSky, LOOKS, sunDirection, atmosOf, gradeOf, type SkyLook } from "./sky";
@@ -35,6 +36,8 @@ export async function createWorld(renderer: THREE.WebGLRenderer, camera: THREE.P
   if (motes) scene.add(motes.points);
   const fire = village && o.fire === true ? createFirelight(village.doors) : null;
   if (fire) scene.add(fire.group);
+  // The owner's High-Contrast Painted Surfaces on every lit material of the world (src/render/painted.ts).
+  paintObject(scene);
 
   let sd = sunDirection(look);
   const applyLook = () => {

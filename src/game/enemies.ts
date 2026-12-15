@@ -1,35 +1,61 @@
-// The Eleni in Phase 1 (BRIEF §6): Hunters, Severers and Whisperers, at most 12 alive. Bodies are the painted
-// mannequin family in obsidian and violet (src/fx/figures.ts; the owner's masquerade Eleni come with the model upgrade).
+// The Eleni (BRIEF §6), Phases 1–2. At most 12 alive. Bodies are the painted mannequin family in obsidian and violet
+// (src/fx/figures.ts; the owner's masquerade Eleni come with the model upgrade).
 // Clips: the Universal Animation Library (CC0) on the mannequin's rig (src/game/retarget.ts).
-//   Hunter    chases Ajire and claws him at arm's length.
+//   Hunter    chases Ajire (or a guard who stands nearer, by its stealth) and claws at arm's length.
 //   Severer   ignores Ajire, runs to a lit stretch of the Line near him and hacks it for 2.4 s: the rope is cut.
 //   Whisperer keeps 15–20 m off, half behind a wall or a trunk; charges a violet orb for 2 s, then fires it. A hit costs
 //             health and makes the rope flicker; a miss that lands on the Line scorches it.
-// They rise out of the ground in violet smoke, 38–50 m from Ajire, on the side of the nearest obelisk.
+//   Thief     runs to a sealed house, takes a soul-piece in 2.5 s and runs for the nearest live obelisk. Killed, the
+//             piece goes home; escaped, that family is lost this run.
+//   Nestling  small and quick, woken under a house by the Waking Cost.
+//   Elite     Majan's Nyati hunter, sent when an Elder knot is tied: it besieges that house, then hunts Ajire.
+// Modes (Phase 2): free; watch (gather round an unguarded knot and wait); siege (strike its guard, then its knot: a
+// knot can only be broken after its guard falls); leave (drift away when the village grows strong, then sink).
+// They rise out of the ground in violet smoke on the side of a live obelisk (Sabotage silences one for 60 s), and a
+// lit, healthy Line burns any that cross it.
 import * as THREE from "three";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
-import layout from "../world/layout.json";
 import { gltfLoader } from "../render/renderer";
-import { createFigure, obelisk, type Figure, type EleniKind, type GuardKind } from "../fx/figures";
+import { createFigure, type Figure, type EleniKind, type GuardKind } from "../fx/figures";
 import { createRetargeter } from "./retarget";
-import type { Collider } from "../world/village";
+import type { Nav } from "./nav";
+import { paintObject } from "../render/painted";
 import type { LinePlay } from "./lineplay";
 
-export type Kind = "hunter" | "severer" | "whisperer";
-const BODY: Record<Kind, GuardKind> = { hunter: "askari", severer: "nyati", whisperer: "mganga" };
-const STATS: Record<Kind, { hp: number; speed: number; r: number }> = {
-  hunter: { hp: 100, speed: 4.6, r: 0.4 }, severer: { hp: 80, speed: 5.4, r: 0.4 }, whisperer: { hp: 70, speed: 3.4, r: 0.45 },
+export type Kind = "hunter" | "severer" | "whisperer" | "thief" | "nestling" | "elite";
+export type Mode = "free" | "watch" | "siege" | "leave";
+const BODY: Record<Kind, GuardKind> = { hunter: "askari", severer: "nyati", whisperer: "mganga", thief: "nyota", nestling: "askari", elite: "nyati" };
+const SKIN: Record<Kind, EleniKind> = { hunter: "hunter", severer: "severer", whisperer: "whisperer", thief: "thief", nestling: "nestling", elite: "severer" };
+const STATS: Record<Kind, { hp: number; speed: number; r: number; dmg: number }> = {
+  hunter: { hp: 100, speed: 4.6, r: 0.4, dmg: 11 }, severer: { hp: 80, speed: 5.4, r: 0.4, dmg: 8 }, whisperer: { hp: 70, speed: 3.4, r: 0.45, dmg: 18 },
+  thief: { hp: 90, speed: 5.2, r: 0.4, dmg: 6 }, nestling: { hp: 35, speed: 5.9, r: 0.25, dmg: 5 }, elite: { hp: 320, speed: 5.0, r: 0.5, dmg: 20 },
 };
+export const NAMES: Record<Kind, string> = { hunter: "Hunter", severer: "Severer", whisperer: "Whisperer", thief: "Soul Thief", nestling: "Nestling", elite: "Nyati hunter" };
 
 export interface Eleni {
   id: number; kind: Kind; fig: Figure; pos: THREE.Vector3; yaw: number; hp: number; max: number;
-  state: "rise" | "move" | "attack" | "cut" | "charge" | "dead"; t: number; cool: number; target: THREE.Vector3 | null; cutS: number;
+  state: "rise" | "move" | "attack" | "cut" | "charge" | "steal" | "dead"; t: number; cool: number; target: THREE.Vector3 | null; cutS: number;
   actions: Map<string, THREE.AnimationAction>; cur: string; flash: number; hitT: number; orb: THREE.Object3D | null;
+  mode: Mode; house: string | null; watchPt: THREE.Vector3 | null; stun: number; slowT: number; slowK: number; burnT: number;
+  carrying: boolean; foe: unknown; modeT: number;
+  /** Set when a kill has been credited (gun, blade, guard); the Line's burns credit the rest. */
+  credited?: boolean;
 }
-export interface Shot { mesh: THREE.Mesh; pos: THREE.Vector3; vel: THREE.Vector3; life: number }
+export interface Shot { mesh: THREE.Mesh; pos: THREE.Vector3; vel: THREE.Vector3; life: number; atGuard: unknown }
 
-const CLIPS = ["Zombie_Walk_Fwd_Loop", "Zombie_Idle_Loop", "Zombie_Scratch", "Sword_Regular_A", "Hit_Knockback"];
-const CLIPS1 = ["Jog_Fwd_Loop", "Sprint_Loop", "Death01", "Hit_Chest", "Spell_Simple_Enter", "Spell_Simple_Idle_Loop", "Spell_Simple_Shoot", "Walk_Loop"];
+/** What the Eleni can see of the village (set by the game once guards and houses exist). */
+export interface EleniWorld {
+  guards(): Array<{ g: unknown; pos: THREE.Vector3; aggro: number }>;
+  damageGuard(g: unknown, n: number, from: THREE.Vector3): void;
+  /** A house's knot spot, and its guard if one stands. */
+  knot(house: string): { pos: THREE.Vector3; guard: { g: unknown; pos: THREE.Vector3 } | null; up: boolean } | null;
+  damageKnot(house: string, n: number): void;
+  obelisks(): Array<{ pos: THREE.Vector3; active: boolean }>;
+  burnK(): number;
+}
+
+const CLIPS = ["Zombie_Walk_Fwd_Loop", "Zombie_Idle_Loop", "Zombie_Scratch", "Sword_Regular_A", "Hit_Knockback", "Walk_Carry_Loop"];
+const CLIPS1 = ["Jog_Fwd_Loop", "Sprint_Loop", "Death01", "Hit_Chest", "Spell_Simple_Enter", "Spell_Simple_Idle_Loop", "Spell_Simple_Shoot", "Walk_Loop", "Interact"];
 
 let clipMap: Promise<Map<string, THREE.AnimationClip>> | null = null;
 async function eleniClips(renderer: THREE.WebGLRenderer) {
@@ -46,44 +72,22 @@ async function eleniClips(renderer: THREE.WebGLRenderer) {
   return clipMap;
 }
 
-export async function createEleni(renderer: THREE.WebGLRenderer, scene: THREE.Scene, H: (x: number, z: number) => number, colliders: Collider[], line: LinePlay) {
+export async function createEleni(renderer: THREE.WebGLRenderer, scene: THREE.Scene, nav: Nav, line: LinePlay) {
+  const H = nav.H;
   const clips = await eleniClips(renderer);
   // Pre-build one of each so the first spawn does not hitch (gear models load once).
-  const pool: Record<Kind, Figure[]> = { hunter: [], severer: [], whisperer: [] };
+  const pool: Record<Kind, Figure[]> = { hunter: [], severer: [], whisperer: [], thief: [], nestling: [], elite: [] };
   const make = async (k: Kind) => {
-    const f = await createFigure(renderer, clips, BODY[k], true, k as EleniKind);
+    const f = await createFigure(renderer, clips, BODY[k], true, SKIN[k]);
     f.pose(k === "whisperer" ? "Spell_Simple_Idle_Loop" : "Zombie_Idle_Loop", 0);
     f.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = false; });
+    if (k === "elite") f.root.scale.multiplyScalar(1.12);
+    paintObject(f.root, "focal");
     return f;
   };
-  for (const k of ["hunter", "severer", "whisperer"] as Kind[]) pool[k].push(await make(k));
+  for (const k of Object.keys(pool) as Kind[]) pool[k].push(await make(k));
 
-  // Obelisks on the rim (the Eleni's source; Sabotage comes in Phase 2). No point lights (one sun only).
-  for (const [x, z] of layout.obelisks) {
-    const o = obelisk();
-    o.children.filter((c) => (c as THREE.PointLight).isLight).forEach((c) => o.remove(c));
-    o.position.set(x, H(x, z), z);
-    scene.add(o);
-  }
-
-  // Colliders by 16 m cell.
-  const grid = new Map<string, Collider[]>();
-  const cell = (x: number, z: number) => `${Math.floor(x / 16)},${Math.floor(z / 16)}`;
-  for (const c of colliders) {
-    for (let gx = Math.floor((c.x - c.r) / 16); gx <= Math.floor((c.x + c.r) / 16); gx++)
-      for (let gz = Math.floor((c.z - c.r) / 16); gz <= Math.floor((c.z + c.r) / 16); gz++) {
-        const k = `${gx},${gz}`; if (!grid.has(k)) grid.set(k, []); grid.get(k)!.push(c);
-      }
-  }
-  const pushOut = (p: THREE.Vector3, r: number) => {
-    for (const c of grid.get(cell(p.x, p.z)) ?? []) {
-      const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), m = c.r + r;
-      if (d < m && d > 1e-5) { p.x = c.x + (dx / d) * m; p.z = c.z + (dz / d) * m; }
-    }
-  };
-  const blocked = (x: number, z: number, r: number) => (grid.get(cell(x, z)) ?? []).some((c) => Math.hypot(x - c.x, z - c.z) < c.r + r);
-  const inRiver = (x: number, z: number) => { const R = layout.river; return Math.abs(x - (R.x + Math.sin((z / R.wavelength) * Math.PI * 2) * R.meander)) < R.width / 2 + 3; };
-
+  let world: EleniWorld | null = null;
   const list: Eleni[] = [];
   const shots: Shot[] = [];
   const smoke: Array<{ s: THREE.Sprite; t: number }> = [];
@@ -112,51 +116,72 @@ export async function createEleni(renderer: THREE.WebGLRenderer, scene: THREE.Sc
     if (prev && prev !== a) prev.crossFadeTo(a, fade, false);
     e.cur = name;
   };
+  const flat = (a: THREE.Vector3, b: THREE.Vector3) => Math.hypot(a.x - b.x, a.z - b.z);
+  const liveObelisks = () => (world?.obelisks() ?? []).filter((o) => o.active);
+  const nearestObelisk = (p: THREE.Vector3, any = false) => {
+    let best: THREE.Vector3 | null = null, bd = 1e9;
+    for (const o of any ? world?.obelisks() ?? [] : liveObelisks()) { const d = flat(o.pos, p); if (d < bd) { bd = d; best = o.pos; } }
+    return best;
+  };
 
   const api = {
     list, shots,
+    link(w: EleniWorld) { world = w; },
     alive: () => list.filter((e) => e.state !== "dead").length,
-    /** Spawn one near p (Ajire), away from where the camera looks when possible. */
-    async spawn(kind: Kind, p: THREE.Vector3, look: THREE.Vector3) {
-      let best: THREE.Vector3 | null = null, bestScore = -1e9;
-      // Lean toward the nearest obelisk.
-      let ob = layout.obelisks[0], obd = 1e9;
-      for (const o of layout.obelisks) { const d = Math.hypot(o[0] - p.x, o[1] - p.z); if (d < obd) { obd = d; ob = o; } }
-      const obA = Math.atan2(ob[0] - p.x, ob[1] - p.z);
-      for (let i = 0; i < 24; i++) {
-        const a = obA + (Math.random() - 0.5) * 2.6, r = 38 + Math.random() * 12;
-        const x = p.x + Math.sin(a) * r, z = p.z + Math.cos(a) * r;
-        if (Math.hypot(x, z) > 205 || inRiver(x, z) || blocked(x, z, 1.2)) continue;
-        const v = new THREE.Vector3(x - p.x, 0, z - p.z).normalize();
-        const score = -v.dot(new THREE.Vector3(look.x, 0, look.z).normalize()) + Math.random() * 0.3;
-        if (score > bestScore) { bestScore = score; best = new THREE.Vector3(x, H(x, z), z); }
+    /** Can anything rise now (is any obelisk live)? */
+    canSpawn: () => liveObelisks().length > 0,
+    /**
+     * Spawn one: 38–50 m from p (Ajire) toward a live obelisk, away from where the camera looks when possible; right
+     * by the obelisk when he stands close to it. opts.at puts it exactly there (Nestlings under a house).
+     */
+    async spawn(kind: Kind, p: THREE.Vector3, look: THREE.Vector3, opts: { mode?: Mode; house?: string | null; at?: THREE.Vector3 } = {}) {
+      let best: THREE.Vector3 | null = null;
+      if (opts.at) best = opts.at.clone();
+      else {
+        const ob = nearestObelisk(p);
+        if (!ob) return null;
+        const dOb = flat(ob, p);
+        let bestScore = -1e9;
+        const obA = Math.atan2(ob.x - p.x, ob.z - p.z);
+        for (let i = 0; i < 24; i++) {
+          let x: number, z: number;
+          if (dOb < 52) { const a = Math.random() * Math.PI * 2, r = 3 + Math.random() * 5; x = ob.x + Math.sin(a) * r; z = ob.z + Math.cos(a) * r; }
+          else { const a = obA + (Math.random() - 0.5) * 2.2, r = 38 + Math.random() * 12; x = p.x + Math.sin(a) * r; z = p.z + Math.cos(a) * r; }
+          if (!nav.open(x, z, 1.2)) continue;
+          const v = new THREE.Vector3(x - p.x, 0, z - p.z).normalize();
+          const score = -v.dot(new THREE.Vector3(look.x, 0, look.z).normalize()) + Math.random() * 0.3;
+          if (score > bestScore) { bestScore = score; best = new THREE.Vector3(x, H(x, z), z); }
+        }
       }
       if (!best) return null;
       const fig = pool[kind].pop() ?? await make(kind);
       fig.root.visible = true;
       const st = STATS[kind];
       const e: Eleni = { id: nextId++, kind, fig, pos: best, yaw: Math.atan2(p.x - best.x, p.z - best.z), hp: st.hp, max: st.hp, state: "rise", t: 0, cool: 1 + Math.random(),
-        target: null, cutS: -1, actions: new Map(), cur: "", flash: 0, hitT: 0, orb: null };
+        target: null, cutS: -1, actions: new Map(), cur: "", flash: 0, hitT: 0, orb: null,
+        mode: opts.mode ?? (kind === "elite" && opts.house ? "siege" : "free"), house: opts.house ?? null, watchPt: null, stun: 0, slowT: 0, slowK: 1, burnT: 0, carrying: false, foe: null, modeT: 0 };
       fig.mixer.stopAllAction();
       play(e, kind === "whisperer" ? "Spell_Simple_Idle_Loop" : "Zombie_Idle_Loop", 0);
       scene.add(fig.root);
       list.push(e);
-      puff(best.clone().setY(best.y + 0.8), "#6a2a9a", 3.2);
+      puff(best.clone().setY(best.y + 0.8), "#6a2a9a", kind === "nestling" ? 1.6 : 3.2);
       return e;
     },
     /** Damage an Eleni; returns true if it died. */
     damage(e: Eleni, n: number, push?: THREE.Vector3) {
       if (e.state === "dead") return false;
       e.hp -= n; e.flash = 1;
-      if (push) e.pos.addScaledVector(push, 0.25);
+      if (push) { e.pos.addScaledVector(push, 0.25); nav.pushOut(e.pos, STATS[e.kind].r); }
       if (e.hp <= 0) {
         e.state = "dead"; e.t = 0; play(e, "Death01", 0.12, true);
         if (e.orb) { e.orb.removeFromParent(); e.orb = null; }
         return true;
       }
-      if (e.state === "move" && Math.random() < 0.6) { e.hitT = 0.35; play(e, "Hit_Chest", 0.08, true, 1.6); }
+      if (e.state === "move" && n >= 10 && Math.random() < 0.6) { e.hitT = 0.35; play(e, "Hit_Chest", 0.08, true, 1.6); }
       return false;
     },
+    stun(e: Eleni, s: number) { if (e.state === "dead") return; e.stun = Math.max(e.stun, s); if (e.state === "charge" && e.orb) { e.orb.removeFromParent(); e.orb = null; e.state = "move"; } if (e.state === "cut" || e.state === "steal") { e.state = "move"; e.t = 0; } },
+    slow(e: Eleni, k: number, s: number) { e.slowK = Math.min(e.slowK, k); e.slowT = Math.max(e.slowT, s); },
     /** Ray test against the bodies: returns the nearest hit with whether it was the head. */
     raycast(o: THREE.Vector3, d: THREE.Vector3, max: number): { e: Eleni; t: number; head: boolean; p: THREE.Vector3 } | null {
       let best: { e: Eleni; t: number; head: boolean; p: THREE.Vector3 } | null = null;
@@ -164,32 +189,52 @@ export async function createEleni(renderer: THREE.WebGLRenderer, scene: THREE.Sc
       for (const e of list) {
         if (e.state === "dead" || e.state === "rise") continue;
         const s = e.fig.root.scale.x;
-        // Head: a sphere; body: a vertical capsule sampled as spheres.
         const head = tmp.copy(e.pos).setY(e.pos.y + 1.62 * s);
         const hit = (c: THREE.Vector3, r: number) => { const oc = c.clone().sub(o); const tc = oc.dot(d); if (tc < 0 || tc > max) return -1; const d2 = oc.lengthSq() - tc * tc; return d2 < r * r ? tc - Math.sqrt(r * r - d2) : -1; };
-        const th = hit(head.clone(), 0.17 * s);
+        const th = hit(head.clone(), 0.17 * s * (e.kind === "nestling" ? 1.6 : 1));
         if (th > 0 && (!best || th < best.t)) best = { e, t: th, head: true, p: o.clone().addScaledVector(d, th) };
         for (const y of [0.35, 0.75, 1.1, 1.38]) {
-          const tb = hit(new THREE.Vector3(e.pos.x, e.pos.y + y * s, e.pos.z), (y > 1.3 ? 0.25 : 0.32) * s);
+          const tb = hit(new THREE.Vector3(e.pos.x, e.pos.y + y * s, e.pos.z), (y > 1.3 ? 0.25 : 0.32) * s * (e.kind === "nestling" ? 1.5 : 1));
           if (tb > 0 && (!best || tb < best.t - 0.01)) best = { e, t: tb, head: false, p: o.clone().addScaledVector(d, tb) };
         }
       }
       return best;
     },
     /**
-     * Per frame. aj: Ajire's feet; returns what the Eleni did to him (damage hits with their direction) and to the
-     * Line (cuts).
+     * Per frame. aj: Ajire's feet. Returns what the Eleni did: hits on Ajire (with direction), cuts in the Line, deaths,
+     * soul-pieces stolen / escaped with / returned (by house), sparks where the Line burned them.
      */
-    update(dt: number, time: number, aj: THREE.Vector3, ajVulnerable: boolean): { hits: Array<{ dmg: number; from: THREE.Vector3; kind: Kind }>; cuts: number[]; deaths: Eleni[]; cast: boolean } {
+    update(dt: number, time: number, aj: THREE.Vector3, ajVulnerable: boolean) {
       const hits: Array<{ dmg: number; from: THREE.Vector3; kind: Kind }> = [], cuts: number[] = [], deaths: Eleni[] = [];
+      const stolen: string[] = [], escaped: string[] = [], returned: string[] = [], burns: THREE.Vector3[] = [];
       let cast = false;
+      const guards = world?.guards() ?? [];
+      const burnK = world?.burnK() ?? 1;
       for (let i = list.length - 1; i >= 0; i--) {
         const e = list[i];
-        e.t += dt; e.cool -= dt; e.hitT -= dt;
+        e.t += dt; e.cool -= dt; e.hitT -= dt; e.stun -= dt; e.slowT -= dt; e.modeT += dt;
+        if (e.slowT <= 0) e.slowK = 1;
         const st = STATS[e.kind];
         const toA = new THREE.Vector3(aj.x - e.pos.x, 0, aj.z - e.pos.z);
         const dA = toA.length();
-        let move: THREE.Vector3 | null = null, speed = st.speed;
+        let move: THREE.Vector3 | null = null, speed = st.speed * e.slowK;
+        // The Line burns crossers (BRIEF §5 addition): slow and sear while on a lit, healthy stretch.
+        if (e.state !== "dead" && e.state !== "rise" && line.litNear(e.pos, 0.9)) {
+          speed *= 0.5; e.burnT += dt;
+          api.damage(e, 10 * burnK * dt); // a death is reported once, on its first dead frame below
+          if (Math.floor(e.burnT * 6) !== Math.floor((e.burnT - dt) * 6)) burns.push(e.pos.clone().setY(e.pos.y + 0.3));
+        }
+        /** Claw whatever stands at arm's length in front: a guard, or Ajire. */
+        const claw = (target: "ajire" | { g: unknown; pos: THREE.Vector3 }) => {
+          if (target === "ajire") { if (dA < 2.3 && ajVulnerable) hits.push({ dmg: st.dmg, from: e.pos.clone(), kind: e.kind }); }
+          else if (flat(target.pos, e.pos) < 2.4) world?.damageGuard(target.g, st.dmg, e.pos);
+        };
+        // A guard nearer than Ajire draws hunters by its stealth (aggro 0..1).
+        const nearGuard = (r: number) => {
+          let best: { g: unknown; pos: THREE.Vector3 } | null = null, bd = r;
+          for (const g of guards) { const d = flat(g.pos, e.pos) / Math.max(0.05, g.aggro); if (d < bd) { bd = d; best = g; } }
+          return best;
+        };
         if (e.state === "rise") {
           const k = Math.min(1, e.t / 1.2);
           e.fig.root.position.set(e.pos.x, H(e.pos.x, e.pos.z) - 1.9 * (1 - k) * (1 - k), e.pos.z);
@@ -199,13 +244,48 @@ export async function createEleni(renderer: THREE.WebGLRenderer, scene: THREE.Sc
             e.fig.root.position.y -= dt * 1.2;
             if (e.t > 3.4) { scene.remove(e.fig.root); e.fig.root.visible = false; pool[e.kind].push(e.fig); list.splice(i, 1); }
           }
-          if (e.t - dt < 1.0 && e.t >= 1.0) { puff(e.pos.clone().setY(e.pos.y + 0.6), "#3a1050", 2.4); deaths.push(e); }
-        } else if (e.kind === "hunter") {
+          if (e.t - dt < 1.0 && e.t >= 1.0) puff(e.pos.clone().setY(e.pos.y + 0.6), "#3a1050", 2.4);
+          if (e.t - dt <= 0 || e.t === dt) { deaths.push(e); if (e.carrying && e.house) { returned.push(e.house); e.carrying = false; } }
+        } else if (e.stun > 0) {
+          play(e, "Hit_Knockback", 0.1, false, 0.6);
+        } else if (e.mode === "leave") {
+          const ob = nearestObelisk(e.pos, true);
+          if (ob) move = new THREE.Vector3(ob.x - e.pos.x, 0, ob.z - e.pos.z).normalize();
+          if (e.modeT > 9 && dA > 30) { scene.remove(e.fig.root); e.fig.root.visible = false; pool[e.kind].push(e.fig); list.splice(i, 1); continue; }
+        } else if (e.mode === "watch" && e.house) {
+          // Gather round the knot and wait (the game decides when patience runs out).
+          const k = world?.knot(e.house);
+          if (!k || !k.up) e.mode = "free";
+          else {
+            if (!e.watchPt) { const a = Math.random() * Math.PI * 2; e.watchPt = k.pos.clone().add(new THREE.Vector3(Math.sin(a) * 10, 0, Math.cos(a) * 10)); nav.pushOut(e.watchPt, 1); }
+            const to = new THREE.Vector3(e.watchPt.x - e.pos.x, 0, e.watchPt.z - e.pos.z);
+            if (to.length() > 1.0) { move = to.normalize(); speed *= 0.75; }
+            else e.yaw = Math.atan2(k.pos.x - e.pos.x, k.pos.z - e.pos.z);
+            if (dA < 6) e.mode = "free"; // Ajire walks into them: the waiting is over
+          }
+        } else if (e.mode === "siege" && e.house) {
+          // Strike the guard first; only then the knot.
+          const k = world?.knot(e.house);
+          if (!k || !k.up) { e.mode = e.kind === "elite" ? "free" : "leave"; e.modeT = 0; }
+          else {
+            const tgt = k.guard ? k.guard.pos : k.pos;
+            const to = new THREE.Vector3(tgt.x - e.pos.x, 0, tgt.z - e.pos.z), d = to.length();
+            if (e.state === "attack") {
+              if (e.t > 0.45 && e.t - dt <= 0.45) { if (k.guard) claw(k.guard); else if (d < 2.4) world?.damageKnot(e.house, st.dmg * 1.6); }
+              if (e.t > 1.0) { e.state = "move"; e.t = 0; e.cool = 0.4; }
+            } else if (d < 1.8 && e.cool <= 0) { e.state = "attack"; e.t = 0; e.yaw = Math.atan2(to.x, to.z); play(e, e.kind === "elite" ? "Sword_Regular_A" : "Zombie_Scratch", 0.1, true, 1.2); }
+            else if (d > 1.4) move = to.normalize();
+            if (dA < 3.5 && e.kind !== "elite") e.mode = "free";
+          }
+        } else if (e.kind === "hunter" || e.kind === "nestling" || e.kind === "elite") {
+          const g = nearGuard(Math.min(dA, 12));
+          const tPos = g ? g.pos : aj;
+          const to = new THREE.Vector3(tPos.x - e.pos.x, 0, tPos.z - e.pos.z), d = to.length();
           if (e.state === "attack") {
-            if (e.t > 0.45 && e.t - dt <= 0.45 && dA < 2.3 && ajVulnerable) hits.push({ dmg: 11, from: e.pos.clone(), kind: e.kind });
-            if (e.t > 1.0) { e.state = "move"; e.t = 0; e.cool = 0.5; }
-          } else if (dA < 1.7 && e.cool <= 0) { e.state = "attack"; e.t = 0; play(e, "Zombie_Scratch", 0.1, true, 1.3); }
-          else if (dA > 1.4) { move = toA.normalize(); if (dA > 12) speed *= 1.15; }
+            if (e.t > 0.45 && e.t - dt <= 0.45) claw(g ?? "ajire");
+            if (e.t > 1.0) { e.state = "move"; e.t = 0; e.cool = e.kind === "nestling" ? 0.3 : 0.5; }
+          } else if (d < 1.7 && e.cool <= 0) { e.state = "attack"; e.t = 0; e.yaw = Math.atan2(to.x, to.z); play(e, e.kind === "elite" ? "Sword_Regular_A" : "Zombie_Scratch", 0.1, true, e.kind === "nestling" ? 1.7 : 1.3); }
+          else if (d > 1.4) { move = to.normalize(); if (d > 12) speed *= 1.15; }
         } else if (e.kind === "severer") {
           if (e.state === "cut") {
             if (e.t > 2.4) { cuts.push(e.cutS); e.state = "move"; e.t = 0; e.cutS = -1; e.cool = 6; }
@@ -216,20 +296,38 @@ export async function createEleni(renderer: THREE.WebGLRenderer, scene: THREE.Sc
               const q = line.point(e.cutS), toQ = new THREE.Vector3(q.x - e.pos.x, 0, q.z - e.pos.z), dq = toQ.length();
               if (dq < 1.0) { e.state = "cut"; e.t = 0; play(e, "Sword_Regular_A", 0.15, false, 1.2); e.yaw = Math.atan2(toQ.x, toQ.z); }
               else move = toQ.normalize();
-            } else if (dA < 8) move = toA.normalize().negate(); // nothing to cut: keep away from him
-            else if (dA > 22) move = toA.normalize();
+            } else if (dA < 8) move = toA.clone().normalize().negate();
+            else if (dA > 22) move = toA.clone().normalize();
           }
+        } else if (e.kind === "thief") {
+          const k = e.house ? world?.knot(e.house) : null;
+          if (e.state === "steal") {
+            if (!k || !k.up) { e.state = "move"; e.t = 0; e.house = null; }
+            else if (e.t > 2.5) { e.state = "move"; e.t = 0; e.carrying = true; stolen.push(e.house!); play(e, "Walk_Carry_Loop", 0.2); }
+          } else if (e.carrying) {
+            const ob = nearestObelisk(e.pos) ?? nearestObelisk(e.pos, true);
+            if (ob) {
+              const to = new THREE.Vector3(ob.x - e.pos.x, 0, ob.z - e.pos.z);
+              if (to.length() < 3.2) { escaped.push(e.house!); puff(e.pos.clone().setY(e.pos.y + 1), "#6a2a9a", 3); scene.remove(e.fig.root); e.fig.root.visible = false; pool[e.kind].push(e.fig); list.splice(i, 1); continue; }
+              move = to.normalize(); speed *= 1.12;
+            }
+          } else if (k && k.up) {
+            const to = new THREE.Vector3(k.pos.x - e.pos.x, 0, k.pos.z - e.pos.z);
+            if (to.length() < 1.6) { e.state = "steal"; e.t = 0; e.yaw = Math.atan2(to.x, to.z); play(e, "Interact", 0.15, false, 0.8); }
+            else move = to.normalize();
+          } else if (dA > 2) move = toA.clone().normalize(); // nothing left to steal: it turns on him
         } else if (e.kind === "whisperer") {
           if (e.state === "charge") {
-            e.yaw = Math.atan2(toA.x, toA.z);
+            const g = e.foe as { g: unknown; pos: THREE.Vector3 } | null;
+            const tp = g ? g.pos : aj;
+            e.yaw = Math.atan2(tp.x - e.pos.x, tp.z - e.pos.z);
             if (e.orb) e.orb.scale.setScalar(0.3 + Math.min(1, e.t / 2) * 1.2);
             if (e.t >= 2.0) {
-              // Fire at his chest, leading him a little.
               const from = e.pos.clone().setY(e.pos.y + 1.45);
-              const to = aj.clone().setY(aj.y + 1.1);
+              const to = tp.clone().setY(tp.y + 1.1);
               const v = to.sub(from).normalize().multiplyScalar(17);
               const m = new THREE.Mesh(orbGeo, orbMat); m.position.copy(from); scene.add(m);
-              shots.push({ mesh: m, pos: from, vel: v, life: 3 });
+              shots.push({ mesh: m, pos: from, vel: v, life: 3, atGuard: g?.g ?? null });
               if (e.orb) { e.orb.removeFromParent(); e.orb = null; }
               play(e, "Spell_Simple_Shoot", 0.1, true);
               e.state = "move"; e.t = 0; e.cool = 4 + Math.random() * 2.5;
@@ -239,11 +337,11 @@ export async function createEleni(renderer: THREE.WebGLRenderer, scene: THREE.Sc
             if (!e.target || e.t > 6) {
               e.t = 0;
               let best: THREE.Vector3 | null = null, bs = -1e9;
-              for (let k = 0; k < 16; k++) {
+              for (let k2 = 0; k2 < 16; k2++) {
                 const a = Math.random() * Math.PI * 2, r = 15 + Math.random() * 5;
                 const x = aj.x + Math.sin(a) * r, z = aj.z + Math.cos(a) * r;
-                if (blocked(x, z, 0.8) || inRiver(x, z) || Math.hypot(x, z) > 205) continue;
-                const near = (grid.get(cell(x, z)) ?? []).some((c) => Math.hypot(x - c.x, z - c.z) < c.r + 2.5);
+                if (!nav.open(x, z, 0.8)) continue;
+                const near = nav.near(x, z, 2.5).length > 0;
                 const sc = (near ? 2 : 0) - Math.hypot(x - e.pos.x, z - e.pos.z) * 0.05 + Math.random() * 0.5;
                 if (sc > bs) { bs = sc; best = new THREE.Vector3(x, 0, z); }
               }
@@ -254,6 +352,8 @@ export async function createEleni(renderer: THREE.WebGLRenderer, scene: THREE.Sc
               if (toT.length() > 1.2) move = toT.normalize();
             }
             if (e.cool <= 0 && dA < 26 && dA > 6) {
+              const g = nearGuard(dA * 0.8);
+              e.foe = g && Math.random() < 0.35 ? g : null;
               e.state = "charge"; e.t = 0; cast = true; play(e, "Spell_Simple_Enter", 0.2, true);
               const orb = new THREE.Mesh(orbGeo, orbMat); orb.scale.setScalar(0.3);
               e.fig.bones.hand_r?.add(orb); orb.position.set(0, 0.12, 0); e.orb = orb;
@@ -261,28 +361,27 @@ export async function createEleni(renderer: THREE.WebGLRenderer, scene: THREE.Sc
           }
         }
         // Walk.
-        if (move && e.hitT <= 0 && e.state === "move") {
-          // Keep apart from each other.
+        if (move && e.hitT <= 0 && e.stun <= 0 && e.state === "move") {
           for (const o of list) if (o !== e && o.state !== "dead") { const dx = e.pos.x - o.pos.x, dz = e.pos.z - o.pos.z, d = Math.hypot(dx, dz); if (d < 1.2 && d > 1e-3) move.add(new THREE.Vector3(dx / d, 0, dz / d).multiplyScalar(0.8)); }
           move.normalize();
           e.pos.addScaledVector(move, speed * dt);
-          pushOut(e.pos, st.r);
+          nav.pushOut(e.pos, st.r);
           let dy = Math.atan2(move.x, move.z) - e.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
           e.yaw += dy * Math.min(1, dt * 8);
           if (e.kind === "whisperer") play(e, "Walk_Loop", 0.25, false, 1.1);
-          else if (e.kind === "severer") play(e, "Sprint_Loop", 0.25, false, 0.85);
+          else if (e.kind === "severer" || e.kind === "nestling") play(e, "Sprint_Loop", 0.25, false, e.kind === "nestling" ? 1.3 : 0.85);
+          else if (e.kind === "thief") play(e, e.carrying ? "Walk_Carry_Loop" : "Jog_Fwd_Loop", 0.25, false, e.carrying ? 1.6 : 1.1);
           else play(e, speed > 4 ? "Jog_Fwd_Loop" : "Zombie_Walk_Fwd_Loop", 0.25, false, 1.1);
-        } else if (e.state === "move" && e.hitT <= 0) {
-          if (e.kind === "hunter" && dA < 3) e.yaw = Math.atan2(toA.x, toA.z);
+        } else if (e.state === "move" && e.hitT <= 0 && e.stun <= 0) {
+          if ((e.kind === "hunter" || e.kind === "elite") && dA < 3) e.yaw = Math.atan2(toA.x, toA.z);
           play(e, e.kind === "whisperer" ? "Spell_Simple_Idle_Loop" : "Zombie_Idle_Loop", 0.3);
         }
         if (e.state !== "rise") { e.pos.y = H(e.pos.x, e.pos.z); if (e.state !== "dead" || e.t < 2.2) e.fig.root.position.copy(e.pos); }
         e.fig.root.rotation.y = e.yaw;
-        // Hit flash: violet glow on the cracks.
+        // Hit flash: violet glow on the cracks; burning on the Line glows gold.
         e.flash = Math.max(0, e.flash - dt * 6);
-        const u = e.fig.mat.userData.u as Record<string, THREE.IUniform>;
-        e.fig.mat.emissive.setRGB(0.5 * e.flash, 0.2 * e.flash, 0.9 * e.flash);
-        void u;
+        const burning = e.burnT > 0 && line.litNear(e.pos, 0.9);
+        e.fig.mat.emissive.setRGB(0.5 * e.flash + (burning ? 0.6 : 0), 0.2 * e.flash + (burning ? 0.35 : 0), 0.9 * e.flash);
         e.fig.update(dt, time);
       }
       // Orbs in flight.
@@ -291,7 +390,9 @@ export async function createEleni(renderer: THREE.WebGLRenderer, scene: THREE.Sc
         s.pos.addScaledVector(s.vel, dt); s.mesh.position.copy(s.pos); s.life -= dt;
         const chest = aj.clone().setY(aj.y + 1.1);
         let gone = false;
-        if (s.pos.distanceTo(chest) < 0.65) { if (ajVulnerable) hits.push({ dmg: 18, from: s.pos.clone().sub(s.vel), kind: "whisperer" }); gone = true; }
+        const gHit = s.atGuard ? guards.find((g) => g.g === s.atGuard && s.pos.distanceTo(g.pos.clone().setY(g.pos.y + 1.1)) < 0.8) : null;
+        if (gHit) { world?.damageGuard(gHit.g, 18, s.pos.clone().sub(s.vel)); gone = true; }
+        else if (s.pos.distanceTo(chest) < 0.65) { if (ajVulnerable) hits.push({ dmg: 18, from: s.pos.clone().sub(s.vel), kind: "whisperer" }); gone = true; }
         else if (s.pos.y < H(s.pos.x, s.pos.z) + 0.1 || s.life <= 0) {
           const rs = line.nearestOnRope(s.pos, 1.4);
           if (rs !== null && s.pos.y < H(s.pos.x, s.pos.z) + 0.4) line.scorch(rs);
@@ -305,7 +406,7 @@ export async function createEleni(renderer: THREE.WebGLRenderer, scene: THREE.Sc
         (p.s.material as THREE.SpriteMaterial).opacity = Math.max(0, 0.8 - p.t * 0.9);
         if (p.t > 0.9) { scene.remove(p.s); (p.s.material as THREE.SpriteMaterial).dispose(); smoke.splice(i, 1); }
       }
-      return { hits, cuts, deaths, cast };
+      return { hits, cuts, deaths, cast, stolen, escaped, returned, burns };
     },
     clear() {
       for (const e of list) { scene.remove(e.fig.root); if (e.orb) e.orb.removeFromParent(); pool[e.kind].push(e.fig); }

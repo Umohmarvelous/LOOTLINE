@@ -9,7 +9,8 @@ import { ACHIEVEMENTS, levelOf, saveProfile, saveSettings, type Profile, type Se
 import { LENS_PRESETS } from "./lens";
 
 export type Mode = "reclaim" | "daily" | "endless";
-export interface RunResult { win: boolean; time: number; kills: number; stretches: number; total: number; integrity: number; xp: number; thread: number; reason: string }
+export interface RunResult { win: boolean; time: number; kills: number; stretches: number; total: number; integrity: number; xp: number; thread: number; reason: string;
+  souls?: number; soulsTotal?: number; sealed?: number; houses?: number; guards?: number }
 
 const CSS = `
 :root{--g0:#fff3cf;--g1:#d9bb7a;--g2:#8c6c36;--g3:#33240f;--em:#2fd28a;--em2:#0c5a3a;--ink:#f3e8d2;--dim:#b9a98a;--glass:rgba(14,11,7,.78);
@@ -330,8 +331,9 @@ export function createScreens(o: { input: Input; settings: Settings; profile: Pr
         ["Time", r.time, fmt], ["Stretches bound", r.stretches, (v) => `${Math.round(v)} / ${r.total}`], ["Line whole", r.integrity * 100, (v) => `${Math.round(v)}%`],
         ["Eleni destroyed", r.kills, (v) => `${Math.round(v)}`], ["Thread gathered", r.thread, (v) => `${Math.round(v)}`], ["XP gained", r.xp, (v) => `+${Math.round(v)}`],
       ];
+      if (r.soulsTotal) rows.splice(1, 0, ["Souls safe", r.souls ?? 0, (v) => `${Math.round(v)} / ${r.soulsTotal}`], ["Houses sealed", r.sealed ?? 0, (v) => `${Math.round(v)} / ${r.houses}`], ["Guards set", r.guards ?? 0, (v) => `${Math.round(v)}`]);
       $("r-stats").innerHTML = rows.map(([l], i) => `<div class="stat"><span>${l}</span><b data-i="${i}">0</b></div>`).join("") +
-        `<div class="stat"><span>Souls saved · Houses sealed · Echo</span><b>— · — · —</b></div>`;
+        `<div class="stat"><span>Echo</span><b>—</b></div>`;
       const t0 = performance.now();
       const tick = () => {
         const k = Math.min(1, (performance.now() - t0) / 1400), e = 1 - Math.pow(1 - k, 3);

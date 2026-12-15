@@ -15,7 +15,11 @@ import { createLens } from "./lens";
 import { createHealthOverlay } from "../fx/health";
 import { createHud } from "./hud";
 import { createLinePlay, type LinePlay, type Stretch, type Wound } from "./lineplay";
-import { createEleni, type Kind, type Eleni } from "./enemies";
+import { createEleni, NAMES, type Kind, type Eleni } from "./enemies";
+import { createNav } from "./nav";
+import { createDepth } from "./depth";
+import { GUARDS } from "./guards";
+import type { GuardKind } from "../fx/figures";
 import { createScreens, type RunResult } from "./screens";
 import { loadSettings, loadProfile, saveProfile, levelOf, type Settings } from "./settings";
 import { createAudio } from "./audio";
@@ -53,7 +57,8 @@ export async function start(p: URLSearchParams): Promise<void> {
   stage = "The Eleni stir";
   // The Eleni hold this proxy, so a new run's Line is the one they see.
   const lineProxy = new Proxy({} as LinePlay, { get: (_t, k) => (line as unknown as Record<string | symbol, unknown>)[k] });
-  const eleni = await createEleni(renderer, world.scene, H, colliders, lineProxy);
+  const nav = createNav(H, colliders);
+  const eleni = await createEleni(renderer, world.scene, nav, lineProxy);
   const hud = createHud("herald");
   hud.show(false);
   const lens = createLens(camera, { hfov: settings.hfov, edgeWarp: settings.edgeWarp });
@@ -150,17 +155,32 @@ export async function start(p: URLSearchParams): Promise<void> {
     feed: [] as Array<{ text: string; t: number }>, dmgNums: [] as Array<{ el: HTMLElement; t: number; p: THREE.Vector3 }>, hitMarkT: 0, shake: 0, beatPrev: 0,
   };
   let aimK = 0, lastPrompts = "", lastFeed = "";
-  const say = (id: string, line: string, who = "Griot") => {
+  let subT = 0;
+  const say = (id: string, line: string, who = "Griot", fake = false) => {
     if (run.said.has(id)) return; run.said.add(id);
     if (!settings.subtitles) return;
-    hud.subtitle(who, line);
-    setTimeout(() => { hud.subtitle(null); }, 5200);
+    hud.subtitle(who, line, fake);
+    const my = ++subT;
+    setTimeout(() => { if (my === subT) hud.subtitle(null); }, 5200);
   };
+  const feed = (text: string) => { run.feed.unshift({ text, t: 0 }); run.feed = run.feed.slice(0, 4); };
   const toast = (title: string, sub = "") => { hud.toast(title, sub); setTimeout(() => hud.toast(null), 2600); };
   const unlock = (id: string) => { if (!profile.achievements.includes(id)) { profile.achievements.push(id); saveProfile(profile); toast("Achievement", id.replace(/-/g, " ")); } };
 
+  // ---- Phase 2: houses, knots, guards, obelisks, Threat Sense, top-down (src/game/depth.ts) ----
+  stage = "The guards wake";
+  const depth = await createDepth({
+    renderer, scene: world.scene, camera, nav, line: () => line, eleni, hud, audio, input, settings, pos, player, ctl,
+    grade: world.post.grade as unknown as { uniforms: Record<string, THREE.IUniform> }, atmos: world.post.atmos as unknown as { mat: THREE.ShaderMaterial }, run,
+    say, toast, feed, unlock,
+    heal: (n) => { if (run.hp <= 0) return; run.hp = Math.min(100, run.hp + n); hud.setHealth(run.hp, 0); },
+    shake: (k) => { run.shake = Math.max(run.shake, k); },
+    onKill: (e, by) => onKill(e, false, by),
+  });
+
   const newRun = () => {
     eleni.clear();
+    depth.reset();
     line.dispose();
     line = createLinePlay(world.scene, H, world.village?.doors ?? [], colliders);
     Object.assign(run, { t: 0, hp: 100, lastHurt: -99, mag: MAG, reserve: 72, reloadT: -1, fireCd: 0, sinceShot: 99, kills: 0, thread: 0, bound: 0, hold: 0, binding: null, bindT: 0,
@@ -207,13 +227,14 @@ export async function start(p: URLSearchParams): Promise<void> {
   const toMenu = () => { state = "menu"; screens.pause(false); screens.hideResults(); hud.show(false); input.unlock(); arrow.visible = false; newRun(); screens.menu(true); audio.music("menu"); };
   const finish = (win: boolean, reason: string) => {
     state = "results"; input.unlock(); hud.show(false); arrow.visible = false;
-    const xp = run.kills * 10 + run.bound * 25 + (win ? 500 : 0);
+    const dr = depth.results();
+    const xp = run.kills * 10 + run.bound * 25 + dr.souls * 5 + dr.sealed * 20 + (win ? 500 : 0);
     profile.runs++; profile.kills += run.kills; profile.restored += run.bound; profile.xp += xp;
     if (win) { profile.wins++; if (!profile.bestTime || run.t < profile.bestTime) profile.bestTime = run.t; unlock("keeper"); }
     if (profile.kills >= 100) unlock("hundred");
     saveProfile(profile);
     audio.music(win ? "victory" : "defeat");
-    const r: RunResult = { win, time: run.t, kills: run.kills, stretches: run.bound, total: line.stretches.length, integrity: line.integrity(), xp, thread: run.thread, reason };
+    const r: RunResult = { win, time: run.t, kills: run.kills, stretches: run.bound, total: line.stretches.length, integrity: line.integrity(), xp, thread: run.thread, reason, ...dr };
     screens.results(r);
   };
   screens.on("start", () => { newRun(); play(); });
@@ -257,7 +278,8 @@ export async function start(p: URLSearchParams): Promise<void> {
     let end: THREE.Vector3;
     if (hitE && (tg < 0 || hitE.t < tg)) {
       end = hitE.p;
-      const dmg = hitE.head ? 85 : 34;
+      const pw = depth.power();
+      const dmg = Math.round((hitE.head ? 85 * depth.mods.head : 34) * pw.damage);
       const died = eleni.damage(hitE.e, dmg, dir.clone().setY(0).normalize());
       audio.hitEnemy(hitE.head);
       spark(end, "#b46bff", hitE.head ? 9 : 5, 0.14);
@@ -279,10 +301,12 @@ export async function start(p: URLSearchParams): Promise<void> {
     if (run.reloadT >= 0 || run.reserve <= 0 || run.mag >= MAG) return;
     run.reloadT = 0; player.act("reload"); audio.reload();
   };
-  const onKill = (e: Eleni, blade: boolean) => {
+  const onKill = (e: Eleni, blade: boolean, by: GuardKind | "line" | null = null) => {
+    if (e.credited) return;
+    e.credited = true;
     run.kills++; audio.enemyDeath();
-    const name = { hunter: "Hunter", severer: "Severer", whisperer: "Whisperer" }[e.kind];
-    run.feed.unshift({ text: `${blade ? "🗡" : "✦"} ${name} destroyed`, t: 0 }); run.feed = run.feed.slice(0, 4);
+    const name = NAMES[e.kind];
+    feed(by === "line" ? `✦ ${name} burned by the Line` : by ? `◆ ${GUARDS[by].name} ended a ${name}` : `${blade ? "🗡" : "✦"} ${name} destroyed`);
     if (!run.firstKill) { run.firstKill = true; unlock("first-blood"); say("kill1", "Good. Watch the Thread: it runs along a lit rope to your feet."); }
     if (blade) unlock("blade");
     if (e.kind === "whisperer") unlock("silence");
@@ -291,6 +315,7 @@ export async function start(p: URLSearchParams): Promise<void> {
   };
   const hurt = (dmg: number, from: THREE.Vector3) => {
     if (state !== "play") return;
+    dmg *= depth.starving ? 1.25 : 1;
     run.hp = Math.max(0, run.hp - dmg); run.lastHurt = run.t; run.untouched = 0;
     // Where the hit came from, on screen.
     const d = from.clone().sub(camera.position); d.y = 0; d.normalize();
@@ -310,7 +335,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     run.spawnCd -= dt;
     const alive = eleni.alive();
     const cap = Math.min(12, 2 + Math.floor(run.t / 40));
-    if (run.spawnCd > 0 || alive >= cap) return;
+    if (run.spawnCd > 0 || alive >= cap || !eleni.canSpawn()) return;
     let kind: Kind = "hunter";
     if (run.t > 24 && !run.firstCut && !eleni.list.some((e) => e.kind === "severer")) kind = "severer";
     else { const r = Math.random(); kind = r < 0.5 ? "hunter" : r < 0.78 || run.t < 80 ? "severer" : "whisperer"; if (run.t < 20) kind = "hunter"; }
@@ -334,7 +359,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     camDist += (d - camDist) * Math.min(1, dt * (d < camDist ? 20 : 4));
     if (v.dist === 0) camDist = 0;
     want.copy(v.target).addScaledVector(v.look, -camDist);
-    want.y = Math.max(want.y, H(want.x, want.z) + 0.3, water + 0.3);
+    want.y = Math.max(want.y, H(want.x, want.z) + 0.3, inRiver(want.x, want.z) ? water + 0.3 : -1e9); // the water only clamps over the river
     // Mending: the camera swings low and close beside his hands, so the knot is seen being tied (owner, 14 Dec).
     const mendingNow = !!run.mending || player.action === "drag";
     mendBlend += ((mendingNow ? 1 : 0) - mendBlend) * Math.min(1, dt * 3.5);
@@ -360,13 +385,13 @@ export async function start(p: URLSearchParams): Promise<void> {
     const sens = SENS * settings.sens * (1 - aimK * 0.35);
     ctl.aim(dx, dy * (settings.invertY ? -1 : 1), sens);
     refreshNear();
-    const busy = player.action === "repair" || player.action === "drag" || player.action === "knot" || player.action === "dead";
+    let busy = player.action === "repair" || player.action === "drag" || player.action === "knot" || player.action === "dead";
     const aiming = input.down("aim") && !busy && player.action !== "melee";
     aimK += ((aiming ? 1 : 0) - aimK) * Math.min(1, dt * 14);
     ctl.combat = (aiming || run.sinceShot < 1.5 || run.reloadT >= 0) && !busy;
     ctl.ads = aimK;
     ctl.free = !busy;
-    ctl.speedK = player.action === "melee" ? 0.5 : 1;
+    ctl.speedK = (player.action === "melee" ? 0.5 : 1) * depth.power().speed;
     pose = ctl.update(input, dt);
     if (pose.roll >= 0 && pose.roll < 0.1 && player.action !== "roll") { player.act("roll"); audio.swish(); }
 
@@ -374,7 +399,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     if (input.down("shoot") && !busy && player.action !== "melee" && player.action !== "roll" && run.reloadT < 0 && run.fireCd <= 0 && state === "play") {
       if (run.mag > 0) fire(); else { audio.dry(); run.fireCd = 0.3; startReload(); }
     }
-    if (run.reloadT >= 0) { run.reloadT += dt; if (run.reloadT > 1.35) { const n = Math.min(MAG - run.mag, run.reserve); run.mag += n; run.reserve -= n; run.reloadT = -1; } }
+    if (run.reloadT >= 0) { run.reloadT += dt; if (run.reloadT > 1.35 * depth.mods.reload) { const n = Math.min(MAG - run.mag, run.reserve); run.mag += n; run.reserve -= n; run.reloadT = -1; } }
     if (input.hit("melee") && !busy && player.action !== "melee") { player.act("melee"); run.meleeT = 0; run.meleeHit = false; audio.swish(); }
     if (run.meleeT >= 0) {
       run.meleeT += dt;
@@ -385,7 +410,7 @@ export async function start(p: URLSearchParams): Promise<void> {
           if (e.state === "dead" || e.state === "rise") continue;
           const to = e.pos.clone().sub(pos); to.y = 0; const d = to.length();
           if (d < 2.5 && to.normalize().dot(f) > 0.35) {
-            const died = eleni.damage(e, 75, f); audio.hitEnemy(false); spark(e.pos.clone().setY(e.pos.y + 1.1), "#ffcf7a", 7, 0.13);
+            const died = eleni.damage(e, Math.round(75 * depth.power().damage), f); audio.hitEnemy(false); spark(e.pos.clone().setY(e.pos.y + 1.1), "#ffcf7a", 7, 0.13);
             run.hitMarkT = 0.12; hud.hitMarker(true);
             if (died) onKill(e, true);
           }
@@ -394,8 +419,11 @@ export async function start(p: URLSearchParams): Promise<void> {
       if (run.meleeT > 0.7) run.meleeT = -1;
     }
 
+    // Phase 2: knots, guards, Sabotage, Threat Sense, pickers (they may take [E] or start a knot).
+    const dres = depth.update(dt, busy, state === "play");
+    busy = player.action === "repair" || player.action === "drag" || player.action === "knot" || player.action === "dead";
     // The Line: bind (hold E), mend (R), Final Knot (E at the Well).
-    const prompts: Array<[string, string, boolean?]> = [];
+    const prompts: Array<[string, string, boolean?]> = [...dres.prompts];
     const st = !busy ? line.stretchNear(pos) : null;
     const wound = !busy ? line.woundNear(pos) : null;
     const [wx, wz] = layout.deepWell;
@@ -403,7 +431,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     const kInteract = keyName(settings.binds.interact), kRepair = keyName(settings.binds.repair);
     if (st) {
       prompts.push([kInteract, "Drag Line", true]);
-      if (input.down("interact")) {
+      if (input.down("interact") && !dres.usedE) {
         run.hold += dt;
         if (run.hold > 0.45) { run.hold = 0; run.binding = st; line.bind(st); player.act("drag"); audio.bind(); ctl.facing = Math.atan2(st.shifted[0].x - pos.x, st.shifted[0].z - pos.z); }
       } else run.hold = Math.max(0, run.hold - dt * 2);
@@ -413,15 +441,17 @@ export async function start(p: URLSearchParams): Promise<void> {
       if (input.hit("repair")) { run.mending = wound; run.mendT = 0; player.act("repair"); const q = line.point(wound.s); ctl.facing = Math.atan2(q.x - pos.x, q.z - pos.z); }
     } else if (input.hit("reload")) startReload();
     if (atWell && line.allBound() && line.wounds.length === 0 && !busy) {
-      prompts.push([kInteract, "Tie the Final Knot"]);
-      if (input.hit("interact")) { player.act("knot"); run.knotT = 0; audio.knot(); }
+      const gate = depth.canFinal();
+      if (gate.ok) { prompts.push([kInteract, "Tie the Final Knot"]); if (input.hit("interact") && !dres.usedE) { player.act("knot"); run.knotT = 0; audio.knot(); } }
+      else prompts.push(["…", gate.why]);
     }
     if (run.knotT >= 0) { run.knotT += dt; if (run.knotT > 1.6) { run.knotT = -1; run.won = true; finish(true, "The Line runs whole from your hut through the Acacia to the Deep Well."); return; } }
     if (run.mending) {
       run.mendT += dt;
       if (Math.floor(run.mendT * 6) !== Math.floor((run.mendT - dt) * 6)) audio.mendTick();
-      line.mend(run.mending, Math.min(1, run.mendT / 2.2));
-      if (run.mendT >= 2.2) { run.mending = null; player.act("none"); audio.bind(); toast("Line mended"); unlock("mender"); }
+      const mendDur = 2.2 * depth.mods.repair;
+      line.mend(run.mending, Math.min(1, run.mendT / mendDur));
+      if (run.mendT >= mendDur) { run.mending = null; player.act("none"); audio.bind(); toast("Line mended"); unlock("mender"); }
     }
     const pk = JSON.stringify(prompts);
     if (pk !== lastPrompts) { lastPrompts = pk; hud.prompts(prompts, (k) => { const a = k === kRepair ? settings.binds.repair : settings.binds.interact; input.set(a, true); setTimeout(() => input.set(a, false), 600); }); }
@@ -436,7 +466,11 @@ export async function start(p: URLSearchParams): Promise<void> {
       line.cut(s); audio.cut(); toast("The Line is cut", `${kRepair}: repair it`);
       if (!run.firstCut) { run.firstCut = true; say("cut1", `They cut it! Kneel by the cut and press ${kRepair}. Your mother's knot still lives in your hands.`); }
     }
-    for (const e of ev.deaths) line.drop(e.pos, 1);
+    for (const e of ev.deaths) { line.drop(e.pos, 1 + depth.mods.thread); if (!e.credited) onKill(e, false, "line"); }
+    depth.souls(ev.stolen, ev.escaped, ev.returned);
+    for (const b of ev.burns) spark(b, "#ffb347", 2, 0.08);
+    const lostWhy = depth.lost();
+    if (lostWhy && state === "play") { finish(false, lostWhy); return; }
     if (ev.cast) audio.orbCharge();
     line.rope.uniforms.uPulse.value += (2.2 - (line.rope.uniforms.uPulse.value as number)) * Math.min(1, dt * 0.5);
 
@@ -454,7 +488,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     if (line.allBound() && line.wounds.length === 0) say("allbound", "The Line runs whole. Go to the Deep Well and tie the Final Knot.");
 
     // Health: regenerates after 5 s without a hit.
-    if (run.t - run.lastHurt > 5 && run.hp < 100 && run.hp > 0) { run.hp = Math.min(100, run.hp + dt * 9); hud.setHealth(run.hp, 0); }
+    if (run.t - run.lastHurt > depth.mods.regenDelay && run.hp < 100 && run.hp > 0 && !depth.starving) { run.hp = Math.min(100, run.hp + dt * 9 * depth.mods.regen); hud.setHealth(run.hp, 0); }
     overlay.setHealth(run.hp / 100);
     audio.setMuffle(THREE.MathUtils.smoothstep(1 - run.hp / 100, 0.6, 0.98));
     if (run.hp < 35 && overlay.beat < run.beatPrev) audio.heartbeat(1 - run.hp / 35);
@@ -467,6 +501,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     lens.setAim(aiming); lens.setSprint(pose.sprint);
     lens.update(dt);
     placeCamera(dt);
+    if (depth.camera(dt, input.down("topdown") && state === "play")) player.root.visible = true;
     // Music: battle when Eleni are close.
     const closeFoes = eleni.list.some((e) => e.state !== "dead" && e.pos.distanceTo(pos) < 28);
     audio.music(closeFoes ? "battle" : "explore");
@@ -474,14 +509,14 @@ export async function start(p: URLSearchParams): Promise<void> {
 
   const hudFrame = (dt: number) => {
     hud.setStamina(ctl.stamina / 4.5);
-    hud.setVillage(line.integrity());
-    hud.setPlaque(`${run.thread}`, "Thread");
+    depth.hud();
     hud.setAmmo(run.mag, run.reserve, run.reloadT >= 0 ? "Reloading…" : "Pistol");
     const heading = -ctl.viewYaw;
-    const obj = line.objective(pos);
+    const kn = depth.objective(pos);
+    const obj: { p: THREE.Vector3; kind: string } = kn ?? line.objective(pos);
     const bearing = Math.atan2(obj.p.x - pos.x, -(obj.p.z - pos.z));
-    hud.setCompass(heading, [{ yaw: bearing, icon: obj.kind === "well" ? "◈" : obj.kind === "wound" ? "✕" : "◆", color: obj.kind === "wound" ? "#ff6a4a" : "#f2b450" }]);
-    hud.minimap(pos.x, pos.z, heading);
+    hud.setCompass(heading, [{ yaw: bearing, icon: obj.kind === "well" ? "◈" : obj.kind === "wound" ? "✕" : obj.kind === "knot" ? "✦" : "◆", color: obj.kind === "wound" ? "#ff6a4a" : "#f2b450" }, ...depth.compass(heading)]);
+    hud.minimap(pos.x, pos.z, heading, depth.minimapColours());
     // Enemy bars (damaged or close).
     const bars: Array<{ x: number; y: number; hp: number }> = [];
     for (const e of eleni.list) {
@@ -506,7 +541,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     // Nav arrow: ahead of him on the camera's side, pointing at the next objective; hidden when close, aiming or mending.
     const dObj = Math.hypot(obj.p.x - pos.x, obj.p.z - pos.z);
     camera.getWorldDirection(camFwd); camFwd.y = 0; camFwd.normalize(); camRight.set(-camFwd.z, 0, camFwd.x);
-    arrow.visible = dObj > 5 && aimK < 0.3 && !ctl.firstPerson && !run.mending && !run.binding && state === "play";
+    arrow.visible = dObj > 5 && aimK < 0.3 && !ctl.firstPerson && !run.mending && !run.binding && state === "play" && depth.topK < 0.05;
     if (arrow.visible) {
       const ap = pos.clone().addScaledVector(camFwd, 2.4).addScaledVector(camRight, -0.7);
       ap.y = H(ap.x, ap.z) + 1.3 + Math.sin(run.t * 4) * 0.04;
@@ -555,7 +590,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     fps += (1000 / Math.max(now - prevFrame, 1) - fps) * 0.05; // real frame rate (dt itself is clamped)
     prevFrame = now;
     const t = (now - t0) / 1000;
-    if (state === "play") { update(dt); hudFrame(dt); }
+    if (state === "play") { update(dt * depth.timeScale); hudFrame(dt); }
     else if (state === "dying") {
       run.deadT += dt;
       player.update(dt, { speed: 0, stance: 0, air: false, slide: -1, sprint: false, moveAngle: 0, aim: 0, pitch: 0 });
@@ -602,5 +637,17 @@ export async function start(p: URLSearchParams): Promise<void> {
     setState: (s: State) => { state = s; },
     hpSet: (n: number) => { run.hp = n; hud.setHealth(n, 0); },
     screens,
+    depth: () => depth.info(),
+    starve: () => depth.forceStarve(),
+    cam: () => ({ p: camera.position.toArray().map((v) => +v.toFixed(2)), d: camera.getWorldDirection(new THREE.Vector3()).toArray().map((v) => +v.toFixed(2)), dist: +camDist.toFixed(2), facing: +ctl.facing.toFixed(2), y: +pos.y.toFixed(2) }),
+    giveThread: (n: number) => { run.thread += n; },
+    /** Bind every stretch at once (tests: lights every door). */
+    bindAll: () => { for (const st of line.stretches) if (st.state === "shifted") line.bind(st); },
+    house: (id: string) => { const h = depth.houses.get(id); return h ? { x: h.spot.x, z: h.spot.z, state: h.state, face: h.face, guard: h.guard?.kind ?? null } : null; },
+    summon: (k: GuardKind, id: string) => { const h = depth.houses.get(id); if (!h) return false; const g = depth.guards.summon(k, h.id, h.spot, h.face); if (g) h.guard = g; return !!g; },
+    seal: (id: string) => { const h = depth.houses.get(id); if (h) depth.houses.tie(h, run.t); },
+    burst: (k: GuardKind) => { const g = depth.guards.list.find((q) => q.kind === k); if (g) depth.fx.burst(k, g.pos); },
+    obelisk: (i: number) => { const o = depth.obelisks.list[i]; return o ? { x: o.pos.x, z: o.pos.z, active: o.active } : null; },
+    spawnOpt: (k: Kind, x: number, z: number, house?: string, mode?: "free" | "watch" | "siege") => eleni.spawn(k, pos, new THREE.Vector3(0, 0, 1), { at: new THREE.Vector3(x, H(x, z), z), house: house ?? null, mode }),
   };
 }

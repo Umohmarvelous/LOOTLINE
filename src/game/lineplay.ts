@@ -64,6 +64,11 @@ export function createLinePlay(scene: THREE.Scene, H: (x: number, z: number) => 
   legS[0] = 0; legS[legS.length - 1] = L;
   const legOf = (s: number) => { for (let i = 0; i < legS.length - 1; i++) if (s < legS[i + 1]) return i; return legS.length - 2; };
   const P = (s: number, out = new THREE.Vector3()) => rope.curve.getPointAt(THREE.MathUtils.clamp(s / L, 0, 1), out);
+  // Rope points by 6 m cell, for quick "is a lit stretch here?" tests (the Line burns Eleni that cross it).
+  const GRID = 6, pgrid = new Map<string, number[]>();
+  for (let i = 0; i < pts.length; i++) { const k = `${Math.floor(pts[i].x / GRID)},${Math.floor(pts[i].z / GRID)}`; let a = pgrid.get(k); if (!a) pgrid.set(k, (a = [])); a.push(i); }
+  /** Door spots along the Line (layout.linePath order): node index, id, position and arc length. */
+  const nodeInfo = layout.linePath.map((id, i) => ({ i, id, x: nodes[i][0], z: nodes[i][1], s: legS[i] }));
 
   // ---- state along the rope ----
   const health = new Float32Array(N).fill(DIM), shown = new Uint8Array(N).fill(1), hot = new Float32Array(N);
@@ -157,7 +162,24 @@ export function createLinePlay(scene: THREE.Scene, H: (x: number, z: number) => 
   };
 
   const api = {
-    rope, stretches, wounds, orbs, length: L, legs: legS, point: P,
+    rope, stretches, wounds, orbs, length: L, legs: legS, point: P, nodes: nodeInfo,
+    /** Is the leg after node i bound (its shifted stretch dragged home)? */
+    legBound: (leg: number) => isBound(leg),
+    /** A lit, healthy stretch of rope within r of p (cheap: 6 m cells). */
+    litNear(p: THREE.Vector3, r: number): boolean {
+      const r2 = r * r;
+      for (let gx = Math.floor((p.x - r) / GRID); gx <= Math.floor((p.x + r) / GRID); gx++)
+        for (let gz = Math.floor((p.z - r) / GRID); gz <= Math.floor((p.z + r) / GRID); gz++)
+          for (const i of pgrid.get(`${gx},${gz}`) ?? []) {
+            const q = pts[i];
+            if ((q.x - p.x) ** 2 + (q.z - p.z) ** 2 < r2) { const t = ti(cum[i] * k3); if (shown[t] && health[t] > 0.6) return true; }
+          }
+      return false;
+    },
+    /** Is the rope lit at (or within a metre and a half of) s? For tying a knot at a door. */
+    litAround: (s: number) => [s, s - 1.5, s + 1.5, s - 3, s + 3].some((q) => q >= 0 && q <= L && shown[ti(q)] === 1 && health[ti(q)] > 0.6),
+    /** The starving Line (BRIEF §5): 0 fed, 1 starving. Its glyphs dim and slow. */
+    setStarve(k: number) { rope.uniforms.uGain.value = 5.0 - 2.8 * k; },
     /** 0..1: how much of the Line is on its path, lit and whole. */
     integrity() {
       let ok = 0; for (let i = 0; i < N; i += 4) if (shown[i] && health[i] > 0.6) ok++;

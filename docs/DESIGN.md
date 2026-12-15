@@ -106,6 +106,64 @@ grain, pixel ratio capped at 1.5. The rim light adds no draw calls.
 - **Sound:** the owner's tracks by state (menu, explore, battle near Eleni, victory, defeat), streamed as 80 kbps AAC
   (4.8 MB); effects made in WebAudio; a heartbeat below 35% and the world muffled toward 450 Hz near death.
 
+## Phase 2: depth (built 15 Dec)
+
+Owner's go (15 Dec): "yes proceed with phase 2", with the Mythic guard prompt (all guards dressed as African warriors,
+light enough for the web, with images); later: no female warrior from the old game; and the High-Contrast Painted
+Surfaces on every model. Code: `src/game/depth.ts` runs the systems below; `houses.ts`, `guards.ts`, `obelisks.ts`,
+`threat.ts`, `nav.ts`; effects in `src/fx/mythic.ts`; the painted pass in `src/render/painted.ts`.
+
+- **Houses and souls:** the 22 houses hold 74 souls (Royal and Elder/Priest 4, Common 3). HUD "Souls safe X / 74".
+  Valin's three dim knots (Common 6, Elder 3, Common 4) hold 10 souls at the start and count toward power; they wake to
+  full strength when every leg from the Acacia to them is bound.
+- **Knots:** [E] at a door once the Line reaching it is lit: Common 1 Thread, Elder/Priest 2, Royal 3; Ajire kneels and
+  ties it (1.4 s): heartbeat, a gold ring and a light pillar, the mark above the door lights (crown, staff, clay pot).
+  A knot breaks only after its guard falls. Broken: crying underground, Griot's whisper, black on the map; re-tie for
+  double Thread, and Ajire is weakened for 30 s (damage ×0.7, speed ×0.9).
+- **Watching Eleni:** at an unguarded knot, 2 Hunters (3 at a Royal house) gather 10 m off and wait. Tie another knot
+  and they drift away; leave them 45 s and they besiege it; set a guard and they turn on the guard.
+- **Guards** (`[Q]` at a sealed knot, cards with Strength / Stealth / Endurance / Vigilance, keys 1–5; time slows to
+  30% while the cards are up): Askari 1 Thread (up to 3), Nyati 3, Mganga 5, Ngome 4, Nyota 8 (once a run, at a Royal
+  knot, unlocked by the 7th knot). Health = 80 + 50 × Endurance, damage = 10 + 8 × Strength, sight = 10 + 4 × Vigilance m,
+  Stealth lowers how readily the Eleni pick them. Chess moves on a 2.6 m tile: see `src/game/guards.ts` and the
+  Mythic Profiles in `docs/specs/mythic_guards.md`.
+- **Mythic look:** each guard is the African Warrior (the same CC BY body as Ajire) with its own element skin, palette,
+  glyph light, aura, trails, kill and spawn effects and a Mythic Burst on its ability: Askari Òṣùpá (moon and shadow),
+  Nyati Ṣàngó's Thunder Buffalo (lightning), Mganga Aido-Hwedo's Tide-Priest (water), Ngome the Granite King (stone),
+  Nyota Ìràwọ̀ the Sun-Crowned (sun). About 3 draw calls and 9–11k triangles per guard up close; one draw for all auras.
+- **Waking Cost:** Common: +2 Thread, 2 Nestlings wake under the house. Elder/Priest: repairs 15% faster, and Majan sends
+  a Nyati hunter (320 health) to besiege that house. Royal: +10% damage each, crying for 10 s, the screen shakes, an
+  obelisk rises 26–34 m out from the house. The 7th knot: Nyota unlocked, and 16 s later a false Griot whisper
+  (violet, glitching) sends Ajire to the Well; the real Griot corrects it.
+- **Power by knots** (dim knots count): 0 → speed ×0.85, damage ×0.5, darker edges and a drained grade, stumbles when
+  sprinting; 3 → normal; 7 → speed ×1.1, damage ×1.2, the Line heals a scorch every 25 s; 12+ → speed ×1.15, damage
+  ×1.3, double sprint, longer rolls, and Ajire glows: gold glyphs light on his arms.
+- **The starving Line:** no knot for 3 minutes (a warning at 2.5, or at 2 m 10 s once an Elder knot is tied): its glyphs
+  dim, a dark violet fog creeps in, the picture drains and closes in, health stops returning, hits land 25% harder, and
+  every 20 s a lit stretch nearby scorches. A knot feeds it.
+- **Mother's Lessons:** pick 1 of 3 at each knot (12 in all, each once a run): Grip, Eye, Rage, Hum, Stride, Patience,
+  Shield, Harvest, Fire, Breath, Lullaby, Aim.
+- **The Line burns crossers:** an Eleni on a lit, healthy stretch is slowed by half and burns (10/s; ×2 with Mother's
+  Fire); its cracks glow gold. Kills by the Line are credited ("Hunter burned by the Line").
+- **Obelisks and Sabotage:** five obelisks (moved in to 172 m: the layout had them past the walkable rim). The Eleni rise
+  only on the side of a live one. [Hold X] beside one for 1.2 s: silenced for 60 s, glyphs dull gold.
+- **Soul Thieves:** from 75 s once a house is sealed, at most two; they pick sealed houses (Royal and Elder first,
+  unguarded first), take a soul-piece in 2.5 s and run for the nearest live obelisk with a gold marker on the compass.
+  Killed: the piece goes home. Escaped: that family is lost this run. The Nyati hunts them first.
+- **Threat Sense** ([T]; BRIEF says C, but C crouches in the owner's scheme): 5 s of red chevron lanes on the ground,
+  every Eleni's next move (a thief's path gold), 17 s to recharge. Never pauses.
+- **Top-down** (hold Tab): the camera lifts over the village; knots ring gold, flickering red, black or grey; guards in
+  their colours, Eleni red, thieves blinking gold, obelisks violet or dull gold, Ajire white.
+- **Win (BRIEF §8):** every house sealed, the Line whole from the hut through the Acacia to the Well with the Final
+  Knot tied, more than half the souls safe, a guard standing or the Line whole at the Well.
+  **Lose:** Ajire dies; every sealed house falls; half the souls are lost; five open cuts for 45 s.
+- **High-Contrast Painted Surfaces** (owner, 15 Dec, `src/render/painted.ts`): every lit material gets one chained
+  shader patch on its final albedo: each texel against a blurred read of its own texture (cracks, mortar, seams and
+  scratches sink, worn edges lift), deeper painted crevices, an S-curve on value, the world muted a little and
+  characters' outfits lifted (energy trails, loot and glyphs are emissive and keep full colour), crisper highlights on
+  smooth surfaces. No outlines. `?paint=0` shows the game without it. The owner's full prompt was not found on the plan
+  page; this follows the excerpt they sent and BRIEF §10.
+
 ## World notes for the next build (owner, 14 Dec)
 
 - **Grass:** use the grass from the owner's GLB exactly as modelled, each blade standing where it stands (no star-shaped

@@ -60,4 +60,10 @@ export const ACHIEVEMENTS: Array<{ id: string; name: string; text: string }> = [
   { id: "keeper", name: "The Last Line-Keeper", text: "Restore the whole Line and tie the Final Knot." },
   { id: "untouched", name: "Untouched", text: "Restore five stretches without taking a hit." },
   { id: "hundred", name: "Cleansed", text: "Destroy 100 Eleni across all runs." },
+  { id: "first-knot", name: "Keeper's Knot", text: "Tie your first knot and seal a house." },
+  { id: "first-guard", name: "The First Piece", text: "Set a guard at a knot." },
+  { id: "full-board", name: "Full Board", text: "Set all five kinds of guard in one run." },
+  { id: "saboteur", name: "Silence the Stone", text: "Sabotage an obelisk." },
+  { id: "thief", name: "Not Today", text: "Stop a Soul Thief carrying a soul-piece." },
+  { id: "village", name: "The Village Wakes", text: "Seal every house in one run." },
 ];

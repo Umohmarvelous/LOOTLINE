@@ -5,6 +5,7 @@ const dev = params.get("dev");
 
 if (dev === "design") void import("./dev/design").then((m) => m.start(params));
 else if (dev === "anim") void import("./dev/anim").then((m) => m.start(params));
+else if (dev === "mythic") void import("./dev/mythic").then((m) => m.start(params));
 else if (dev === "studio") void import("./dev/studio").then((m) => m.start(params));
 else if (dev === "grasscard") void import("./dev/grasscard").then((m) => m.start(params));
 else if (dev === "visibility") void import("./dev/visibility").then((m) => m.start(params));
