@@ -338,6 +338,12 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
       list.splice(list.indexOf(g), 1);
       pool[g.kind].push({ root: g.root, mixer: g.mixer, u: g.u, lods: g.lods, tip: g.tip, gripR: g.gripR, gripL: g.gripL });
     },
+    /** Boot warm-up: one pooled body of each kind and a bolt of each kind (added to the scene only while compiling). */
+    warmSet(): THREE.Object3D[] {
+      const out: THREE.Object3D[] = (Object.keys(pool) as GuardKind[]).map((k) => pool[k][0]?.root).filter((r) => !!r) as THREE.Object3D[];
+      for (const [k, m] of Object.entries(boltMat)) out.push(new THREE.Mesh(k === "nyota" ? spearGeo : boltGeo, m));
+      return out;
+    },
     clear() { for (const g of [...list]) api.remove(g); for (const b of bolts) scene.remove(b.mesh); bolts.length = 0; nyotaUsed = false; },
     /**
      * Per frame. foes: the Eleni; aj / ajHp: Ajire's feet and health; cam: the camera (for detail levels and aura size).

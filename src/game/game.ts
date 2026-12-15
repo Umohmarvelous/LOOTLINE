@@ -137,10 +137,14 @@ export async function start(p: URLSearchParams): Promise<void> {
     m.visible = false; world.scene.add(m); return { m, t: 0 };
   });
   let tracerI = 0;
+  // Sparks are pooled, never disposed (Phase 4 speed pass): disposing the last one released its shader program, so the
+  // next spark compiled it again mid-fight (a 0.5–1.5 s stall).
   const sparks: Array<{ s: THREE.Sprite; t: number; v: THREE.Vector3 }> = [];
+  const sparkFree: THREE.Sprite[] = [];
   const spark = (p0: THREE.Vector3, col: string, n = 6, size = 0.12) => {
     for (let i = 0; i < n; i++) {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(col).multiplyScalar(2.5), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      const s = sparkFree.pop() ?? new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      (s.material as THREE.SpriteMaterial).color.set(col).multiplyScalar(2.5); (s.material as THREE.SpriteMaterial).opacity = 1;
       s.position.copy(p0); s.scale.setScalar(size * (0.6 + Math.random())); world.scene.add(s);
       sparks.push({ s, t: 0, v: new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.9, Math.random() - 0.5).multiplyScalar(4) });
     }
@@ -707,7 +711,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     for (let i = sparks.length - 1; i >= 0; i--) {
       const s = sparks[i]; s.t += dt; s.v.y -= dt * 9; s.s.position.addScaledVector(s.v, dt);
       (s.s.material as THREE.SpriteMaterial).opacity = Math.max(0, 1 - s.t / 0.35);
-      if (s.t > 0.35) { world.scene.remove(s.s); (s.s.material as THREE.SpriteMaterial).dispose(); sparks.splice(i, 1); }
+      if (s.t > 0.35) { world.scene.remove(s.s); sparkFree.push(s.s); sparks.splice(i, 1); }
     }
   };
 
@@ -771,7 +775,56 @@ export async function start(p: URLSearchParams): Promise<void> {
     world.render(t);
   };
   const capture = p.has("step"); // tests step frames by hand (window.__game.frame)
-  if (!capture) renderer.setAnimationLoop(() => frame());
+  // Crash-proof loop (Phase 4, owner: "sometimes it just crashes and stop playing"): three asks the browser for the
+  // next frame only after this callback returns, so one thrown error used to stop the game for good. Now an error is
+  // logged once (window.__errs, for the checks) and the next frame still comes.
+  const errSeen = new Set<string>();
+  const safeFrame = () => {
+    try { frame(); } catch (e) {
+      const k = String((e as Error)?.stack ?? e).slice(0, 500);
+      if (!errSeen.has(k)) { errSeen.add(k); console.error("[frame]", e); (window as unknown as { __errs: string[] }).__errs = [...errSeen]; }
+    }
+  };
+  if (!capture) renderer.setAnimationLoop(safeFrame);
+  // A lost GPU context (driver reset, memory pressure): three restores it; pause play meanwhile so no fight runs blind.
+  renderer.domElement.addEventListener("webglcontextlost", () => { console.warn("WebGL context lost"); pause(); });
+  renderer.domElement.addEventListener("webglcontextrestored", () => console.warn("WebGL context restored"));
+
+  // ---- warm-up (Phase 4 speed pass): every shader program the game can need is compiled behind the loading screen,
+  // and one frame is drawn with one of each guard and Eleni in view (shadow programs, textures and buffers upload
+  // then). Before this, the first shot, the first of each guard or Eleni, Threat Sense, the top view and the waking
+  // each froze play for 0.5–1.8 s while a program compiled. ----
+  {
+    stage = "Warming up"; screens.progress(0.97, "Warming up…");
+    const set = [...depth.guards.warmSet(), ...eleni.warmSet()];
+    menuFrame(0, 0); camera.updateMatrixWorld();
+    const fwd = camera.getWorldDirection(new THREE.Vector3()), side = new THREE.Vector3().crossVectors(fwd, camera.up).normalize();
+    set.forEach((o, i) => {
+      o.position.copy(camera.position).addScaledVector(fwd, 6 + (i % 3) * 1.5).addScaledVector(side, (i - set.length / 2) * 0.7);
+      o.visible = true; world.scene.add(o);
+    });
+    // Compile into the same target the scene draws into (the post chain's half-float buffer): a program built for the
+    // canvas has another output colour space, so it would not be the one play uses.
+    const rtWas = renderer.getRenderTarget();
+    renderer.setRenderTarget(world.post.composer.readBuffer);
+    try { await renderer.compileAsync(world.scene, camera); } catch (e) { console.warn("warm-up compile", e); }
+    renderer.setRenderTarget(rtWas);
+    // Draw everything once, hidden effects too (Threat lanes, top-view marks, guard and Eleni effects, families, LOD
+    // levels): Chrome on Metal builds each program's GPU pipeline on its first real draw, which stalled play just the
+    // same. Behind the loading screen, then every object goes back as it was.
+    world.update(0);
+    const shown: THREE.Object3D[] = [], unculled: THREE.Object3D[] = [];
+    world.scene.traverse((o) => {
+      if (!o.visible) { o.visible = true; shown.push(o); }
+      const d = o as THREE.Mesh;
+      if ((d.isMesh || (o as THREE.Points).isPoints || (o as THREE.Sprite).isSprite) && o.frustumCulled) { o.frustumCulled = false; unculled.push(o); }
+    });
+    try { world.render(0); } catch (e) { console.warn("warm-up draw", e); }
+    for (const o of shown) o.visible = false;
+    for (const o of unculled) o.frustumCulled = true;
+    for (const o of set) { world.scene.remove(o); o.visible = false; }
+    world.render(0);
+  }
 
   // ---- boot done: wait for the click (starts the sound), then the menu ----
   screens.progress(1, "Ready");
@@ -877,6 +930,18 @@ export async function start(p: URLSearchParams): Promise<void> {
         out.push([bm.name, bm._multiDrawCount, Math.round(n / 3)]);
       });
       return out.sort((a, b) => b[2] - a[2]);
+    },
+    /** Shader programs alive now (speed checks: what compiled mid-play). */
+    progs: () => {
+      const who = new Map<number, string>();
+      world.scene.traverse((o) => {
+        const ms = (o as THREE.Mesh).material; if (!ms) return;
+        for (const m of Array.isArray(ms) ? ms : [ms]) {
+          const pr = (renderer.properties.get(m) as { currentProgram?: { id: number } }).currentProgram;
+          if (pr && !who.has(pr.id)) { let a: THREE.Object3D | null = o, path = ""; for (let i = 0; a && i < 3; i++, a = a.parent) path = (a.name || a.type) + (path ? "/" + path : ""); who.set(pr.id, `${m.type}${m.name ? ":" + m.name : ""} on ${path}`); }
+        }
+      });
+      return (renderer.info.programs ?? []).map((q) => `#${q.id} ${who.get(q.id) ?? "(not in scene: shadow/depth or post)"}`);
     },
     /** Budget probe (BRIEF §12): what the main camera draws, by owner (scene child > its child), frustum-tested. */
     budget: () => {

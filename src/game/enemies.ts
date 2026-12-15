@@ -86,7 +86,12 @@ export async function createEleni(renderer: THREE.WebGLRenderer, scene: THREE.Sc
     paintObject(f.root, "focal");
     return f;
   };
-  for (const k of Object.keys(pool) as Kind[]) pool[k].push(await make(k));
+  // Speed pass: a body built mid-fight (gear baked into one mesh) froze play ~1 s, and the Waking Cost's own spawns
+  // used up a pool of one. Pools now hold enough for a full wave (12 alive at most) before play starts.
+  const PRE: Record<Kind, number> = { hunter: 4, severer: 3, whisperer: 2, thief: 2, nestling: 3, elite: 2 };
+  const tPool = performance.now();
+  for (const k of Object.keys(pool) as Kind[]) for (let i = 0; i < PRE[k]; i++) pool[k].push(await make(k));
+  console.info(`Eleni pools built in ${Math.round(performance.now() - tPool)} ms`);
 
   let world: EleniWorld | null = null;
   const list: Eleni[] = [];
@@ -98,8 +103,11 @@ export async function createEleni(renderer: THREE.WebGLRenderer, scene: THREE.Sc
     gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.5, "rgba(255,255,255,.4)"); gr.addColorStop(1, "rgba(255,255,255,0)");
     g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(cv);
   })();
+  // Smoke puffs are pooled, never disposed (a disposed last puff released its program: the next one recompiled it).
+  const smokeFree: THREE.Sprite[] = [];
   const puff = (p: THREE.Vector3, col: string, size: number) => {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: col, transparent: true, depthWrite: false, opacity: 0.8 }));
+    const s = smokeFree.pop() ?? new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, transparent: true, depthWrite: false, opacity: 0.8 }));
+    (s.material as THREE.SpriteMaterial).color.set(col); (s.material as THREE.SpriteMaterial).opacity = 0.8;
     s.position.copy(p); s.scale.setScalar(size); scene.add(s); smoke.push({ s, t: 0 });
   };
   const orbGeo = new THREE.SphereGeometry(0.16, 14, 10);
@@ -408,9 +416,17 @@ export async function createEleni(renderer: THREE.WebGLRenderer, scene: THREE.Sc
         const p = smoke[i]; p.t += dt;
         p.s.position.y += dt * 0.8; p.s.scale.multiplyScalar(1 + dt * 0.8);
         (p.s.material as THREE.SpriteMaterial).opacity = Math.max(0, 0.8 - p.t * 0.9);
-        if (p.t > 0.9) { scene.remove(p.s); (p.s.material as THREE.SpriteMaterial).dispose(); smoke.splice(i, 1); }
+        if (p.t > 0.9) { scene.remove(p.s); smokeFree.push(p.s); smoke.splice(i, 1); }
       }
       return { hits, cuts, deaths, cast, stolen, escaped, returned, burns };
+    },
+    /** Boot warm-up: one pooled body of each kind, an orb and a smoke puff (added to the scene only while compiling). */
+    warmSet(): THREE.Object3D[] {
+      const out: THREE.Object3D[] = (Object.keys(pool) as Kind[]).map((k) => pool[k][0]?.root).filter((r) => !!r) as THREE.Object3D[];
+      out.push(new THREE.Mesh(orbGeo, orbMat));
+      if (!smokeFree.length) smokeFree.push(new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, transparent: true, depthWrite: false, opacity: 0.8 })));
+      out.push(smokeFree[0]);
+      return out;
     },
     clear() {
       for (const e of list) { scene.remove(e.fig.root); if (e.orb) e.orb.removeFromParent(); pool[e.kind].push(e.fig); }

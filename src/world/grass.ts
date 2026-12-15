@@ -107,10 +107,14 @@ export async function createGrass(terrain: Terrain, opts: { count?: number; radi
   mesh.castShadow = false;
   mesh.receiveShadow = true;
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3();
+  let lastCx = NaN, lastCz = NaN;
   const place = (center: THREE.Vector3) => {
     // Jittered grid around the centre; cells snap to world space so clumps don't swim as the camera moves.
     const step = Math.sqrt((Math.PI * radius * radius) / count) * 0.92;
     const cx = Math.round(center.x / step), cz = Math.round(center.z / step), n = Math.ceil(radius / step);
+    // Re-place only when the centre crosses a cell (speed pass: it used to rebuild every clump every frame, ~8% of it).
+    if (cx === lastCx && cz === lastCz) return;
+    lastCx = cx; lastCz = cz;
     let k = 0;
     for (let j = -n; j <= n && k < count; j++) for (let i = -n; i <= n && k < count; i++) {
       const gx = cx + i, gz = cz + j;
