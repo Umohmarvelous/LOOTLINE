@@ -75,6 +75,12 @@ h1.logo{font:700 clamp(46px,7.2vw,104px)/.95 var(--serif);letter-spacing:.08em;m
 .card b{font:700 17px var(--serif);letter-spacing:.1em;display:block;margin-bottom:8px}
 .card p{margin:0;font-size:14px;color:var(--dim);line-height:1.45}
 .card .tag{position:absolute;right:10px;top:10px;font:10px var(--serif);letter-spacing:.12em;color:var(--g1)}
+.card .num{font:700 30px/1 var(--serif);color:var(--g1);display:block;margin-bottom:6px}
+.card .best{display:block;margin-top:10px;font:600 12px var(--serif);letter-spacing:.1em;color:var(--g0)}
+.card.lock .num{color:var(--g3)}
+.cont{display:flex;align-items:center;gap:14px;margin-top:14px;padding:12px 16px;border:1px solid var(--g2);background:rgba(217,187,122,.07);cursor:pointer;font:600 15px var(--serif);letter-spacing:.12em;text-transform:uppercase}
+.cont em{font-style:normal;color:var(--g1);letter-spacing:.06em;text-transform:none;font-family:var(--body)}
+.cont:hover{border-color:var(--g0)}
 .tabs{display:flex;gap:6px;margin:18px 0 14px;border-bottom:1px solid var(--g3)}
 .tabs button{font:600 13px var(--serif);letter-spacing:.14em;text-transform:uppercase;background:none;border:0;color:var(--dim);padding:10px 14px;cursor:pointer;border-bottom:2px solid transparent}
 .tabs button.on{color:var(--g0);border-color:var(--g1)}
@@ -113,7 +119,8 @@ const ICON = {
   well: `<svg viewBox="0 0 54 54"><ellipse cx="27" cy="36" rx="16" ry="6" fill="none" stroke="#d9bb7a" stroke-width="2"/><path d="M11 36v-10h32v10M14 26l13-14 13 14" stroke="#d9bb7a" stroke-width="2" fill="none"/><circle cx="27" cy="31" r="3" fill="#ffcf7a"/></svg>`,
 };
 
-export function createScreens(o: { input: Input; settings: Settings; profile: Profile; credits: string; onSettings: (s: Settings) => void; click: () => void }) {
+export interface ChapterCard { id: number; numeral: string; title: string; tagline: string; locked: boolean; best: { time: number; souls: number } | null }
+export function createScreens(o: { input: Input; settings: Settings; profile: Profile; credits: string; onSettings: (s: Settings) => void; click: () => void; chapters: () => ChapterCard[]; lastChapter: () => number }) {
   const st = document.createElement("style"); st.textContent = CSS; document.head.appendChild(st);
   const root = document.createElement("div"); document.body.appendChild(root);
   const S = o.settings, P = o.profile;
@@ -137,11 +144,13 @@ export function createScreens(o: { input: Input; settings: Settings; profile: Pr
     <div class="frame prof" id="m-prof"><img src="./assets/ui/ajire_portrait.jpg" alt=""><div><b id="m-name"></b><div style="font-size:12px;color:var(--dim)" id="m-lvl"></div><div class="xp"><i id="m-xp"></i></div></div></div>
     <div class="who"><b class="gold">AJIRE</b><span>the last Line-Keeper · Valin's leaf dagger</span></div>
   </div>
-  <div class="modal" id="s-mode"><div class="frame"><button class="x" data-close>✕</button><h2><span class="gem"></span>Choose a mode</h2>
+  <div class="modal" id="s-mode"><div class="frame"><button class="x" data-close>✕</button><h2><span class="gem"></span>The story · choose a chapter</h2>
+    <div class="cont" id="s-cont"></div>
+    <div class="cards" id="s-chaps"></div>
+    <h2 style="margin-top:22px;font-size:15px"><span class="gem"></span>Other ways to play</h2>
     <div class="cards">
-      <div class="card sel" data-mode="reclaim"><span class="tag">15–30 MIN</span><b>Reclaim</b><p>Bind Valin's Line back onto its path from your hut to the Deep Well. The Eleni will cut it.</p></div>
       <div class="card" data-mode="daily"><span class="tag">TODAY</span><b>Daily Seed</b><p>A new village each day: house types, enemy routes and obelisks change. One board for everyone.</p></div>
-      <div class="card lock" data-mode="endless"><span class="tag">AFTER A WIN</span><b>Endless</b><p>The Eleni keep coming in rising waves.</p></div>
+      <div class="card lock" data-mode="endless"><span class="tag">AFTER CHAPTER III</span><b>Endless</b><p>The Eleni keep coming in rising waves.</p></div>
     </div>
     <div style="display:flex;justify-content:flex-end;margin-top:20px"><button class="btn big" id="m-start">Begin</button></div></div></div>
   <div class="modal" id="s-loadout"><div class="frame"><button class="x" data-close>✕</button><h2><span class="gem"></span>Loadout</h2>
@@ -190,6 +199,7 @@ export function createScreens(o: { input: Input; settings: Settings; profile: Pr
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => root.querySelector<T>(`#${id}`)!;
   const show = (id: string, on: boolean) => $(id).classList.toggle("on", on);
   let mode: Mode = "reclaim";
+  let chapter = 1;
   const cb: Record<string, () => void> = {};
   let back: string | null = null; // the modal to return to when a sub-modal closes
 
@@ -212,13 +222,31 @@ export function createScreens(o: { input: Input; settings: Settings; profile: Pr
   $("m-play").addEventListener("click", () => {
     // Endless unlocks with the first win (BRIEF §8).
     const ec = root.querySelector<HTMLElement>('#s-mode [data-mode="endless"]')!;
-    ec.classList.toggle("lock", P.wins === 0);
-    ec.querySelector(".tag")!.textContent = P.wins === 0 ? "AFTER A WIN" : "UNLOCKED";
-    if (P.wins === 0 && mode === "endless") mode = "reclaim";
+    const endlessOpen = !!o.chapters()[2]?.best; // Endless opens when Chapter III is won
+    ec.classList.toggle("lock", !endlessOpen);
+    ec.querySelector(".tag")!.textContent = endlessOpen ? "UNLOCKED" : "AFTER CHAPTER III";
+    if (!endlessOpen && mode === "endless") mode = "reclaim";
     const d = new Date();
     root.querySelector<HTMLElement>('#s-mode [data-mode="daily"] .tag')!.textContent = `TODAY · ${d.toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" })}`;
+    paintChapters();
     open("s-mode");
   });
+  // Chapters (docs/specs/chapters.md): a Continue line, then one card per chapter, locked until the one before is won.
+  const paintChapters = () => {
+    const cs = o.chapters();
+    const unlocked = cs.filter((c) => !c.locked);
+    const last = cs.find((c) => c.id === o.lastChapter() && !c.locked) ?? unlocked[unlocked.length - 1];
+    if (mode === "reclaim") chapter = Math.min(chapter, unlocked.length) || 1;
+    $("s-cont").innerHTML = `Continue <em>Chapter ${last.numeral} · ${last.title}</em><span style="margin-left:auto">→</span>`;
+    $("s-cont").onclick = () => { mode = "reclaim"; chapter = last.id; closeModals(); cb.start?.(); };
+    $("s-chaps").innerHTML = cs.map((c) => `<div class="card${c.locked ? " lock" : ""}${mode === "reclaim" && chapter === c.id ? " sel" : ""}" data-ch="${c.id}"><span class="tag">${c.locked ? "LOCKED" : c.best ? "CLEARED" : "NEW"}</span>`
+      + `<span class="num">${c.numeral}</span><b>${c.title}</b><p>${c.locked ? `Clear Chapter ${cs[c.id - 2]?.numeral ?? ""} to open it.` : c.tagline}</p>${c.best ? `<span class="best">Best ${fmt(c.best.time)} · ${c.best.souls} souls</span>` : ""}</div>`).join("");
+    root.querySelectorAll<HTMLElement>("#s-chaps .card").forEach((c) => c.addEventListener("click", () => {
+      if (c.classList.contains("lock")) return;
+      mode = "reclaim"; chapter = +c.dataset.ch!; root.querySelectorAll("#s-mode .card").forEach((k) => k.classList.remove("sel")); c.classList.add("sel"); o.click();
+    }));
+    root.querySelectorAll<HTMLElement>("#s-mode [data-mode]").forEach((k) => k.classList.toggle("sel", mode === k.dataset.mode));
+  };
   $("m-loadout").addEventListener("click", () => { paintLoadout(); open("s-loadout"); });
   $("m-profile").addEventListener("click", () => { refreshProfile(); open("s-profile"); });
   $("m-prof").addEventListener("click", () => { refreshProfile(); open("s-profile"); });
@@ -319,6 +347,8 @@ export function createScreens(o: { input: Input; settings: Settings; profile: Pr
 
   return {
     get mode() { return mode; },
+    get chapter() { return chapter; },
+    setChapter(n: number) { mode = "reclaim"; chapter = n; },
     on(ev: "start" | "resume" | "restart" | "quit" | "again", fn: () => void) { cb[ev] = fn; },
     /** Boot progress 0..1 and what is loading. */
     progress(k: number, label: string) { $("b-bar").style.width = `${Math.round(k * 100)}%`; $("b-lbl").textContent = label; },

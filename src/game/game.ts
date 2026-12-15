@@ -32,7 +32,10 @@ import { submitDaily, topDaily, hostControls, ready as ogReady } from "./board";
 import { lineOf } from "./griot";
 import { glyphArrow } from "../fx/glyphs";
 import { createAudio } from "./audio";
-import { keyName } from "./input";
+import { keyName, type Action } from "./input";
+import { createChapters, CHAPTERS, type ChapterId } from "./chapters";
+import { createTips } from "./tips";
+import { createMothers } from "./mothers";
 import credits from "../../CREDITS.md?raw";
 
 const BODY_R = 0.34;
@@ -40,7 +43,7 @@ const RIM = 205;
 const SENS = 0.0022;
 const MAG = 12;
 
-type State = "boot" | "menu" | "film" | "play" | "paused" | "dying" | "results";
+type State = "boot" | "menu" | "film" | "play" | "paused" | "dying" | "results" | "brief" | "tip";
 
 export async function start(p: URLSearchParams): Promise<void> {
   const settings = loadSettings(), profile = loadProfile();
@@ -49,7 +52,12 @@ export async function start(p: URLSearchParams): Promise<void> {
   const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.08, 9000);
   let state: State = "boot";
   const input = createInput(renderer.domElement, () => { if (state === "play") pause(); });
-  const screens = createScreens({ input, settings, profile, credits: credits.replace(/[#*|`]/g, "").replace(/\n{3,}/g, "\n\n"), onSettings: (s) => applySettings(s), click: () => audio.ui() });
+  // Chapters and tip cards (Phase 4; docs/specs/chapters.md): made before the screens, which list the chapters.
+  const chapters = createChapters();
+  const tips = createTips();
+  const screens = createScreens({ input, settings, profile, credits: credits.replace(/[#*|`]/g, "").replace(/\n{3,}/g, "\n\n"), onSettings: (s) => applySettings(s), click: () => audio.ui(),
+    chapters: () => chapters.cards(), lastChapter: () => chapters.progress.last });
+  const K = (a: Action) => keyName(settings.binds[a]);
 
   // ---- boot: an honest bar over every file the loaders fetch ----
   let files = 0, done = 0, stage = "Raising the land";
@@ -206,6 +214,16 @@ export async function start(p: URLSearchParams): Promise<void> {
   // The families (src/game/families.ts): out of the door when their house is sealed; the whole village at the end.
   stage = "The families";
   families = await createFamilies(renderer, world.scene, H);
+  // Chapter II's captive mothers (src/game/mothers.ts): bound at camps toward three obelisks, at the village edge.
+  const mothers = await createMothers(renderer, world.scene, H);
+  const acacia = new THREE.Vector3(layout.acacia[0], 0, layout.acacia[1]);
+  const camps = [0, 2, 4].map((i) => {
+    const [ox, oz] = layout.obelisks[i]; const d = Math.hypot(ox, oz);
+    const v = new THREE.Vector3((ox / d) * 108, 0, (oz / d) * 108);
+    for (let k = 0; k < 12 && !nav.open(v.x, v.z, 1.2); k++) v.multiplyScalar(0.96);
+    return v;
+  });
+  let campHot = [false, false, false];
   let wakeT = -1; // the village waking after the Final Knot (seconds), -1 before
   // Echoes (src/game/echoes.ts): his ghost where he last fell, to reclaim (his Thread and rounds) or to fight.
   const echoFig = await createEchoFigure(renderer, world.scene, H);
@@ -246,7 +264,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     for (const d of run.dmgNums) d.el.remove(); run.dmgNums = [];
     sayQ.length = 0; sayT = 0; hud.subtitle(null);
     echo = loadEcho(); echoState = echo ? "waiting" : "none"; echoHold = 0; echoFig.place(echo, (echo?.at ?? 0) % 6.28);
-    families?.reset(); wakeT = -1; Object.assign(endless, { on: false, wave: 0, left: 0, breakT: 0 });
+    families?.reset(); mothers.reset(); chapters.stop(); campHot = [false, false, false]; wakeT = -1; Object.assign(endless, { on: false, wave: 0, left: 0, breakT: 0 });
     pos.copy(spawn); nearAt.set(1e9, 0); faceSpawn(); ctl.stamina = 4.5; ctl.free = true;
     player.reset();
     overlay.setHealth(1);
@@ -288,11 +306,58 @@ export async function start(p: URLSearchParams): Promise<void> {
   const play = () => {
     state = "play"; screens.menu(false); screens.pause(false); hud.show(true); input.clear(); input.lock();
     audio.music("explore");
+    tip("move");
+  };
+  // ---- chapters (docs/specs/chapters.md) ----
+  /** Lay out the village as the chapters before this one left it: houses sealed, stretches bound, mothers bound. */
+  const setupChapter = (id: ChapterId) => {
+    const c = CHAPTERS[id - 1];
+    chapters.start(id);
+    const hs = depth.houses.list.filter((h) => h.state !== "sealed").sort((a, b) => a.spot.distanceTo(spawn) - b.spot.distanceTo(spawn));
+    for (const h of hs.slice(0, c.presealed)) depth.houses.tie(h, 0);
+    const sts = line.stretches.slice(0, c.prebound);
+    for (const st of sts) line.bind(st);
+    for (let i = 0; i < 4 && sts.length; i++) run.bound += line.update(0.5, 0, pos).landed.length;
+    if (c.mothers) mothers.place(camps);
+  };
+  /** Into play: the chapter's briefing first (Enter begins), then play. */
+  const enterPlay = async () => {
+    const c = chapters.chapter;
+    if (c && screens.mode === "reclaim" && (!p.has("autoplay") || p.has("tips"))) {
+      state = "brief"; hud.show(false); input.unlock(); arrow.visible = false;
+      await chapters.brief(c.id, K);
+    }
+    play();
+    if (c?.mothers) tip("mother");
+  };
+  /** A tip card: play stops until the player goes on ([↓] or Enter). Once each, ever. */
+  const tip = (id: string) => {
+    if (state !== "play" || tips.seen(id) || tips.open || (p.has("autoplay") && !p.has("tips"))) return;
+    state = "tip"; input.clear();
+    void tips.show(id, K).then(() => { if (state === "tip") { state = "play"; input.clear(); input.lock(); } });
+  };
+  /** Tips tied to a chapter step's start. */
+  const stepTip = () => {
+    const n = chapters.chapter?.steps[chapters.step]?.name;
+    if (n === "First Knot") tip("knot"); else if (n === "A Guard") tip("guard"); else if (n === "Hold the Line") tip("threat");
+  };
+  const chapterWon = async () => {
+    const c = chapters.chapter!; const dr = depth.results();
+    state = "results"; input.unlock(); hud.show(false); arrow.visible = false; chapters.show(false);
+    const xp = run.kills * 10 + run.bound * 25 + dr.souls * 5 + dr.sealed * 20 + 250 * c.id;
+    profile.runs++; profile.kills += run.kills; profile.restored += run.bound; profile.xp += xp; profile.wins++;
+    saveProfile(profile); unlock(`chapter-${c.id}`);
+    audio.music("victory");
+    const fmtT = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+    const pick = await chapters.won(run.t, dr.souls, [["Time", fmtT(run.t)], ["Houses sealed", `${dr.sealed} / ${dr.houses}`], ["Souls safe", `${dr.souls} / ${dr.soulsTotal}`], ["Eleni destroyed", `${run.kills}`], ["XP gained", `+${xp}`]]);
+    if (pick === "menu") { toMenu(); return; }
+    screens.setChapter(pick === "next" ? Math.min(3, c.id + 1) : c.id);
+    begin();
   };
   const pause = () => { if (state !== "play") return; state = "paused"; screens.pause(true); input.unlock(); };
   const toMenu = () => { state = "menu"; screens.pause(false); screens.hideResults(); hud.show(false); input.unlock(); arrow.visible = false; newRun(); screens.menu(true); audio.music("menu"); };
   const finish = (win: boolean, reason: string) => {
-    state = "results"; input.unlock(); hud.show(false); arrow.visible = false;
+    state = "results"; input.unlock(); hud.show(false); arrow.visible = false; chapters.show(false); tips.hide();
     // He fell: his Echo stays here for the next run (BRIEF §8).
     const fell = !win && !run.won;
     if (fell) saveEcho({ x: +pos.x.toFixed(2), z: +pos.z.toFixed(2), thread: Math.floor(run.thread), rounds: Math.min(72, run.reserve + run.mag), at: Date.now() });
@@ -317,16 +382,18 @@ export async function start(p: URLSearchParams): Promise<void> {
   };
   const begin = () => {
     newRun();
-    if (film && !p.has("nofilm") && (!p.has("autoplay") || p.has("film"))) {
+    if (screens.mode === "reclaim") setupChapter(screens.chapter as ChapterId);
+    // The opening film plays every time Chapter I starts (owner, 16 Dec); Skip ends it.
+    if (film && (screens.mode !== "reclaim" || screens.chapter === 1) && !p.has("nofilm") && (!p.has("autoplay") || p.has("film"))) {
       state = "film"; screens.menu(false); screens.pause(false); hud.show(false); input.clear(); arrow.visible = false;
       let seen = false; try { seen = localStorage.getItem(FILM_SEEN) === "1"; } catch { /* private mode */ }
       film.start(seen);
-    } else play();
+    } else void enterPlay();
   };
   screens.on("start", begin);
   screens.on("resume", play);
-  screens.on("restart", () => { newRun(); play(); });
-  screens.on("again", () => { screens.hideResults(); newRun(); play(); });
+  screens.on("restart", () => { screens.pause(false); begin(); });
+  screens.on("again", () => { screens.hideResults(); begin(); });
   screens.on("quit", toMenu);
   addEventListener("keydown", (e) => {
     if (e.code === "Escape" && !input.locked()) { if (state === "play") pause(); else if (state === "paused") play(); }
@@ -592,6 +659,7 @@ export async function start(p: URLSearchParams): Promise<void> {
       if (wakeT > 11) {
         wakeT = -1;
         if (screens.mode === "endless") { Object.assign(endless, { on: true, wave: 0, left: 0, breakT: 4 }); toast("Endless", "The Eleni keep coming. Hold the village."); }
+        else if (chapters.chapter) { void chapterWon(); return; }
         else { finish(true, "The Line runs whole from your hut through the Acacia to the Deep Well. The village is awake."); return; }
       }
     }
@@ -637,6 +705,39 @@ export async function start(p: URLSearchParams): Promise<void> {
     }
     if (line.allBound() && line.wounds.length === 0) say("allbound", "The Line runs whole. Go to the Deep Well and tie the Final Knot.");
     // Griot's places and the sky (src/game/griot.ts): each once a run, on the game clock.
+    // Chapter II: the captive mothers (cut free with [E], led to the Acacia); Eleni rise at a camp when he nears it.
+    if (chapters.chapter?.mothers) {
+      const mn = mothers.near(pos);
+      const atCaptive = !!mn && (mn.state === "captive" || mn.state === "cutting");
+      if (atCaptive && !st && !busy) prompts.push([kInteract, "Cut her black ropes (hold)", true]);
+      const evs = mothers.update(dt, run.t, pos, atCaptive && input.down("interact") && !busy,
+        (q) => eleni.list.some((e) => e.state !== "dead" && Math.hypot(e.pos.x - q.x, e.pos.z - q.z) < 9), acacia);
+      for (const e of evs) {
+        if (e === "freed") { toast("She is free", "Lead her to the Acacia"); audio.bind(); say(`mother-free-${mothers.free}`, "Stay close to her, Ajire. The Eleni will want her back."); }
+        if (e === "home") { toast("A mother is home", "One of Valin's lessons is yours for good"); depth.grantLesson(); audio.heartbeat(1); say(`mother-home-${mothers.home}`, "She is home. Your mother taught her that lesson, long ago. Now it is yours."); }
+      }
+      camps.forEach((c, i) => {
+        if (campHot[i] || Math.hypot(c.x - pos.x, c.z - pos.z) > 45) return;
+        campHot[i] = true;
+        (["hunter", "whisperer", "hunter"] as Kind[]).forEach((k, j) => void eleni.spawn(k, pos, camFwd, { at: new THREE.Vector3(c.x + Math.cos(j * 2.1) * 6, 0, c.z + Math.sin(j * 2.1) * 6) }));
+      });
+    }
+    // The chapter's steps: objective card and hint line; a step done may open its tip; a chapter won ends the run.
+    if (chapters.active) {
+      const lo = line.objective(pos), dr = depth.results(), mn = mothers.near(pos);
+      const ev = chapters.update(dt, run.t, {
+        sealed: dr.sealed, houses: dr.houses, bound: run.bound, stretches: line.stretches.length, guardsSet: Math.max(dr.guards, depth.guards.list.filter((g) => g.state !== "dead").length), kills: run.kills,
+        lineDist: Math.hypot(lo.p.x - pos.x, lo.p.z - pos.z), mothersHome: mothers.home, mothersFree: mothers.free,
+        motherNear: mn ? (mn.state === "cutting" ? "captive" : mn.state as "captive" | "following" | "hiding") : null, won: run.won, key: K,
+      });
+      if (ev === "step") { audio.ui(); stepTip(); }
+      if (ev === "clear" && chapters.chapter!.id !== 3) { void chapterWon(); return; }
+    }
+    // Tips the first time a thing matters.
+    if (run.bound === 0 && line.stretchNear(pos)) tip("line");
+    if (run.thread > 0) tip("thread");
+    if (eleni.list.some((e) => e.state !== "dead" && e.pos.distanceTo(pos) < 26)) tip("shoot");
+    if (run.firstCut) tip("repair");
     if (run.t > 1.5) say("start");
     if (run.t > 4) {
       if (Math.hypot(pos.x, pos.z) < 14) say("acacia");
@@ -694,7 +795,11 @@ export async function start(p: URLSearchParams): Promise<void> {
     if (fk !== lastFeed) { lastFeed = fk; hud.feed(run.feed.map((f) => f.text)); }
     hud.update();
     // Nav arrow: ahead of him on the camera's side, pointing at the next objective; hidden when close, aiming or mending.
-    const obj: { p: THREE.Vector3; kind: string } = depth.objective(pos) ?? line.objective(pos);
+    // The arrow follows the chapter's step: the Line, a house, or a mother (and the Acacia while he leads her).
+    const stepName = chapters.active ? chapters.chapter!.steps[chapters.step]?.name ?? "" : "";
+    const mObj = chapters.chapter?.mothers && chapters.step < 3 ? mothers.objective(pos, acacia) : null;
+    const lineFirst = stepName === "Waking Ground" || stepName === "The Shifted Line" || stepName === "To the Deep Well";
+    const obj: { p: THREE.Vector3; kind: string } = mObj ? { p: mObj, kind: "mother" } : lineFirst ? line.objective(pos) : depth.objective(pos) ?? line.objective(pos);
     const dObj = Math.hypot(obj.p.x - pos.x, obj.p.z - pos.z);
     camera.getWorldDirection(camFwd); camFwd.y = 0; camFwd.normalize(); camRight.set(-camFwd.z, 0, camFwd.x);
     arrow.visible = dObj > 5 && aimK < 0.3 && !ctl.firstPerson && !run.mending && !run.binding && state === "play" && depth.topK < 0.05;
@@ -753,7 +858,7 @@ export async function start(p: URLSearchParams): Promise<void> {
         film.end();
         world.setVillageSky(depth.strength(), skyT, true); // the village's own light and grade back
         pos.copy(spawn); faceSpawn(); player.root.position.copy(pos); player.root.rotation.y = ctl.facing;
-        play();
+        void enterPlay();
       }
     }
     else if (state === "dying") {
@@ -839,6 +944,12 @@ export async function start(p: URLSearchParams): Promise<void> {
   // Test hook (headless checks drive keys and read the run).
   (window as unknown as { __game: unknown }).__game = {
     input, play: () => { screens.menu(false); newRun(); play(); }, frame: (dt: number) => frame(dt),
+    /** Chapters (tests): start chapter n (as from the menu); what the tracker shows. */
+    chapter: (n: number) => { screens.menu(false); screens.setChapter(n); begin(); },
+    lineObjective: () => { const o = line.objective(pos); return { x: o.p.x, z: o.p.z, kind: o.kind }; },
+    chapterInfo: () => ({ id: chapters.chapter?.id ?? 0, step: chapters.step, name: chapters.chapter?.steps[chapters.step]?.name ?? "", active: chapters.active, state,
+      card: document.getElementById("ch-card")?.textContent ?? "", hint: document.getElementById("ch-hint")?.textContent ?? "", mothersHome: mothers.home, mothersFree: mothers.free,
+      mothers: mothers.list.map((m) => ({ s: m.state, x: +m.pos.x.toFixed(1), z: +m.pos.z.toFixed(1) })), camps: camps.map((c) => [+c.x.toFixed(1), +c.z.toFixed(1)]) }),
     /** Families (tests): send a house's family out; how many are shown; tie the Final Knot now (the village wakes). */
     family: (id: string) => { const h = depth.houses.get(id); return h ? !!families?.appear(h) : false; },
     familyShown: () => families?.shown ?? 0,

@@ -488,6 +488,8 @@ export async function createDepth(c: DepthCtx) {
       return ms;
     },
     /** Tests: make the Line starve now (as if no knot had been tied for 3 minutes). */
+    /** A Mother's Lesson for good (Chapter II: a mother brought home); the picker opens on the next update. */
+    grantLesson() { st.lessonsDue++; },
     forceStarve() { st.lastKnot = run.t - 200; st.scorchT = 0.5; },
     results() { return { souls: houses.soulsSafe(), soulsTotal: houses.soulsTotal(), sealed: houses.sealed(), houses: houses.list.length, guards: st.guardsSet }; },
     info() {
