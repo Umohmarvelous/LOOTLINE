@@ -455,12 +455,13 @@ export async function createDepth(c: DepthCtx) {
       for (const id of returned) { const h = houses.get(id); if (!h) continue; h.taken = false; c.toast("The soul-piece is home", h.name); c.unlock("thief"); fx.ring(h.spot, 3, new THREE.Color("#ffcf7a"), 0.6); }
       for (const id of escaped) { const h = houses.get(id); if (!h) continue; h.taken = false; h.lost = true; audio.crying(1.5); c.toast("A family is lost", `${h.name} · ${h.souls} souls`); c.feed(`✕ The family of ${h.name} is lost`); c.say(`lost-${id}`, "They took them. I hear the children crying under the ground. Don't let it happen again."); }
     },
+    /** The village's strength, 0..1: its knots (12 is full) and its Line's integrity. Drives the bar and the sky. */
+    strength(): number { return Math.min(1, 0.6 * Math.min(1, houses.knots() / 12) + 0.4 * c.line().integrity()); },
     hud() {
       hud.setPlaque(`${houses.soulsSafe()} / ${houses.soulsTotal()}`, "Souls safe");
       hud.setThread(run.thread);
       hud.setThreat(threat.active ? "on" : threat.cooldown > 0 ? "cool" : "ready", keyName(c.settings.binds.threat), threat.cooldown);
-      const K = houses.knots();
-      hud.setVillage(Math.min(1, 0.6 * Math.min(1, K / 12) + 0.4 * c.line().integrity()));
+      hud.setVillage(api.strength());
     },
     minimapColours(): Record<string, string> { const r: Record<string, string> = {}; for (const h of houses.list) r[h.id] = houses.colour(h); return r; },
     compass(heading: number): Marker[] {

@@ -364,11 +364,7 @@ async function boardHud(c: Ctx): Promise<Board> {
   hud.setAmmo(18, 96, "Keeper's rifle");
   const yaw = Math.atan2(TO_TREE.x, -TO_TREE.y);
   const E1 = layout.buildings.find((b) => b.id === "E1")!;
-  hud.setCompass(yaw, [
-    { yaw: Math.atan2(E1.pos[0] - SPAWN.x, -(E1.pos[1] - SPAWN.y)), icon: "⌂" },
-    { yaw: Math.atan2(layout.deepWell[0] - SPAWN.x, -(layout.deepWell[1] - SPAWN.y)), icon: "◉", color: "#7ab8ff" },
-    { yaw: yaw + 0.5, icon: "✦", color: "#a86bff" },
-  ]);
+  void yaw; // the compass was removed (owner, 15 Dec)
   hud.minimap(SPAWN.x, SPAWN.y, yaw, { C9: "#f2b450", C12: "#f2b450", C7: "#d94a2a", E4: "#111" });
   hud.prompts([["E", "Tie Knot"], ["E", "Drag Line", true], ["R", "Repair Line"]]);
   hud.subtitle("Griot", "The Elder's house is past the market. Knot it before they smell it.");

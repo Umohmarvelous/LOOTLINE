@@ -1,13 +1,12 @@
-// Play HUD (BRIEF §10, §12b), redesigned 14 Dec from the owner's HUD prompt: an ornate dark-fantasy unit frame top-left,
-// in the manner of the top-left status frame in the owner's "Return of IFE" video and of big RPGs (The Witcher 3,
-// Dragon Age: Inquisition, Baldur's Gate 3, Black Myth: Wukong). Five original skins share one layout and one API:
-//   - a round (or shield / arch) portrait frame with filigree and four compass finials, two diamond status nodes on its
-//     lower-left curve;
+// Play HUD (BRIEF §10, §12b), redesigned 14 Dec from the owner's HUD prompt (dark-fantasy metal, after The Witcher 3,
+// Dragon Age: Inquisition, Baldur's Gate 3, Black Myth: Wukong); five original skins share one layout and one API.
+// Owner, 15 Dec: the status frame moves to the bottom centre without the portrait and smaller; the compass is gone; the
+// minimap is a small square without a ring. (The full UI system for every element comes in the last build:
+// docs/specs/ui_system.md.)
 //   - health (crimson, spear-tip end, diamond socket), with the shield as a pale band along its top edge and a lagging
 //     "drain" layer behind it; stamina (emerald) under it; a gold hairline with pips; the village as a compact charge bar;
-//   - compass, Souls Safe plaque, minimap in the same ring, kill feed, ammo, prompts, Griot's subtitle, toasts, small
-//     health bars over enemies.
-// Everything is drawn here in SVG and CSS; the only image is Ajire's portrait, an in-engine render.
+//   - Souls Safe plaque, square minimap, kill feed, ammo, prompts, Griot's subtitle, toasts, small health bars over
+//     enemies. Everything is SVG and CSS.
 import layout from "../world/layout.json";
 
 export type SkinId = "ori" | "medallion" | "herald" | "arch" | "ink";
@@ -87,84 +86,6 @@ const diamond = (x: number, y: number, r: number, fill: string, inner = "") =>
   `<g transform="translate(${x} ${y})"><path d="M0 ${-r}L${r} 0L0 ${r}L${-r} 0Z" fill="${fill}" stroke="#120a04" stroke-width="1"/>
    <path d="M0 ${-r + 3}L${r - 3} 0L0 ${r - 3}L${-r + 3} 0Z" fill="none" stroke="#000" stroke-opacity=".55" stroke-width="1"/>${inner}</g>`;
 
-function portraitFrame(s: Skin, img: string) {
-  const dk = s.metal[3], hi = s.metal[0];
-  const photo = (clip: string) => `<clipPath id="u-pc">${clip}</clipPath>
-    <g clip-path="url(#u-pc)"><rect x="30" y="26" width="112" height="128" fill="url(#u-pbg)"/>
-      <image href="${img}" x="34" y="32" width="104" height="104" preserveAspectRatio="xMidYMid slice"/>
-      <circle cx="${CX}" cy="${CY}" r="58" fill="none" stroke="#000" stroke-opacity=".6" stroke-width="18" filter="url(#u-glow)"/></g>`;
-  if (s.frame === "ring" || s.frame === "medallion") {
-    const med = s.frame === "medallion";
-    const R = med ? 52 : 51, W = med ? 12 : 9;
-    let teeth = "";
-    if (med) { // a notched coin edge
-      const p: string[] = [];
-      for (let i = 0; i < 64; i++) { const [x, y] = pt(i % 2 ? 58.5 : 61, i * 5.625); p.push(`${x.toFixed(1)} ${y.toFixed(1)}`); }
-      teeth = `<path d="M${p.join("L")}Z" fill="url(#u-mr)" stroke="${dk}" stroke-width="1"/>`;
-    }
-    const finial = (deg: number, k: number) => `<g transform="rotate(${deg} ${CX} ${CY}) translate(${CX} ${CY}) scale(${k})">
-      <path d="M0 -79L7 -61L3.2 -56L0 -58.5L-3.2 -56L-7 -61Z" fill="url(#u-m)" stroke="${dk}" stroke-width=".9"/>
-      <path d="M0 -76L2.4 -63L0 -61L-2.4 -63Z" fill="${hi}" opacity=".55"/>
-      <path d="M0 -66L3 -62.5L0 -59L-3 -62.5Z" fill="${dk}"/></g>`;
-    const studs = [0, 90, 180, 270].map((d) => { const [x, y] = pt(R, d - 90); return `<circle cx="${x}" cy="${y}" r="3.6" fill="url(#u-m)" stroke="${dk}" stroke-width=".8"/>`; }).join("");
-    // Filigree: scrolls engraved on the ring between the finials.
-    const scrolls = [45, 135, 225, 315].map((d) => `<g transform="rotate(${d} ${CX} ${CY})">
-      <path d="M${CX - 9} ${CY - R} q4 -3 9 0 q5 3 9 0" fill="none" stroke="${dk}" stroke-width="1.1" stroke-linecap="round" opacity=".8"/>
-      <circle cx="${CX}" cy="${CY - R}" r="1.4" fill="${hi}" opacity=".7"/></g>`).join("");
-    const bail = med ? `<circle cx="${CX}" cy="${CY - 67}" r="7.5" fill="none" stroke="url(#u-m)" stroke-width="3.5"/>
-      <circle cx="${CX}" cy="${CY - 67}" r="7.5" fill="none" stroke="${dk}" stroke-width=".8"/>` : "";
-    return `<g filter="url(#u-ds)">${bail}${teeth}
-      ${photo(`<circle cx="${CX}" cy="${CY}" r="${R - W / 2}"/>`)}
-      <circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="url(#u-mr)" stroke-width="${W}" filter="url(#u-tarnish)"/>
-      <circle cx="${CX}" cy="${CY}" r="${R + W / 2}" fill="none" stroke="${dk}" stroke-width="1.2"/>
-      <circle cx="${CX}" cy="${CY}" r="${R - W / 2}" fill="none" stroke="${dk}" stroke-width="1.6"/>
-      <circle cx="${CX}" cy="${CY}" r="${R - W / 2 + 1.4}" fill="none" stroke="${hi}" stroke-width=".7" opacity=".55"/>
-      <circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="${dk}" stroke-width=".9" stroke-dasharray="1.2 3.6" opacity=".7"/>
-      ${scrolls}${med ? studs : [0, 90, 180, 270].map((d) => finial(d, d % 180 ? 0.86 : 1)).join("")}</g>`;
-  }
-  if (s.frame === "shield") {
-    const d = `M${CX} 26C${CX + 30} 26 ${CX + 47} 33 ${CX + 47} 46L${CX + 47} 92C${CX + 47} 118 ${CX + 24} 136 ${CX} 150C${CX - 24} 136 ${CX - 47} 118 ${CX - 47} 92L${CX - 47} 46C${CX - 47} 33 ${CX - 30} 26 ${CX} 26Z`;
-    const sc = (k: number) => `translate(${CX} 88) scale(${k}) translate(${-CX} -88)`;
-    return `<g filter="url(#u-ds)">${photo(`<path d="${d}"/>`)}
-      <path d="${d}" fill="none" stroke="url(#u-mr)" stroke-width="8" filter="url(#u-tarnish)"/>
-      <path d="${d}" fill="none" stroke="${dk}" stroke-width="1.2" transform="${sc(1.09)}"/>
-      <path d="${d}" fill="none" stroke="${dk}" stroke-width="1.4" transform="${sc(0.91)}"/>
-      <path d="M${CX - 56} 38l11 8l-11 8zM${CX + 56} 38l-11 8l11 8z" fill="url(#u-m)" stroke="${dk}" stroke-width=".8"/>
-      <g transform="translate(${CX} 24)"><path d="M0 -13L9 0L0 13L-9 0Z" fill="url(#u-m)" stroke="${dk}"/><circle r="5.2" fill="url(#u-gem)" stroke="${dk}" stroke-width=".8"/></g>
-      <path d="M${CX} 150l5 9l-5 7l-5 -7z" fill="url(#u-m)" stroke="${dk}" stroke-width=".8"/></g>`;
-  }
-  if (s.frame === "arch") {
-    const d = `M${CX - 44} 146L${CX - 44} 70A44 44 0 0 1 ${CX + 44} 70L${CX + 44} 146Z`;
-    const sc = (k: number) => `translate(${CX} 100) scale(${k}) translate(${-CX} -100)`;
-    const curl = (x: number, sx: number) => `<path transform="translate(${x} 146) scale(${sx} 1)" d="M0 0c0 -10 10 -14 16 -8c4 4 0 10 -5 8c-3 -1 -2 -5 1 -4" fill="none" stroke="url(#u-m)" stroke-width="2.4" stroke-linecap="round"/>`;
-    return `<g filter="url(#u-ds)">${photo(`<path d="${d}"/>`)}
-      <path d="${d}" fill="none" stroke="${s.stone}" stroke-width="11"/>
-      <path d="${d}" fill="none" stroke="url(#u-m)" stroke-width="1.6" transform="${sc(1.105)}"/>
-      <path d="${d}" fill="none" stroke="url(#u-m)" stroke-width="1.6" transform="${sc(0.895)}"/>
-      <path d="M${CX - 52} 153L${CX + 52} 153" stroke="url(#u-m)" stroke-width="5" stroke-linecap="round"/>
-      ${curl(CX - 44, 1)}${curl(CX + 44, -1)}
-      ${diamond(CX, 22, 8, "url(#u-m)")}<circle cx="${CX}" cy="22" r="2.4" fill="${hi}"/></g>`;
-  }
-  // ink: an ink-wash disc, a broken gold ring and a red seal
-  return `<g>${photo(`<circle cx="${CX}" cy="${CY}" r="46"/>`)}
-    <circle cx="${CX}" cy="${CY}" r="49" fill="none" stroke="#0a0605" stroke-width="9" opacity=".85" filter="url(#u-brush)"/>
-    <circle cx="${CX}" cy="${CY}" r="54" fill="none" stroke="url(#u-mr)" stroke-width="1.6" stroke-dasharray="120 14 40 10 90 60" transform="rotate(-70 ${CX} ${CY})"/>
-    <g transform="translate(${CX + 38} ${CY + 40}) rotate(-8)"><rect x="-9" y="-9" width="18" height="18" rx="2" fill="#a3161c" filter="url(#u-brush)"/>
-      <path d="M-4 -4h8M0 -4v8M-4 4h8" stroke="#f6e0c0" stroke-width="1.6" fill="none"/></g></g>`;
-}
-
-function nodes(s: Skin) {
-  const at = s.frame === "shield" ? [pt(68, 122), pt(68, 152)] : s.frame === "arch" ? [[CX - 58, 136], [CX - 58, 110]] : [pt(68, 113), pt(68, 155)];
-  return at.map(([x, y], i) => {
-    const core = `<circle r="${s.nodes === "ink" ? 3.6 : 4.4}" fill="url(#u-glow${i ? "A" : "G"})" filter="url(#u-glow)" id="u-node${i}"/>`;
-    if (s.nodes === "diamond") return diamond(x, y, 11.5, "url(#u-m)", `<path d="M0 -8L8 0L0 8L-8 0Z" fill="#0c0705"/>${core}`);
-    if (s.nodes === "gem") return diamond(x, y, 10, "url(#u-m)", `<path d="M0 -7L7 0L0 7L-7 0Z" fill="#0c0705"/>${core}`);
-    if (s.nodes === "stud") return `<g transform="translate(${x} ${y})"><circle r="10" fill="url(#u-m)" stroke="#111" stroke-width="1"/><circle r="7" fill="#0b0c0d"/>${core}</g>`;
-    if (s.nodes === "round") return `<g transform="translate(${x} ${y})"><circle r="10.5" fill="${s.stone}" stroke="url(#u-m)" stroke-width="1.6"/><circle r="7" fill="#0b0806"/>${core}</g>`;
-    return `<g transform="translate(${x} ${y})"><circle r="8.5" fill="#0a0605" opacity=".85" filter="url(#u-brush)"/>${core}</g>`;
-  }).join("");
-}
-
 /** One resource bar: frame, dark track, drain layer, fill (+ the shield band on health), clipped to the inner shape. */
 function bar(s: Skin, id: "hp" | "st", x0: number, x1: number, y: number, h: number) {
   const hh = h / 2, dk = s.metal[3];
@@ -228,67 +149,42 @@ function pips(s: Skin, x0: number, x1: number, y: number) {
   return `<path d="M${x0} ${y}H${x1}" stroke="url(#u-m)" stroke-width=".9" opacity=".75"/>${dots}`;
 }
 
-function unitFrame(s: Skin, img: string) {
+/**
+ * The status frame (owner, 15 Dec: "Move the profile section to the center of the screen, remove the avatar container
+ * ... reduce the overall size"): health, stamina, the pips and the village bar, at the bottom centre, no portrait.
+ */
+function unitFrame(s: Skin) {
   const ink = s.frame === "ink";
-  const x0 = s.frame === "arch" ? 162 : 174;
-  const hpY = 62, stY = hpY + s.hpH / 2 + s.stH / 2 + 15, pipY = stY + s.stH / 2 + 13, auxY = pipY + 22;
-  const ax = 262;
+  const x0 = 24;
+  const hpY = 14, stY = hpY + s.hpH / 2 + s.stH / 2 + 12, pipY = stY + s.stH / 2 + 11, auxY = pipY + 18;
+  const ax = x0 + 150;
   const aux = `<g>${ink ? `<circle cx="${ax - 16}" cy="${auxY}" r="8" fill="url(#u-aux)" filter="url(#u-brush)"/>`
     : diamond(ax - 16, auxY, 13, "url(#u-m)", `<path d="M0 -9L9 0L0 9L-9 0Z" fill="url(#u-aux)"/><path d="M0 -9L9 0L0 0Z" fill="#fff" opacity=".18"/>`)}
     <clipPath id="u-c-aux"><rect x="${ax}" y="${auxY - 3.5}" width="140" height="7" rx="1"/></clipPath>
     <rect x="${ax - 1.5}" y="${auxY - 5}" width="143" height="10" rx="2" fill="#0a0605" stroke="url(#u-m)" stroke-width="1.3"${ink ? ` filter="url(#u-brush)"` : ""}/>
     <g clip-path="url(#u-c-aux)"><rect class="u-f" id="u-aux-f" x="${ax}" y="${auxY - 3.5}" width="140" height="7" fill="url(#u-aux)"/></g>
     <text x="${ax + 150}" y="${auxY + 4}" font-size="10" letter-spacing="2" fill="${s.metal[1]}" opacity=".9">VILLAGE</text></g>`;
-  return `<svg class="uf" viewBox="0 0 520 ${auxY + 22}" xmlns="http://www.w3.org/2000/svg">${defs(s, "u-")}
-    ${bar(s, "hp", x0, 466, hpY, s.hpH)}
-    ${bar(s, "st", x0, 418, stY, s.stH)}
-    ${pips(s, x0 + 6, 418, pipY)}${aux}
-    <g id="u-portrait">${portraitFrame(s, img)}</g>${nodes(s)}</svg>`;
-}
-
-/** The minimap's ring in the skin's metal: finials (ring), studs (medallion), a gem (herald), a keystone (arch), ink. */
-function miniRing(s: Skin) {
-  const dk = s.metal[3];
-  let orn = "";
-  if (s.frame === "ring") orn = [0, 90, 180, 270].map((d) => `<g transform="rotate(${d} 100 100)"><path d="M100 -4L107 12L100 9L93 12Z" fill="url(#v-m)" stroke="${dk}" stroke-width=".8"/></g>`).join("");
-  else if (s.frame === "medallion") orn = [0, 45, 90, 135, 180, 225, 270, 315].map((d) => `<g transform="rotate(${d} 100 100)"><circle cx="100" cy="8" r="3.2" fill="url(#v-m)" stroke="${dk}" stroke-width=".7"/></g>`).join("");
-  else if (s.frame === "shield") orn = `<g transform="translate(100 6)"><path d="M0 -8L9 4L0 14L-9 4Z" fill="url(#v-m)" stroke="${dk}"/><circle cy="3" r="3.8" fill="url(#v-gem)"/></g>`;
-  else if (s.frame === "arch") orn = `<g transform="translate(100 7)"><path d="M0 -8L8 0L0 8L-8 0Z" fill="url(#v-m)" stroke="${dk}"/></g>`;
-  const ink = s.frame === "ink";
-  return `<svg class="ring" viewBox="0 0 200 200">${defs(s, "v-")}
-    <circle cx="100" cy="100" r="92" fill="none" stroke="${ink ? "#0a0605" : "url(#v-mr)"}" stroke-width="${ink ? 8 : 7}" filter="url(#v-${ink ? "brush" : "tarnish"})"/>
-    ${ink ? `<circle cx="100" cy="100" r="97" fill="none" stroke="url(#v-mr)" stroke-width="1.4" stroke-dasharray="160 30 90 60 150 40"/>`
-      : `<circle cx="100" cy="100" r="95.5" fill="none" stroke="${dk}" stroke-width="1"/><circle cx="100" cy="100" r="88.5" fill="none" stroke="${dk}" stroke-width="1.2"/>
-         <circle cx="100" cy="100" r="92" fill="none" stroke="${dk}" stroke-width=".8" stroke-dasharray="1 4" opacity=".7"/>`}${orn}</svg>`;
+  return `<svg class="uf" viewBox="0 0 400 ${auxY + 14}" xmlns="http://www.w3.org/2000/svg">${defs(s, "u-")}
+    ${bar(s, "hp", x0, 350, hpY, s.hpH)}
+    ${bar(s, "st", x0, 310, stY, s.stH)}
+    ${pips(s, x0 + 6, 130, pipY)}${aux}</svg>`;
 }
 
 const CSS = /* css */ `
 #hud{position:fixed;inset:0;pointer-events:none;color:#f3e9d6;font:500 14px/1.3 var(--font);text-shadow:0 1px 2px #000d;user-select:none;
   --m0:#fff;--m1:#e2b866;--m2:#9a6a2a;--m3:#3e2610;--panel:rgba(16,10,6,.6)}
-#hud .tl{position:absolute;left:14px;top:10px;width:clamp(330px,33vw,500px)}
+#hud .tl{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);width:clamp(240px,22vw,330px)}
 #hud .uf{width:100%;height:auto;overflow:visible;display:block}
 #hud .u-f,#hud .u-g{transform-box:fill-box;transform-origin:left center}
 #hud .u-f{transition:transform .18s ease-out}
 #hud .u-g{transition:transform .7s ease-in .45s}
-#hud.hit #u-portrait{animation:u-shake .28s linear}
+#hud.hit .uf{animation:u-shake .28s linear}
 #hud.hit #u-hp-f{animation:u-flash .3s ease-out}
-#hud.low #u-portrait{animation:u-low 1s ease-in-out infinite}
+#hud.low .uf{animation:u-low 1s ease-in-out infinite}
 @keyframes u-shake{0%,100%{transform:translate(0,0)}25%{transform:translate(-2px,1px)}50%{transform:translate(2px,-1px)}75%{transform:translate(-1px,0)}}
 @keyframes u-flash{0%{filter:brightness(2.6) saturate(.5)}100%{filter:none}}
 @keyframes u-low{0%,100%{filter:drop-shadow(0 0 0 #f000)}50%{filter:drop-shadow(0 0 8px #e0202a)}}
-#hud .compass{position:absolute;top:14px;left:50%;transform:translateX(-50%);width:460px;height:30px}
-#hud .compass .band{position:absolute;inset:4px 14px;overflow:hidden;background:linear-gradient(90deg,transparent,var(--panel) 15%,var(--panel) 85%,transparent);
-  border-top:1px solid color-mix(in srgb,var(--m1) 55%,transparent);border-bottom:1px solid color-mix(in srgb,var(--m1) 55%,transparent);
-  -webkit-mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent);mask-image:linear-gradient(90deg,transparent,#000 14%,#000 86%,transparent)}
-#hud .compass .strip{position:absolute;top:0;left:0;height:100%}
-#hud .compass span{position:absolute;top:4px;transform:translateX(-50%);font-size:10px;opacity:.7;letter-spacing:.1em}
-#hud .compass span.c{font-weight:700;font-size:13px;opacity:1;top:2px;color:var(--m0)}
-#hud .compass span.t{top:15px;width:1px;height:6px;background:#efe6d6;opacity:.4}
-#hud .compass span.m{top:9px;font-size:12px;opacity:1}
-#hud .compass .notch{position:absolute;left:50%;top:-2px;transform:translateX(-50%);width:0;height:0;border:6px solid transparent;border-top:8px solid var(--m1);filter:drop-shadow(0 1px 1px #000)}
-#hud .compass .end{position:absolute;top:9px;width:11px;height:11px;transform:rotate(45deg);background:linear-gradient(135deg,var(--m0),var(--m1) 35%,var(--m2) 65%,var(--m3));border:1px solid #0008}
-#hud .compass .end.l{left:3px}#hud .compass .end.r{right:3px}
-#hud .souls{position:absolute;top:50px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:4px 26px;
+#hud .souls{position:absolute;top:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:4px 26px;
   background:linear-gradient(90deg,transparent,var(--panel) 22%,var(--panel) 78%,transparent)}
 #hud .souls:before,#hud .souls:after{content:"";position:absolute;left:8%;right:8%;height:1px;background:linear-gradient(90deg,transparent,var(--m1),transparent)}
 #hud .souls:before{top:0}#hud .souls:after{bottom:0}
@@ -304,9 +200,8 @@ const CSS = /* css */ `
 #hud .hit i:nth-child(1){left:16px;top:0}#hud .hit i:nth-child(2){left:16px;bottom:0}#hud .hit i:nth-child(3){top:12px;left:4px;transform:rotate(90deg)}#hud .hit i:nth-child(4){top:12px;right:4px;transform:rotate(90deg)}
 #hud .dmg{position:absolute;font-weight:700;font-size:18px;color:#ffd79a;-webkit-text-stroke:.6px #2a0a00}
 #hud .tr{position:absolute;right:20px;top:14px;display:flex;flex-direction:column;align-items:flex-end;gap:10px}
-#hud .mini{position:relative;width:172px;height:172px}
-#hud .mini canvas{position:absolute;inset:12px;width:148px;height:148px;border-radius:50%;background:radial-gradient(#2a1c14cc,#0c0806ee)}
-#hud .mini .ring{position:absolute;inset:0;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 2px 3px #000)}
+#hud .mini{position:relative;width:128px;height:128px}
+#hud .mini canvas{position:absolute;inset:0;width:128px;height:128px;background:rgba(12,8,6,.62)}
 #hud .feed{display:flex;flex-direction:column;gap:3px;align-items:flex-end}
 #hud .feed div{padding:3px 10px 3px 22px;font-size:12px;background:linear-gradient(90deg,transparent,var(--panel));border-right:2px solid var(--m1)}
 #hud .feed b{color:#d26bff}
@@ -367,17 +262,16 @@ const CSS = /* css */ `
 
 export interface Marker { yaw: number; icon: string; color?: string }
 
-export function createHud(skinId: SkinId = "ori", portrait = "./assets/ui/ajire_portrait.jpg") {
+export function createHud(skinId: SkinId = "ori") {
   if (!document.getElementById("hud-css")) { const s = document.createElement("style"); s.id = "hud-css"; s.textContent = CSS; document.head.appendChild(s); }
   const el = document.createElement("div");
   el.id = "hud";
   el.innerHTML = `
     <div class="tl" id="h-uf"></div>
-    <div class="compass"><div class="band"><div class="strip" id="h-strip"></div></div><i class="end l"></i><i class="end r"></i><div class="notch"></div></div>
     <div class="souls"><b id="h-souls">0 / 0</b><small>Souls safe</small></div>
     <div class="cross"><i></i><i></i><i></i><i></i></div>
     <div class="hit" id="h-hit"><i></i><i></i><i></i><i></i></div>
-    <div class="tr"><div class="mini"><canvas id="h-mini" width="320" height="320"></canvas><div id="h-ring"></div></div><div class="feed" id="h-feed"></div></div>
+    <div class="tr"><div class="mini"><canvas id="h-mini" width="256" height="256"></canvas></div><div class="feed" id="h-feed"></div></div>
     <div class="br"><div class="ammo" id="h-ammo">0<small>/ 0</small></div><div class="rule"></div><div class="weap" id="h-weap"></div>
       <div class="slots"><div class="on"><kbd>LMB</kbd>Pistol</div><div><kbd id="h-mkey">F</kbd>Dagger</div></div>
       <div class="slots"><div class="thr"><b>✦</b><span id="h-thread">0</span>&nbsp;Thread</div><div id="h-threat"><kbd id="h-tkey">T</kbd><span>Threat Sense</span></div></div></div>
@@ -406,8 +300,7 @@ export function createHud(skinId: SkinId = "ori", portrait = "./assets/ui/ajire_
     s.metal.forEach((c, i) => el.style.setProperty(`--m${i}`, c));
     el.style.setProperty("--panel", s.panel);
     el.dataset.skin = id;
-    $("h-uf").innerHTML = unitFrame(s, portrait);
-    $("h-ring").innerHTML = miniRing(s);
+    $("h-uf").innerHTML = unitFrame(s);
     paint();
   };
   setSkin(skinId);
@@ -417,7 +310,6 @@ export function createHud(skinId: SkinId = "ori", portrait = "./assets/ui/ajire_
     const g = mini.getContext("2d")!, S = mini.width, k = S / 2 / 150; // 150 m radius shown
     g.clearRect(0, 0, S, S);
     g.save();
-    g.beginPath(); g.arc(S / 2, S / 2, S / 2 - 2, 0, Math.PI * 2); g.clip();
     g.translate(S / 2, S / 2);
     g.rotate(-yaw);
     g.translate(-x * k, -z * k);
@@ -477,22 +369,6 @@ export function createHud(skinId: SkinId = "ori", portrait = "./assets/ui/ajire_
     setNodes(a: boolean, b: boolean) { st.nodes = [a, b]; paint(); },
     setAmmo(mag: number, reserve: number, weapon: string) { $("h-ammo").innerHTML = `${mag}<small>/ ${reserve}</small>`; $("h-weap").textContent = weapon; },
     /** Compass at heading yaw (radians, 0 = north, clockwise) with markers at bearings. */
-    setCompass(yaw: number, markers: Marker[] = []) {
-      const px = 2.6, W = 432; // pixels per degree, band width
-      const deg = (yaw * 180) / Math.PI;
-      const parts: string[] = [];
-      const names: Record<number, string> = { 0: "N", 45: "NE", 90: "E", 135: "SE", 180: "S", 225: "SW", 270: "W", 315: "NW" };
-      for (let d = Math.floor(deg - 90); d <= deg + 90; d++) {
-        const n = ((d % 360) + 360) % 360, x = W / 2 + (d - deg) * px;
-        if (names[n]) parts.push(`<span class="${n % 90 ? "" : "c"}" style="left:${x}px">${names[n]}</span>`);
-        else if (n % 15 === 0) parts.push(`<span class="t" style="left:${x}px"></span>`);
-      }
-      for (const m of markers) {
-        let d = (m.yaw * 180) / Math.PI - deg; d = ((d + 540) % 360) - 180;
-        if (Math.abs(d) < 80) parts.push(`<span class="m" style="left:${W / 2 + d * px}px;color:${m.color ?? "#f2b450"}">${m.icon}</span>`);
-      }
-      $("h-strip").innerHTML = parts.join("");
-    },
     minimap: drawMini,
     /** Contextual prompts: [key, label, hold?]. Clicking a chip does the same as the key. */
     prompts(list: Array<[string, string, boolean?]>, onClick?: (key: string) => void) {

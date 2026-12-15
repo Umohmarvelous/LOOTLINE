@@ -23,6 +23,8 @@ import type { GuardKind } from "../fx/figures";
 import { createScreens, type RunResult } from "./screens";
 import { loadSettings, loadProfile, saveProfile, levelOf, type Settings } from "./settings";
 import { LOD } from "../world/lodbatch";
+import { createSkyState } from "./skystate";
+import { glyphArrow } from "../fx/glyphs";
 import { createAudio } from "./audio";
 import { keyName } from "./input";
 import credits from "../../CREDITS.md?raw";
@@ -139,14 +141,13 @@ export async function start(p: URLSearchParams): Promise<void> {
   };
 
   // ---- nav arrow (Phase 0 design, raised: 2.4 m ahead on the camera's side, 1.3 m up) ----
+  // Owner, 15 Dec: "The arrows should be the glyph design and should not glow": the glyph arrow (src/fx/glyphs.ts),
+  // painted ochre on a card, lit like paint, no emission and no halo.
   const arrow = (() => {
-    const shape = new THREE.Shape(); shape.moveTo(0, 0.09); shape.lineTo(0.06, 0); shape.lineTo(0.022, 0); shape.lineTo(0.022, -0.07); shape.lineTo(-0.022, -0.07); shape.lineTo(-0.022, 0); shape.lineTo(-0.06, 0); shape.lineTo(0, 0.09);
-    const m = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.015, bevelEnabled: true, bevelSize: 0.004, bevelThickness: 0.004 }),
-      new THREE.MeshStandardMaterial({ color: "#f2b450", emissive: "#f2a030", emissiveIntensity: 2.2, metalness: 0.5, roughness: 0.3 }));
-    m.rotation.x = -Math.PI / 2 + 0.75; m.scale.setScalar(2.1);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), new THREE.MeshStandardMaterial({ map: glyphArrow(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, metalness: 0 }));
+    m.rotation.x = -Math.PI / 2 + 0.75;
+    m.material.userData.noPaint = true;
     const g = new THREE.Group(); g.add(m);
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color("#ffb347").multiplyScalar(1.6), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.5 }));
-    halo.scale.setScalar(0.62); g.add(halo);
     world.scene.add(g); g.visible = false; return g;
   })();
 
@@ -180,6 +181,15 @@ export async function start(p: URLSearchParams): Promise<void> {
     shake: (k) => { run.shake = Math.max(run.shake, k); },
     onKill: (e, by) => onKill(e, false, by),
   });
+
+  // The village sky: the Dark Evil Cloud over a wounded village, clearing to slightly daytime as it grows strong (owner,
+  // 15 Dec), with the cloud's red surges and strikes (src/game/skystate.ts). Its clock is the frame's dt (tests step it).
+  const skyState = createSkyState(world, {
+    lightning: (a, b, c, life, width) => depth.fx.lightning(a, b, c, life, width),
+    thunder: (d, k) => audio.cloudThunder(d, k),
+    ground: H,
+  });
+  let skyT = 0, skyPin: number | null = null;
 
   const newRun = () => {
     eleni.clear();
@@ -322,8 +332,11 @@ export async function start(p: URLSearchParams): Promise<void> {
     // A little ammo back from each fallen Eleni.
     run.reserve = Math.min(120, run.reserve + 4);
   };
-  const hurt = (dmg: number, from: THREE.Vector3) => {
+  let lastCry = -9;
+  const hurt = (dmg: number, from: THREE.Vector3, cry = false) => {
     if (state !== "play") return;
+    // His voice: always on an orb (owner, 15 Dec), on other heavy blows too; never more than one cry in 0.7 s.
+    if ((cry || dmg >= 15) && run.t - lastCry > 0.7) { lastCry = run.t; audio.hurtVoice(); }
     dmg *= depth.starving ? 1.25 : 1;
     run.hp = Math.max(0, run.hp - dmg); run.lastHurt = run.t; run.untouched = 0;
     // Where the hit came from, on screen.
@@ -469,8 +482,8 @@ export async function start(p: URLSearchParams): Promise<void> {
     if (state === "play") director(dt);
     const vulnerable = !(pose.roll > 0.1 && pose.roll < 0.75) && state === "play";
     const ev = eleni.update(dt, run.t, pos, vulnerable, camera.position);
-    for (const h of ev.hits) hurt(h.dmg, h.from);
-    if (ev.hits.some((h) => h.kind === "whisperer")) line.rope.uniforms.uPulse.value = 9; // the rope flickers
+    for (const h of ev.hits) hurt(h.dmg, h.from, h.kind === "whisperer");
+    if (ev.hits.some((h) => h.kind === "whisperer")) line.rope.uniforms.uPulse.value = 4.5; // the rope's pulse quickens (was 9: too fast)
     for (const s of ev.cuts) {
       line.cut(s); audio.cut(); toast("The Line is cut", `${kRepair}: repair it`);
       if (!run.firstCut) { run.firstCut = true; say("cut1", `They cut it! Kneel by the cut and press ${kRepair}. Your mother's knot still lives in your hands.`); }
@@ -521,10 +534,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     depth.hud();
     hud.setAmmo(run.mag, run.reserve, run.reloadT >= 0 ? "Reloading…" : "Pistol");
     const heading = -ctl.viewYaw;
-    const kn = depth.objective(pos);
-    const obj: { p: THREE.Vector3; kind: string } = kn ?? line.objective(pos);
-    const bearing = Math.atan2(obj.p.x - pos.x, -(obj.p.z - pos.z));
-    hud.setCompass(heading, [{ yaw: bearing, icon: obj.kind === "well" ? "◈" : obj.kind === "wound" ? "✕" : obj.kind === "knot" ? "✦" : "◆", color: obj.kind === "wound" ? "#ff6a4a" : "#f2b450" }, ...depth.compass(heading)]);
+    // The compass is gone (owner, 15 Dec: "Remove the navigation section totally"); the gold arrow and the map guide.
     hud.minimap(pos.x, pos.z, heading, depth.minimapColours());
     // Enemy bars (damaged or close).
     const bars: Array<{ x: number; y: number; hp: number }> = [];
@@ -548,6 +558,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     if (fk !== lastFeed) { lastFeed = fk; hud.feed(run.feed.map((f) => f.text)); }
     hud.update();
     // Nav arrow: ahead of him on the camera's side, pointing at the next objective; hidden when close, aiming or mending.
+    const obj: { p: THREE.Vector3; kind: string } = depth.objective(pos) ?? line.objective(pos);
     const dObj = Math.hypot(obj.p.x - pos.x, obj.p.z - pos.z);
     camera.getWorldDirection(camFwd); camFwd.y = 0; camFwd.normalize(); camRight.set(-camFwd.z, 0, camFwd.x);
     arrow.visible = dObj > 5 && aimK < 0.3 && !ctl.firstPerson && !run.mending && !run.binding && state === "play" && depth.topK < 0.05;
@@ -611,6 +622,8 @@ export async function start(p: URLSearchParams): Promise<void> {
     fx(dt);
     overlay.update(dt, t);
     if (fpsEl) fpsEl.textContent = `${fps.toFixed(0)} fps · ${renderer.info.render.calls} calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris`;
+    skyT += dt;
+    skyState.update(dt, skyT, skyPin ?? depth.strength(), camera);
     world.update(t);
     renderer.info.reset();
     world.render(t);
@@ -689,6 +702,12 @@ export async function start(p: URLSearchParams): Promise<void> {
       draw();
       return { calls: all.c, tris: all.t, by: out.sort((a, b) => b[2] - a[2]) };
     },
+    /** Pin the village sky to a strength (0 evil .. 1 clear) for tests and shots; null follows the village again. */
+    sky: (s: number | null) => { skyPin = s; if (s !== null) skyState.set(s, skyT); return skyState.phase; },
+    skyPhase: () => skyState.phase,
+    /** Scene children by name, and showing or hiding every one with a name (look-dev work). */
+    sceneChildren: () => world.scene.children.map((c) => `${c.name || c.type}${c.visible ? "" : " (hidden)"}`),
+    toggle: (name: string, on: boolean) => { for (const c of world.scene.children) if ((c.name || c.type) === name) c.visible = on; },
     /** Triangles each model would draw at its current levels, before frustum culling (budget work). */
     lodStats: () => ({ village: world.village?.stats(), dressing: world.dressing?.stats() }),
     /** Triangles each batch drew in the last main render, by model level (budget work). */

@@ -25,6 +25,10 @@ export interface SkyLook {
   fire: number;   // hearth glow strength (the doorway glows were removed, 14 Dec)
   // Stylized looks only (owner's "Unreal" prompt, 14 Dec): ACES tone curve, a rim light opposite the sun, bloom.
   tone?: number; rim?: number; rimColor?: string; bloom?: number;
+  // The Dark Evil Cloud (owner's spec, docs/specs/dark_evil_cloud.md; 15 Dec: tied to the village's strength): how evil
+  // the cloud is (0 a plain overcast sky .. 1 possessed: near-black billows with red cracks), its crack colours (dim, hot),
+  // and the churn speed.
+  evil?: number; crackLo?: string; crackHi?: string; churn?: number;
 }
 
 /**
@@ -129,6 +133,53 @@ export const STYLIZED: SkyLook[] = [
   },
 ];
 
+/**
+ * The village sky (owner, 15 Dec: "Sky will no longer be moving from sunrise to sunset anymore, it will now be the dark
+ * cloud, when the village is wounded/injured the cloud is dark and disturbed, when the village begins to regain strength
+ * the cloud gradually becomes cleared to become slightly daytime"). EVIL is the Dark Evil Cloud of the owner's spec in
+ * red and black only (no golden, orange or warm light): a near-black cloud bank pressing low over the village, its
+ * cracks glowing dark red, a blood-red key light from above, near-black red haze. CLEAR is "slightly daytime": broken
+ * grey cloud, a pale neutral sun, cool light. villageLook(s) blends them by the village's strength; the sun no longer
+ * moves across the sky.
+ */
+export const EVIL: SkyLook = {
+  label: "Village wounded · the Dark Evil Cloud",
+  zenith: "#040102", mid: "#0b0304", horizonSun: "#3a0604", horizonAway: "#160405", ground: "#050202", skyGain: 1.0,
+  cloudLit: "#3a1414", cloudDark: "#121216", cloudCover: 0.2,
+  sun: "#a01212", sunIntensity: 4.6, elevation: 64, azimuth: 318,
+  discCore: "#7a0000", discSize: 0.9, discGain: 0, glowWide: 0, glowTight: 0,
+  hemiSky: "#7a4646", hemiGround: "#2e1818", hemi: 1.5, env: 0.3, exposure: 1.15,
+  atmos: { density: 0.00026, falloff: 0.006, away: "#1a0808", toward: "#2a0a08", glow: 0.1, skyBlend: 0.22 },
+  grade: { crush: 0.012, contrast: 1.1, saturation: 0.92, shadow: [0.82, 0.64, 0.66], high: [1.0, 0.84, 0.82], split: 0.03, vignette: 0.4, grain: 0.03 },
+  groundTint: [0.9, 0.78, 0.78], wallTint: [0.92, 0.8, 0.8],
+  water: { shallow: "#2a0c0a", deep: "#080303", foam: "#5a2a26", light: 0.45 },
+  embers: 0.5, fire: 0,
+  tone: 1, bloom: 0.5,
+  evil: 1, crackLo: "#3a0000", crackHi: "#ff2222", churn: 1.6,
+};
+export const CLEAR: SkyLook = {
+  label: "Village strong · slightly daytime",
+  zenith: "#2b4466", mid: "#6f86a3", horizonSun: "#c3cad3", horizonAway: "#9aa6b6", ground: "#2a2622", skyGain: 0.95,
+  cloudLit: "#d4d8df", cloudDark: "#4f5662", cloudCover: 0.62,
+  sun: "#e9edf3", sunIntensity: 2.8, elevation: 40, azimuth: 318,
+  discCore: "#fbfcff", discSize: 0.8, discGain: 1.4, glowWide: 0.12, glowTight: 0.45,
+  hemiSky: "#a9b8cc", hemiGround: "#5a5048", hemi: 0.62, env: 0.35, exposure: 1.02,
+  atmos: { density: 0.00004, falloff: 0.006, away: "#aab6c6", toward: "#cfd6de", glow: 0.15, skyBlend: 0.1 },
+  grade: { crush: 0.01, contrast: 1.06, saturation: 0.98, shadow: [0.92, 0.96, 1.04], high: [1.0, 0.99, 0.97], split: 0.03, vignette: 0.22, grain: 0.02 },
+  groundTint: [1, 1, 1], wallTint: [1, 1, 1],
+  water: { shallow: "#5c5a50", deep: "#1d2629", foam: "#d6d6d0", light: 0.7 },
+  embers: 0, fire: 0,
+  tone: 1, bloom: 0.42,
+  evil: 0, crackLo: "#3a0000", crackHi: "#ff2222", churn: 0.5,
+};
+/** The sky for a village strength s (0 wounded .. 1 strong): the evil cloud clears slowly at first, then opens. */
+export function villageLook(s: number): SkyLook {
+  const k = THREE.MathUtils.smoothstep(THREE.MathUtils.clamp(s, 0, 1), 0.05, 0.95);
+  const l = lerpLook(EVIL, CLEAR, k, 0);
+  l.evil = Math.pow(1 - k, 1.4);
+  return l;
+}
+
 /** A look between two (t 0..1): colours blend in linear light, numbers linearly; the sun arcs up and over between them. */
 export function lerpLook(a: SkyLook, b: SkyLook, t: number, arc = 34): SkyLook {
   const out: Record<string, unknown> = {};
@@ -162,6 +213,64 @@ export function gradeOf(look: SkyLook): Partial<Grade> {
   return { crush: g.crush, contrast: g.contrast, saturation: g.saturation, shadowTint: new THREE.Color(...g.shadow), highlightTint: new THREE.Color(...g.high), split: g.split, vignette: g.vignette, grain: g.grain };
 }
 
+/**
+ * A tileable noise texture with four octaves in its channels (periods 4, 8, 16, 32 across 256 px): one fetch gives a
+ * whole fbm. The cloud shader samples it a handful of times per sky pixel instead of hashing noise in ALU.
+ */
+function cloudNoise(): THREE.DataTexture {
+  const S = 256, data = new Uint8Array(S * S * 4);
+  const hash = (x: number, y: number, p: number, seed: number) => { x = ((x % p) + p) % p; y = ((y % p) + p) % p; const h = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453; return h - Math.floor(h); };
+  const vnoise = (u: number, v: number, p: number, seed: number) => {
+    const x = u * p, y = v * p, xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+    const sx = xf * xf * (3 - 2 * xf), sy = yf * yf * (3 - 2 * yf);
+    const a = hash(xi, yi, p, seed), b = hash(xi + 1, yi, p, seed), c = hash(xi, yi + 1, p, seed), d = hash(xi + 1, yi + 1, p, seed);
+    return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+  };
+  for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+    const u = i / S, v = j / S, o = (j * S + i) * 4;
+    [4, 8, 16, 32].forEach((p, c) => { data[o + c] = Math.round(vnoise(u, v, p, c + 1) * 255); });
+  }
+  const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+  t.colorSpace = THREE.NoColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+
+/**
+ * Tileable cellular noise for the billows (256 px): R, G = distance to the nearest feature (F1) at 6 and 12 cells
+ * across; B, A = F2 − F1 at the same scales (small along the crevices between the billows). Normalised to 0..1.
+ */
+function cloudCells(): THREE.DataTexture {
+  const S = 256, data = new Uint8Array(S * S * 4);
+  const layer = (P: number, seed: number) => {
+    const pts: number[] = [];
+    for (let j = 0; j < P; j++) for (let i = 0; i < P; i++) { const h = (a: number) => { const v = Math.sin((i * 127.1 + j * 311.7 + seed * 53.3 + a) * 1.37) * 43758.5453; return v - Math.floor(v); }; pts.push(i + h(1), j + h(2)); }
+    const f1 = new Float32Array(S * S), f21 = new Float32Array(S * S);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const px = (x / S) * P, py = (y / S) * P, ci = Math.floor(px), cj = Math.floor(py);
+      let d1 = 9, d2 = 9;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const ii = ci + di, jj = cj + dj, wi = ((ii % P) + P) % P, wj = ((jj % P) + P) % P;
+        const fx = pts[(wj * P + wi) * 2] + (ii - wi), fy = pts[(wj * P + wi) * 2 + 1] + (jj - wj);
+        const d = Math.hypot(fx - px, fy - py);
+        if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+      }
+      f1[y * S + x] = Math.min(1, d1 / 1.1); f21[y * S + x] = Math.min(1, (d2 - d1) / 0.9);
+    }
+    return [f1, f21];
+  };
+  const [a1, a2] = layer(6, 1), [b1, b2] = layer(12, 2);
+  for (let i = 0; i < S * S; i++) { data[i * 4] = a1[i] * 255; data[i * 4 + 1] = b1[i] * 255; data[i * 4 + 2] = a2[i] * 255; data[i * 4 + 3] = b2[i] * 255; }
+  const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+  t.colorSpace = THREE.NoColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+
 export function createSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
   const uniforms = {
     uZenith: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uHorizonSun: { value: new THREE.Color() },
@@ -169,6 +278,9 @@ export function createSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
     uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color() }, uDiscCore: { value: new THREE.Color() },
     uDiscSize: { value: 0.02 }, uDiscGain: { value: 3 }, uGlowWide: { value: 0.4 }, uGlowTight: { value: 1.2 },
     uCloudLit: { value: new THREE.Color() }, uCloudDark: { value: new THREE.Color() }, uCloudCover: { value: 0.5 }, uTime: { value: 0 },
+    // The cloud bank (Dark Evil Cloud): camera position, how evil, crack colours, churn speed, the surge glow and flash.
+    uNoise: { value: cloudNoise() }, uCells: { value: cloudCells() }, uCam: { value: new THREE.Vector3() }, uEvil: { value: 0 }, uChurn: { value: 1 }, uFlow: { value: 0 },
+    uCrackLo: { value: new THREE.Color("#3a0000") }, uCrackHi: { value: new THREE.Color("#ff2222") }, uSurge: { value: 0 }, uFlash: { value: 0 },
   };
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(4500, 64, 32),
@@ -178,15 +290,13 @@ export function createSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
       fragmentShader: /* glsl */ `
         uniform vec3 uZenith, uMid, uHorizonSun, uHorizonAway, uGround, uSunDir, uSunCol, uDiscCore, uCloudLit, uCloudDark;
         uniform float uSkyGain, uDiscSize, uDiscGain, uGlowWide, uGlowTight, uCloudCover, uTime; varying vec3 vDir;
-        float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
-          return mix(mix(h2(i), h2(i+vec2(1,0)), f.x), mix(h2(i+vec2(0,1)), h2(i+vec2(1,1)), f.x), f.y); }
-        float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++){ s += a * vn(p); p = p * 2.03 + 11.7; a *= 0.5; } return s; }
+        uniform sampler2D uNoise, uCells; uniform vec3 uCam, uCrackLo, uCrackHi; uniform float uEvil, uChurn, uFlow, uSurge, uFlash;
+        // fbm from one fetch (four octaves in the channels).
+        float F(vec2 p){ vec4 n = texture2D(uNoise, p); return n.r * 0.47 + n.g * 0.27 + n.b * 0.16 + n.a * 0.1; }
         void main(){
           vec3 d = normalize(vDir); float y = d.y;
           float sAz = dot(normalize(d.xz + 1e-5), normalize(uSunDir.xz + 1e-5)) * 0.5 + 0.5; // 1 toward the sun's bearing
           float yy = clamp(y, 0.0, 1.0);
-          // Horizon glow toward the sun, a dark red band above it, a near-black maroon zenith.
           vec3 horizon = mix(uHorizonAway, uHorizonSun, pow(sAz, 2.6));
           vec3 midc = mix(uMid * 0.45, uMid, pow(sAz, 1.6));
           vec3 c = mix(horizon, midc, smoothstep(0.0, 0.2, yy));
@@ -194,24 +304,63 @@ export function createSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
           c *= uSkyGain;
           c = mix(c, uGround, smoothstep(0.0, -0.03, y));
           float s = max(dot(d, uSunDir), 0.0);
-          // Broken dark cloud over the upper sky; edges and undersides catch the sun on its side.
-          vec2 cp = d.xz / max(y + 0.12, 0.04);
-          float a1 = fbm(cp * vec2(0.32, 0.9) + vec2(uTime * 0.004, 0.0)), a2 = fbm(cp * 1.7 + 5.1);
-          float cl = a1 * 0.8 + a2 * 0.3;
-          float cov = smoothstep(uCloudCover, uCloudCover + 0.16, cl) * smoothstep(0.03, 0.12, y);
-          // Gaps between the clouds glow red-orange toward the sun; the masses are dark with lit rims.
-          c *= 1.0 + 0.6 * pow(sAz, 3.0) * (1.0 - cov);
-          float lit = clamp(pow(s, 3.0) * 1.3 + pow(sAz, 5.0) * 0.5 * (1.0 - smoothstep(0.06, 0.45, y)), 0.0, 1.0);
-          float edge = 1.0 - smoothstep(uCloudCover + 0.01, uCloudCover + 0.1, cl); // thin rims catch the light
-          vec3 cloud = mix(uCloudDark, uCloudLit * uSkyGain, clamp(lit * (0.06 + 0.94 * edge * edge), 0.0, 1.0));
-          c = mix(c, cloud, cov * 0.97);
-          // Sun: wide and tight glow, then the disc (hot core, red limb), sinking into the horizon haze.
-          c += uSunCol * (pow(s, 6.0) * uGlowWide + pow(s, 80.0) * uGlowTight) * (1.0 - cov * 0.55);
-          float r = acos(clamp(s, 0.0, 1.0));
-          float disc = 1.0 - smoothstep(uDiscSize * 0.9, uDiscSize, r);
-          vec3 discCol = mix(uSunCol, uDiscCore, smoothstep(0.0, 0.85, 1.0 - r / uDiscSize)) * uDiscGain;
+          // ---- the cloud bank: a heavy ceiling over the village (base ~95 m), seen from below ----
+          float cov = 0.0; vec3 cloud = vec3(0.0); vec3 glow = vec3(0.0);
+          float H = 95.0 - uCam.y;
+          if (y > 0.01 && H > 0.0) {
+            float t = H / y;
+            vec2 xz = uCam.xz + d.xz * t;
+            float T = uFlow; // the churn's phase, integrated over time (src/world/world.ts) so a speed change never jumps
+            vec2 q = xz * 0.0011;
+            // Billows: round cells (cellular noise) at two sizes, swelling and rolling under a gentle drifting warp.
+            vec2 w = vec2(F(q * 0.5 + vec2(T * 0.005, 0.0)), F(q * 0.5 + vec2(0.37, -T * 0.004))) - 0.5;
+            vec2 qb = q + w * 0.22 + vec2(-T * 0.002, T * 0.0015);
+            vec4 cc = texture2D(uCells, qb);
+            vec4 cs = texture2D(uCells, qb * 1.9 + w * 0.15 + vec2(0.41, 0.13) + T * 0.003);
+            float puff = (1.0 - cc.r) * 0.62 + (1.0 - cc.g) * 0.38;               // 1 at a billow's heart
+            float small = (1.0 - cs.g);
+            float dens = clamp(puff * 0.78 + small * 0.14 + F(qb * 2.3) * 0.16 - 0.06, 0.0, 1.0);
+            // Coverage: one bank over the village and its edges; in the evil state almost solid.
+            float coverLvl = mix(uCloudCover, 0.14, uEvil);
+            cov = smoothstep(coverLvl, coverLvl + mix(0.22, 0.1, uEvil), dens);
+            float r = length(xz);
+            cov *= 1.0 - smoothstep(mix(1400.0, 520.0, uEvil), mix(3600.0, 1100.0, uEvil), r);
+            cov *= 1.0 - smoothstep(2600.0, 4200.0, t);          // far along the horizon the detail would alias
+            // Relief: each billow's slope as a normal seen from below, lit from the side the light comes from.
+            float e = 0.004;
+            float px = (1.0 - texture2D(uCells, qb + vec2(e, 0.0)).r) - (1.0 - cc.r);
+            float pz = (1.0 - texture2D(uCells, qb + vec2(0.0, e)).r) - (1.0 - cc.r);
+            vec3 n = normalize(vec3(-px * 9.0, -1.0, -pz * 9.0));
+            vec3 side = normalize(vec3(uSunDir.x, -0.35, uSunDir.z));
+            float rel = clamp(dot(n, side) * 0.5 + 0.5, 0.0, 1.0);
+            float thin = 1.0 - smoothstep(0.3, 0.75, dens);       // thin parts let the light through
+            vec3 under = mix(uCloudDark * 1.7, uCloudDark * 0.45, smoothstep(0.3, 0.92, dens));
+            float lightK = mix(0.8, 1.0, 1.0 - uEvil) * (0.6 + 0.6 * uSurge);
+            // Evil: the billows are lit from below by the smouldering red; clear: by the day.
+            vec3 relCol = mix(uCloudLit, uCloudLit * 0.6 + uCrackLo * 1.6, uEvil);
+            cloud = under + relCol * (rel * rel * 0.8 + thin * max(uSunDir.y, 0.0) * 0.6) * lightK;
+            // The red power inside shows only in the crevices between the billows and where the cloud is thin: faint in
+            // the dark phase, building with the surge, brighter on the strike. Only in the evil state.
+            // Only in patches (a slow low-frequency mask), thin, and fading with distance: "small" cracks, not a net.
+            float patchy = smoothstep(0.56, 0.72, F(qb * 0.45 + vec2(1.7, 0.3) + T * 0.002));
+            float crev = 1.0 - smoothstep(0.015, 0.06, cc.b);     // between the big billows
+            float crev2 = 1.0 - smoothstep(0.015, 0.05, cs.a);    // finer cracks
+            float crack = (crev * 0.8 + crev2 * 0.35) * smoothstep(0.3, 0.62, dens) * patchy * (1.0 - smoothstep(500.0, 1800.0, t));
+            float gap = (1.0 - smoothstep(0.22, 0.4, dens)) * cov;
+            vec3 hot = mix(uCrackLo, uCrackHi, clamp(uSurge * 1.1 + uFlash * 0.6, 0.0, 1.0));
+            glow = hot * (crack * (0.25 + 1.3 * uSurge + 1.4 * uFlash) + gap * (0.1 + 0.7 * uSurge + 0.8 * uFlash)) * uEvil;
+            cloud += uCrackLo * uFlash * 0.5 * uEvil * (0.3 + 0.7 * rel);
+          }
+          // Under the evil cloud the horizon smoulders: a band of blood light below the bank's edge.
+          c += uCrackLo * uEvil * (0.6 + 1.6 * uSurge + 1.6 * uFlash) * exp(-max(y, 0.0) * 24.0) * 0.35;
+          c = mix(c, cloud, cov) + glow * cov;
+          // Sun: wide and tight glow, then the disc, hidden by the cloud.
+          c += uSunCol * (pow(s, 6.0) * uGlowWide + pow(s, 80.0) * uGlowTight) * (1.0 - cov * 0.9);
+          float rr = acos(clamp(s, 0.0, 1.0));
+          float disc = 1.0 - smoothstep(uDiscSize * 0.9, uDiscSize, rr);
+          vec3 discCol = mix(uSunCol, uDiscCore, smoothstep(0.0, 0.85, 1.0 - rr / uDiscSize)) * uDiscGain;
           float sink = mix(0.3, 1.0, smoothstep(-0.004, 0.02, y));
-          c = mix(c, discCol, disc * (1.0 - cov * 0.85) * sink);
+          c = mix(c, discCol, disc * (1.0 - cov) * sink * step(0.001, uDiscGain));
           gl_FragColor = vec4(c, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -220,7 +369,7 @@ export function createSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
   );
   dome.frustumCulled = false;
   dome.renderOrder = -10;
-  dome.onBeforeRender = (_r, _s, camera) => dome.position.copy(camera.position);
+  dome.onBeforeRender = (_r, _s, camera) => { dome.position.copy(camera.position); uniforms.uCam.value.copy(camera.position); };
   scene.add(dome);
 
   const sun = new THREE.DirectionalLight(0xffffff, 3);
@@ -242,7 +391,8 @@ export function createSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
   let envRT: THREE.WebGLRenderTarget | null = null;
   const skyOnly = new THREE.Scene();
 
-  function apply(look: SkyLook, focus = new THREE.Vector3()) {
+  /** Apply a look; env false keeps the current light probe (rebuilding it costs a few ms). */
+  function apply(look: SkyLook, focus = new THREE.Vector3(), env = true) {
     uniforms.uZenith.value.copy(col(look.zenith));
     uniforms.uMid.value.copy(col(look.mid));
     uniforms.uHorizonSun.value.copy(col(look.horizonSun));
@@ -252,6 +402,10 @@ export function createSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
     uniforms.uCloudLit.value.copy(col(look.cloudLit));
     uniforms.uCloudDark.value.copy(col(look.cloudDark));
     uniforms.uCloudCover.value = look.cloudCover;
+    uniforms.uEvil.value = look.evil ?? 0;
+    uniforms.uChurn.value = look.churn ?? 1;
+    uniforms.uCrackLo.value.copy(col(look.crackLo ?? "#3a0000"));
+    uniforms.uCrackHi.value.copy(col(look.crackHi ?? "#ff2222"));
     uniforms.uSunCol.value.copy(col(look.sun));
     uniforms.uDiscCore.value.copy(col(look.discCore));
     uniforms.uDiscSize.value = THREE.MathUtils.degToRad(look.discSize);
@@ -274,6 +428,8 @@ export function createSky(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
     renderer.toneMappingExposure = look.exposure; // read by the post chain's tone curve (render/post.ts)
     GROUND_TINT.value.setRGB(...look.groundTint);
     WALL_TINT.value.setRGB(...look.wallTint);
+    scene.environmentIntensity = look.env;
+    if (!env && envRT) return;
     // Image-based light from the sky alone, without the sun disc (it would put hot specks in every reflection).
     const clone = dome.clone();
     clone.material = (dome.material as THREE.ShaderMaterial).clone();

@@ -1,5 +1,5 @@
 // Threat Sense (BRIEF §7) and the top-down view (Tab). Neither pauses the game.
-// Threat Sense: for 5 s, every Eleni's next move glows as a red lane on the ground: a Hunter's line to its prey, a
+// Threat Sense: for 5 s, every Eleni's next move shows as a red lane of painted chevron glyphs on the ground: a Hunter's line to its prey, a
 // Severer's run to the spot it will cut, a Whisperer's firing lane, a Soul Thief's path to the door and on to its
 // obelisk, a siege on a knot. One mesh, re-laid 10 times a second while it lasts.
 // Top-down: the camera lifts over the whole village; knots show gold (healthy), flickering red (struck), black
@@ -19,16 +19,27 @@ export function createThreat(scene: THREE.Scene, H: (x: number, z: number) => nu
   const mat = new THREE.ShaderMaterial({
     uniforms: { uTime: { value: 0 }, uA: { value: 0 } },
     vertexShader: /* glsl */ `attribute float aHeat; varying vec2 vUv; varying float vHeat; void main(){ vUv = uv; vHeat = aHeat; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    // Owner, 15 Dec: "The arrows should be the glyph design and should not glow". Each lane is a faint painted band with
+    // a chevron glyph every 1.8 m (two strokes and a dot, the Line's stroke style) in dark red, dark gold when a soul is
+    // carried; painted, not lit (alpha-blended, no additive glow, colours under the bloom threshold); creeping slowly.
     fragmentShader: /* glsl */ `uniform float uTime, uA; varying vec2 vUv; varying float vHeat;
+      float seg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0)); }
       void main(){
         float across = 1.0 - abs(vUv.y - 0.5) * 2.0;
-        float chev = fract(vUv.x * 0.7 - uTime * 1.6 - abs(vUv.y - 0.5) * 0.9);
-        float c = smoothstep(0.55, 0.7, chev) * (1.0 - smoothstep(0.85, 0.95, chev));
-        float edge = smoothstep(0.0, 0.25, across);
-        vec3 col = mix(vec3(1.0, 0.12, 0.06), vec3(1.0, 0.75, 0.2), vHeat);
-        gl_FragColor = vec4(col * (c * 2.2 + 0.35) * edge * uA, 1.0);
+        // One mark per 1.8 m along the lane, in metres (the lane is 0.9 m wide).
+        vec2 p = vec2(fract(vUv.x / 1.8 - uTime * 0.25) * 1.8, (vUv.y - 0.5) * 0.9);
+        float d = min(seg(p, vec2(0.55, 0.3), vec2(1.15, 0.0)), seg(p, vec2(0.55, -0.3), vec2(1.15, 0.0)));
+        float ink = 1.0 - smoothstep(0.035, 0.055, d);
+        float core = 1.0 - smoothstep(0.012, 0.026, d);
+        float dotm = 1.0 - smoothstep(0.06, 0.08, length(p - vec2(0.3, 0.0)));
+        float m = max(ink, dotm);
+        vec3 ink0 = mix(vec3(0.32, 0.03, 0.02), vec3(0.34, 0.22, 0.04), vHeat);
+        vec3 col = mix(ink0, vec3(0.55, 0.42, 0.3), core * 0.5);
+        float band = 0.16 * smoothstep(0.0, 0.3, across);
+        float a = clamp(m * 0.92 + band, 0.0, 1.0) * uA;
+        gl_FragColor = vec4(mix(ink0 * 0.6, col, m), a);
       }`,
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false; mesh.renderOrder = 3; mesh.visible = false;

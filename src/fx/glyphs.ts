@@ -75,3 +75,27 @@ export function glyphWord(word: string, h = 128): HTMLCanvasElement {
   if (h !== CELL) { const o = document.createElement("canvas"); o.width = Math.round(cv.width * h / CELL); o.height = h; o.getContext("2d")!.drawImage(cv, 0, 0, o.width, o.height); return o; }
   return cv;
 }
+
+/**
+ * The guiding arrow in the glyphs' own strokes (owner, 15 Dec: "The arrows should be the glyph design and should not
+ * glow"): the triangle-and-dot glyph as the head, a shaft of two strokes with the comb glyph's three teeth, painted in
+ * ochre with a dark edge on a transparent card. Lit like paint, never emissive. Pointing up (+v) in the texture.
+ */
+export function glyphArrow(): THREE.CanvasTexture {
+  const S = 256, cv = document.createElement("canvas");
+  cv.width = cv.height = S;
+  const g = cv.getContext("2d")!;
+  const draw = (w: number, col: string) => {
+    g.strokeStyle = g.fillStyle = col; g.lineWidth = w; g.lineCap = g.lineJoin = "round";
+    g.beginPath(); g.moveTo(128, 22); g.lineTo(206, 118); g.lineTo(50, 118); g.closePath(); g.stroke();   // the head
+    g.beginPath(); g.arc(128, 90, 10 + (w - 14) / 2, 0, Math.PI * 2); g.fill();                         // its dot
+    g.beginPath(); g.moveTo(108, 118); g.lineTo(108, 232); g.moveTo(148, 118); g.lineTo(148, 232); g.stroke(); // the shaft
+    for (const y of [150, 180, 210]) { g.beginPath(); g.moveTo(108, y); g.lineTo(148, y); g.stroke(); }   // comb teeth
+  };
+  draw(22, "#1a0f08");
+  draw(13, "#e0b45c");
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}

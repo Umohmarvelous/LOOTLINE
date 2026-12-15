@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { paintObject } from "../render/painted";
 import { createPost } from "../render/post";
 import { loadTerrain, type Terrain } from "./terrain";
-import { createSky, LOOKS, sunDirection, atmosOf, gradeOf, type SkyLook } from "./sky";
+import { createSky, LOOKS, villageLook, sunDirection, atmosOf, gradeOf, type SkyLook } from "./sky";
 import { makeWaterMaterial } from "./water";
 import { buildVillage, type Village } from "./village";
 import { buildDressing } from "./dressing";
@@ -40,8 +40,8 @@ export async function createWorld(renderer: THREE.WebGLRenderer, camera: THREE.P
   paintObject(scene);
 
   let sd = sunDirection(look);
-  const applyLook = () => {
-    sky.apply(look);
+  const applyLook = (env = true) => {
+    sky.apply(look, undefined, env);
     sd = sunDirection(look);
     water.uniforms.uSunDir.value.copy(sd);
     water.uniforms.uSunCol.value.copy(sky.uniforms.uSunCol.value);
@@ -70,6 +70,8 @@ export async function createWorld(renderer: THREE.WebGLRenderer, camera: THREE.P
   };
   applyPost();
   const fwd = new THREE.Vector3(), centre = new THREE.Vector3();
+  let skyStep = -1, skyAt = -99, lastT = 0, churnBoost = 0;
+  const base = { sun: sky.sun.intensity, hemi: sky.hemi.intensity, vig: look.grade.vignette };
 
   return {
     scene, terrain, village, dressing, sky, post, shadows,
@@ -79,11 +81,42 @@ export async function createWorld(renderer: THREE.WebGLRenderer, camera: THREE.P
     setLook(i: number) { look = LOOKS[((i % LOOKS.length) + LOOKS.length) % LOOKS.length]; applyLook(); applyPost(); },
     /** Use any look (for the day's progress: lerpLook(DAWN, LOOKS[0], t)). */
     useLook(l: SkyLook) { look = l; applyLook(); applyPost(); },
+    /**
+     * The village sky (owner, 15 Dec): s is the village's strength, 0 wounded (the Dark Evil Cloud) .. 1 strong
+     * ("slightly daytime"). Applied in 1/32 steps at most every 1.2 s, since a step rebuilds the sky's light probe.
+     */
+    setVillageSky(sv: number, now: number, force = false) {
+      const step = Math.round(THREE.MathUtils.clamp(sv, 0, 1) * 32) / 32;
+      if (!force && (step === skyStep || now - skyAt < 1.2)) return;
+      // The light probe only on 1/8 steps (it costs a few ms); colours, lights and haze on every 1/32 step.
+      const probe = force || Math.floor(step * 8) !== Math.floor(skyStep * 8);
+      skyStep = step; skyAt = now;
+      look = villageLook(step); applyLook(probe); applyPost();
+      base.sun = sky.sun.intensity; base.hemi = sky.hemi.intensity; base.vig = look.grade.vignette;
+    },
+    /**
+     * The evil cloud's surge, every frame (cheap: uniforms and two light strengths, no new lights): glow 0..1 builds in
+     * the cracks, flash 0..1 is the strike. The key light from the cloud and the fill brighten red with it, and the edge
+     * of the screen pulses red on a flash. Scaled by how evil the sky is.
+     */
+    surge(glow: number, flash: number) {
+      const ev = look.evil ?? 0;
+      sky.uniforms.uSurge.value = glow * ev; sky.uniforms.uFlash.value = flash * ev;
+      churnBoost = glow * 0.4 * ev;
+      sky.sun.intensity = base.sun * (1 + ev * (glow * 0.35 + flash * 0.8));
+      sky.hemi.intensity = base.hemi * (1 + ev * (glow * 0.25 + flash * 0.5));
+      const vt = post.grade.uniforms.uVigTint.value as THREE.Color;
+      vt.setRGB(0.3 * ev * (glow * 0.3 + flash), 0, 0);
+      post.grade.uniforms.uVignette.value = base.vig + ev * flash * 0.15;
+    },
     /** Haze density as a multiple of the look's (high views use less). */
     setHaze(k: number) { haze = k; post.atmos.set({ ...atmos, density: atmos.density * k }); },
     update(t: number) {
       water.uniforms.uTime.value = t;
       sky.uniforms.uTime.value = t;
+      // The cloud's churn: its speed is the look's, a little faster while the power charges (surge()).
+      const dtf = Math.min(0.1, Math.max(0, t - lastT)); lastT = t;
+      sky.uniforms.uFlow.value += dtf * (look.churn ?? 1) * (1 + churnBoost);
       camera.updateMatrixWorld();
       camera.getWorldDirection(fwd);
       fwd.y = 0;

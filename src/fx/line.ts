@@ -4,7 +4,7 @@
 //
 // Health states (read from the health texture at each point):
 //   1.0        healthy: gold glyphs with a slow pulse running along the rope
-//   0.45–0.8   damaged: the glyphs flicker and shift toward red-orange
+//   0.45–0.8   damaged: the glyphs gutter slowly (about once a second) and shift toward red-orange
 //   0          dead: no light, the fibre charred dark
 // Burn: a hot white-gold flare round a world point (a creature crossing a healthy stretch).
 // Relight: a bright front moving along the rope from Ajire's hand; behind it the glyphs come back.
@@ -164,7 +164,10 @@ export function createLine(pts: THREE.Vector3[], o: LineOpts = {}): Line {
           float alive = smoothstep(0.03, 0.2, hl);
           float dmg = 1.0 - smoothstep(0.45, 0.85, hl);
           float pulse = 0.62 + 0.38 * sin(gS * 0.9 - uTime * uPulse);
-          float fl = step(0.42, lh(floor(uTime * 13.0) * 3.1 + floor(gS * 1.5) * 7.13)) * (0.45 + 0.55 * lh(floor(uTime * 29.0) + cell));
+          // Damaged: each glyph gutters slowly like an ember, a smooth swell and fade about once a second (the owner,
+          // 15 Dec: "should not be flickering fast like this"; it was a 13 Hz on/off strobe at 29 Hz levels).
+          float tt = uTime * (0.7 + 0.5 * lh(cell + 3.7));
+          float fl = 0.3 + 0.7 * mix(lh(cell * 1.31 + floor(tt)), lh(cell * 1.31 + floor(tt) + 1.0), smoothstep(0.0, 1.0, fract(tt)));
           float lvl = alive * mix(pulse, fl, dmg);
           // Relight: dark ahead of the front, a hot front, lit behind it.
           float on = uRelight < 0.0 ? 1.0 : 1.0 - smoothstep(uRelight - 0.04, uRelight + 0.04, gS);

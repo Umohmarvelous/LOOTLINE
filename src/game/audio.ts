@@ -1,7 +1,9 @@
 // Sound (BRIEF §10 prompt C, §12b). Music: the owner's six ElevenLabs tracks (art/music/README.md), streamed and
 // cross-faded by state. Effects are made in WebAudio at run time (no files): the pistol, reload clicks, the dagger,
 // hits and deaths, the Line binding and mending, the Whisperer's orb, Thread pickups, the heartbeat, and the world
-// low-pass that closes from 20 kHz toward 450 Hz near death.
+// low-pass that closes from 20 kHz toward 450 Hz near death. Voices are files: Ajire's cry when he is hit (owner, 15 Dec:
+// "When my operator is hit with the orb let him (ajire) make a sound"), six takes from "15 vocal male
+// strain/hurt/pain/jump sounds" by qubodup (CC0, CREDITS.md), trimmed and levelled, on their own volume (Voice).
 export type Track = "menu" | "explore" | "battle" | "victory" | "defeat" | null;
 
 const FILES: Record<Exclude<Track, null>, string> = {
@@ -9,9 +11,13 @@ const FILES: Record<Exclude<Track, null>, string> = {
   victory: "./assets/music/victory.m4a", defeat: "./assets/music/defeat.m4a",
 };
 
+const VOICES = { hurt: [1, 2, 3, 4, 5, 6].map((i) => `./assets/sfx/voice/ajire_hurt_${i}.m4a`) };
+
 export function createAudio() {
   let ctx: AudioContext | null = null;
-  let master: GainNode, musicBus: GainNode, sfxBus: GainNode, lowpass: BiquadFilterNode, noise: AudioBuffer;
+  let master: GainNode, musicBus: GainNode, sfxBus: GainNode, voiceBus: GainNode, lowpass: BiquadFilterNode, noise: AudioBuffer;
+  const voices: Record<keyof typeof VOICES, AudioBuffer[]> = { hurt: [] };
+  let lastVoice = -1;
   const vol = { music: 0.6, sfx: 0.8, voice: 0.9 };
   const tracks = new Map<string, { el: HTMLAudioElement; gain: GainNode }>();
   let current: Track = null, wanted: Track = null;
@@ -23,6 +29,11 @@ export function createAudio() {
     lowpass = ctx.createBiquadFilter(); lowpass.type = "lowpass"; lowpass.frequency.value = 20000; lowpass.connect(master);
     musicBus = ctx.createGain(); musicBus.gain.value = vol.music; musicBus.connect(lowpass);
     sfxBus = ctx.createGain(); sfxBus.gain.value = vol.sfx; sfxBus.connect(lowpass);
+    voiceBus = ctx.createGain(); voiceBus.gain.value = vol.voice; voiceBus.connect(lowpass);
+    // Voice takes: small files, decoded once at unlock (before any fight can start).
+    const c = ctx;
+    for (const [k, urls] of Object.entries(VOICES) as Array<[keyof typeof VOICES, string[]]>)
+      for (const u of urls) void fetch(u).then((r) => r.arrayBuffer()).then((b) => c.decodeAudioData(b)).then((buf) => voices[k].push(buf)).catch(() => {});
     noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     if (wanted) play(wanted);
@@ -76,7 +87,7 @@ export function createAudio() {
     get track() { return current; },
     setVolumes(v: { music: number; sfx: number; voice: number }) {
       Object.assign(vol, v);
-      if (ctx) { musicBus.gain.value = v.music; sfxBus.gain.value = v.sfx; }
+      if (ctx) { musicBus.gain.value = v.music; sfxBus.gain.value = v.sfx; voiceBus.gain.value = v.voice; }
     },
     /** 0 (healthy) .. 1 (near death): the world closes to a muffled 450 Hz. */
     setMuffle(k: number) { if (ctx) lowpass.frequency.setTargetAtTime(20000 * Math.pow(450 / 20000, Math.min(1, Math.max(0, k))), ctx.currentTime, 0.15); },
@@ -87,6 +98,24 @@ export function createAudio() {
     hitEnemy(head: boolean) { tone("sine", head ? 900 : 300, head ? 500 : 120, 0.08, 0.35); hiss("bandpass", 900, 1, 0.07, 0.3); },
     enemyDeath() { tone("sawtooth", 160, 40, 0.6, 0.25); hiss("lowpass", 500, 0.8, 0.7, 0.45, 0, 120); tone("sine", 620, 1240, 0.35, 0.12, 0.1); },
     hurt(pan = 0) { tone("sine", 90, 40, 0.22, 1.0); hiss("lowpass", 700, 1.2, 0.25, 0.7, 0, 200, pan); },
+    /** Thunder from the evil cloud's strike: a crack, then a long low roll (delay: the sound's travel time, s). The
+     *  Nyati's own thunder (thunder()) stays as it was. */
+    cloudThunder(delay = 0.3, k = 1) {
+      hiss("bandpass", 900, 0.8, 0.18, 0.5 * k, delay, 300);
+      hiss("lowpass", 160, 0.7, 2.6, 0.9 * k, delay + 0.05, 60);
+      tone("sine", 55, 32, 2.2, 0.45 * k, delay + 0.08);
+    },
+    /** Ajire cries out: a random take (never the same twice running), pitched a touch up or down. */
+    hurtVoice() {
+      const bank = voices.hurt;
+      if (!ctx || !bank.length) return;
+      let i = Math.floor(Math.random() * bank.length);
+      if (bank.length > 1 && i === lastVoice) i = (i + 1) % bank.length;
+      lastVoice = i;
+      const s = ctx.createBufferSource(), g = ctx.createGain();
+      s.buffer = bank[i]; s.playbackRate.value = 0.95 + Math.random() * 0.1; g.gain.value = 0.9;
+      s.connect(g); g.connect(voiceBus); s.start();
+    },
     heartbeat(k: number) { tone("sine", 60, 38, 0.12, 0.6 * k); tone("sine", 55, 36, 0.11, 0.45 * k, 0.17); },
     bind() { [523, 659, 784, 1046].forEach((f, i) => tone("sine", f, f, 0.9, 0.12, i * 0.07)); hiss("highpass", 5000, 0.7, 0.5, 0.06); },
     mendTick() { tone("triangle", 700 + Math.random() * 200, 500, 0.06, 0.08); },

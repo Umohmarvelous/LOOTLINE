@@ -103,9 +103,11 @@ const MYTHIC_COMMON = /* glsl */ `
         // flames"): a dark-yellow core and red edges, current running along the strokes, sputtering bright segments,
         // and a flame flicker.
         vec3 mspark(float g, vec2 q){
-          float run = 0.55 + 0.45 * sin(q.x * 90.0 - uTime * 13.0);
-          float sput = step(0.45, mn(vec3(q.x * 140.0, q.y * 3.0, uTime * 12.0)));
-          float flick = 0.72 + 0.28 * mn(vec3(q.x * 30.0, 1.0, uTime * 22.0));
+          // Slowed (owner, 15 Dec: the glyph light "should not be flickering fast"): the current creeps along the
+          // strokes, bright segments swell and fade over about a second, the flame breathes (was 13, 12 and 22 Hz).
+          float run = 0.55 + 0.45 * sin(q.x * 90.0 - uTime * 2.2);
+          float sput = smoothstep(0.4, 0.62, mn(vec3(q.x * 140.0, q.y * 3.0, uTime * 1.1)));
+          float flick = 0.8 + 0.2 * mn(vec3(q.x * 30.0, 1.0, uTime * 1.6));
           vec3 hot = mix(uGlow2, uGlow * 1.25, smoothstep(0.3, 0.95, g));
           return hot * g * (0.35 + 0.65 * max(run * 0.6, sput)) * flick;
         }
@@ -505,8 +507,8 @@ export function createDiscs(scene: THREE.Scene, max = 8) {
         float u = (0.5 - atan(d.y, d.x) / 6.2832) * 0.55 + uTime * 0.004;   // clockwise seen from above, so the text reads
         float g = texture2D(uScript, vec2(u, (4.0 - vK + clamp(qy, 0.04, 0.96)) / 5.0)).a;
         if (g < 0.03) discard;
-        float run = 0.55 + 0.45 * sin(u * 90.0 - uTime * 13.0), sput = step(0.45, n3(vec3(u * 140.0, qy * 3.0, uTime * 12.0)));
-        float flick = 0.72 + 0.28 * n3(vec3(u * 30.0, 1.0, uTime * 22.0));
+        float run = 0.55 + 0.45 * sin(u * 90.0 - uTime * 2.2), sput = smoothstep(0.4, 0.62, n3(vec3(u * 140.0, qy * 3.0, uTime * 1.1)));
+        float flick = 0.8 + 0.2 * n3(vec3(u * 30.0, 1.0, uTime * 1.6));
         vec3 col = mix(uB, uA * 1.25, smoothstep(0.3, 0.95, g)) * g * (0.35 + 0.65 * max(run * 0.6, sput)) * flick;
         gl_FragColor = vec4(col * (1.1 + vP * 1.5), 1.0);
       }`,
