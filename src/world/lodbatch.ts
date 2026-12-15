@@ -67,6 +67,13 @@ export class LodBatch {
   constructor(private material: THREE.Material, name: string) { this.group.name = name; }
 
   /** Add one model's levels and its copies (world matrices, optional per-copy colours, an optional shadow caster). */
+  /** Change one channel (0..3) of copy i's style (after build): e.g. a house's rank when the Daily Seed swaps it. */
+  setStyle(set: BatchSet, i: number, c: number, v: number) {
+    const e = this.entries.find((q) => q.set === set), t = this.styleTex;
+    if (!e || !t || e.inst[i] === undefined) return;
+    const d = t.image.data as Uint8Array, k = e.inst[i] * 4 + c, nv = Math.round(THREE.MathUtils.clamp(v, 0, 1) * 255);
+    if (d[k] !== nv) { d[k] = nv; t.needsUpdate = true; }
+  }
   add(levels: BatchLevel[], mats: THREE.Matrix4[], colors?: THREE.Color[], caster?: BatchCaster, styles?: number[][]): BatchSet {
     const set = new BatchSet();
     const n = mats.length;

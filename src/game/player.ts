@@ -53,6 +53,16 @@ export interface Player {
   reset(): void;
   /** Body detail by quality tier: 0 the full mesh (17k triangles), 1 its 8k level, 2 its 3.6k level. */
   setDetail(level: 0 | 1 | 2): void;
+  /**
+   * The opening film (src/game/film.ts): play one full-body clip, crossfading from the last, outside the run's layered
+   * locomotion; null hands him back to play (standing idle, gun ready). Step it with cineUpdate.
+   */
+  cine(clip: THREE.AnimationClip | null, o?: { fade?: number; loop?: boolean; speed?: number }): void;
+  cineUpdate(dt: number): void;
+  /** One of his own clips from his file ("Arise", "Idle", "Walking", ...), every joint, hips moving. */
+  ownClip(name: string): THREE.AnimationClip | null;
+  /** What he carries (the film): the pistol in his hand, the dagger on his hip, the dagger in his hand. */
+  carry(o: { pistol?: boolean; sheath?: boolean; blade?: boolean }): void;
 }
 
 let warriorP: Promise<GLTF> | null = null;
@@ -126,8 +136,9 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
   // dagger strike, kneeling and hauling stay the library's fighting poses.
   const OWN: Record<string, string> = { Idle_Loop: "Idle", Walk_Loop: "Walking", Jog_Fwd_Loop: "Running", Sprint_Loop: "Run_03", Death01: "Dead" };
   const joints = findJoints(gltf.scene, "mixamo");
-  const own = (name: string, which: "full" | "upper" | "lower"): THREE.AnimationClip | null => {
-    const src = gltf.animations.find((c) => c.name === OWN[name]);
+  const own = (name: string, which: "full" | "upper" | "lower"): THREE.AnimationClip | null => OWN[name] ? ownBy(OWN[name], which) : null;
+  const ownBy = (srcName: string, which: "full" | "upper" | "lower"): THREE.AnimationClip | null => {
+    const src = gltf.animations.find((c) => c.name === srcName);
     if (!src) return null;
     const set = which === "upper" ? UPPER_J : which === "lower" ? LOWER_J : null;
     const names = new Set(Object.entries(joints).filter(([k]) => !set || set.has(k)).map(([, o]) => o.name));
@@ -227,6 +238,11 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
     b.quaternion.premultiply(qp.clone().invert().multiply(qa).multiply(qp));
   };
 
+  // ---- the film: one full-body clip at a time ----
+  let cineOn = false, cineCur: THREE.AnimationAction | null = null;
+  const cineSet = new Set<THREE.AnimationAction>();
+  const ownCache = new Map<string, THREE.AnimationClip | null>();
+
   const api: Player = {
     root, bones, pistol,
     get dagger() { return dagger; },
@@ -252,6 +268,38 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
       action = "none"; actT = 0; actLen = 0; kick = 0; hipYaw = 0;
       for (const [n, sl] of slots) { if (ONCE.has(n)) sl.a.stop(); sl.w = 0; sl.a.setEffectiveWeight(0); sl.a.play(); }
       slots.get("Idle_Loop")!.w = 1; slots.get("Pistol_Idle_Loop")!.w = 1;
+    },
+    cine(clip, o = {}) {
+      if (!clip) {
+        for (const a of cineSet) a.stop();
+        cineCur = null; cineOn = false;
+        api.reset();
+        return;
+      }
+      if (!cineOn) { cineOn = true; for (const sl of slots.values()) { sl.w = 0; sl.a.setEffectiveWeight(0); } }
+      const a = mixer.clipAction(clip);
+      cineSet.add(a);
+      a.reset(); a.enabled = true; a.timeScale = o.speed ?? 1;
+      if (o.loop === false) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } else a.setLoop(THREE.LoopRepeat, Infinity);
+      a.setEffectiveWeight(1); a.play();
+      if (cineCur && cineCur !== a && (o.fade ?? 0.35) > 0) cineCur.crossFadeTo(a, o.fade ?? 0.35, false);
+      else if (cineCur && cineCur !== a) cineCur.stop();
+      cineCur = a;
+    },
+    cineUpdate(dt) {
+      glowT.value += dt;
+      gripR.pre();
+      mixer.update(dt);
+      gripR.post();
+    },
+    ownClip(name) {
+      if (!ownCache.has(name)) { const c = ownBy(name, "full"); if (c) c.name = `own:${name}`; ownCache.set(name, c); }
+      return ownCache.get(name) ?? null;
+    },
+    carry(o) {
+      if (o.pistol !== undefined) pistol.visible = o.pistol;
+      if (o.sheath !== undefined) sheath.visible = o.sheath;
+      if (o.blade !== undefined) { inHand.visible = o.blade; dagger.setGlow(o.blade ? 1.4 : 0.35); }
     },
     update(dt, s) {
       actT += dt; glowT.value += dt;

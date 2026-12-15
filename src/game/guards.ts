@@ -21,10 +21,9 @@ import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import type { GuardKind } from "../fx/figures";
 import { gearModel } from "../fx/figures";
-import { gearAtlas, bakeGear, placeTip, useGear, type Baked } from "../fx/skingear";
+import { gearAtlas, bakeGear, placeTip, useGear, loadGlb, type Baked } from "../fx/skingear";
 import { LOD } from "../world/lodbatch";
 import { makeGrip, gripInFist, type Grip } from "./grip";
-import { gltfLoader } from "../render/renderer";
 import { createRetargeter } from "./retarget";
 import { MYTHIC, mythicMannequin, mythicGear, createAuraField, createDiscs, glowOf, fxOf, DARK_BLUE, type MythicFx, type MythicUniforms } from "../fx/mythic";
 import type { Nav } from "./nav";
@@ -105,8 +104,8 @@ export interface GuardHooks {
 }
 
 export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.Scene, nav: Nav, fx: MythicFx, hooks: GuardHooks) {
-  const L = gltfLoader(renderer);
-  const [man, u1, u2] = await Promise.all([L.loadAsync("./assets/chars/mannequin.glb"), L.loadAsync("./assets/anim/ual1.glb"), L.loadAsync("./assets/anim/ual2.glb")]) as GLTF[];
+  // One parse of each file for the guards, the film's Griot and the families (src/fx/skingear.ts loadGlb cache).
+  const [man, u1, u2] = await Promise.all([loadGlb(renderer, "./assets/chars/mannequin.glb"), loadGlb(renderer, "./assets/anim/ual1.glb"), loadGlb(renderer, "./assets/anim/ual2.glb")]) as GLTF[];
   const rt = createRetargeter(u1.scene, "rigify", u1.animations, man.scene, "ue");
   const rt2 = createRetargeter(u2.scene, "ue", u2.animations, man.scene, "ue");
   const clips = new Map<string, THREE.AnimationClip>();

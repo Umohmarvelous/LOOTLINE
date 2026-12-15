@@ -231,7 +231,11 @@ function measureDoor(geo: THREE.BufferGeometry, local: THREE.Matrix4, yawDeg: nu
 
 /** A round obstacle on the ground (house wall, tree trunk, landmark): centre and radius in metres. */
 export interface Collider { x: number; z: number; r: number }
-export interface Village { group: THREE.Group; doors: Door[]; colliders: Collider[]; update(camera: THREE.Camera): void; stats(): Record<string, unknown> }
+/** Ajire's own hut (A0) for the opening film: its near level, where it stands, its doorway and wall radius. */
+export interface Home { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4; door: Door; wallR: number; material: THREE.Material }
+export interface Village { group: THREE.Group; doors: Door[]; colliders: Collider[]; home: Home | null; update(camera: THREE.Camera): void; stats(): Record<string, unknown>;
+  /** Repaint a house's rank (0 common, 1 elder, 2 priest): the Daily Seed swaps some. */
+  setRank(id: string, rank: number): void }
 
 /**
  * Radius of a mesh near its base (model space): the given quantile of the horizontal distances of the vertices in the
@@ -278,6 +282,8 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
   const doors: Door[] = [];
   const doorInfo: Record<string, ReturnType<typeof measureDoor>> = {};
   const colliders: Collider[] = [];
+  let home: Home | null = null;
+  const rankAt = new Map<string, { batch: LodBatch; set: BatchSet; i: number }>();
   const at = (m: THREE.Matrix4) => { const p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(); m.decompose(p, q, sc); return { x: p.x, z: p.z, s: sc.x }; };
   const rnd = rng(7);
   for (const model of [...huts, "stylized_desert_house"]) {
@@ -310,6 +316,7 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
     });
     const set = batchFor(royalHouse ? src[0].material as THREE.Material : paint, royalHouse ? "royal" : "paint").add(levels, mats, royalHouse ? undefined : colors, { geometry: casterSrc.geometry, local: local(casterSrc) }, royalHouse ? undefined : styles);
     sets[model] = set;
+    if (!royalHouse) bs.forEach((b, i) => rankAt.set(b.id, { batch: batchFor(paint, "paint"), set, i }));
     const d = measureDoor(src[0].geometry, local(src[0]), DOOR[model], DOOR_Y[model] ?? 1, DOOR_FIXED[model]);
     if (!d.found) console.warn(`village: no doorway found on ${model}`);
     doorInfo[model] = d;
@@ -323,6 +330,8 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
       const s = new THREE.Vector3().setFromMatrixScale(m).x;
       doors.push({ pos, normal, width: Math.min(d.width, DOOR_MAX_W) * s, height: (d.top - d.bottom) * s, bottom: d.bottom * s });
     });
+    const hi = bs.findIndex((b) => b.id === "A0");
+    if (hi >= 0) home = { geometry: src[0].geometry, matrix: new THREE.Matrix4().multiplyMatrices(mats[hi], local(src[0])), door: doors[doors.length - bs.length + hi], wallR: wallR * at(mats[hi]).s, material: paint };
   }
 
   // ---- compounds (realism pass, 14 Dec) ----
@@ -431,5 +440,6 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
     lodTris: Object.fromEntries(Object.entries(sets).map(([k, v]) => [k, v.drawn])),
     doors: Object.fromEntries(Object.entries(doorInfo).map(([k, d]) => [k, `r ${d.r.toFixed(2)} yaw ${THREE.MathUtils.radToDeg(d.yaw).toFixed(0)} w ${d.width.toFixed(2)} ${d.bottom.toFixed(2)}–${d.top.toFixed(2)}${d.found ? "" : " NOT FOUND"}`])),
   });
-  return { group, doors, colliders, update, stats };
+  const setRank = (id: string, rank: number) => { const r = rankAt.get(id); r?.batch.setStyle(r.set, r.i, 3, rank / 2); };
+  return { group, doors, colliders, home, update, stats, setRank };
 }

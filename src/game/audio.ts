@@ -15,6 +15,7 @@ const VOICES = { hurt: [1, 2, 3, 4, 5, 6].map((i) => `./assets/sfx/voice/ajire_h
 
 export function createAudio() {
   let ctx: AudioContext | null = null;
+  let hostMuted = false;
   let master: GainNode, musicBus: GainNode, sfxBus: GainNode, voiceBus: GainNode, lowpass: BiquadFilterNode, noise: AudioBuffer;
   const voices: Record<keyof typeof VOICES, AudioBuffer[]> = { hurt: [] };
   let lastVoice = -1;
@@ -25,7 +26,7 @@ export function createAudio() {
   const init = () => {
     if (ctx) { if (ctx.state === "suspended") void ctx.resume(); return; }
     ctx = new AudioContext();
-    master = ctx.createGain(); master.connect(ctx.destination);
+    master = ctx.createGain(); master.gain.value = hostMuted ? 0 : 1; master.connect(ctx.destination);
     lowpass = ctx.createBiquadFilter(); lowpass.type = "lowpass"; lowpass.frequency.value = 20000; lowpass.connect(master);
     musicBus = ctx.createGain(); musicBus.gain.value = vol.music; musicBus.connect(lowpass);
     sfxBus = ctx.createGain(); sfxBus.gain.value = vol.sfx; sfxBus.connect(lowpass);
@@ -85,6 +86,8 @@ export function createAudio() {
     unlock: init,
     music: play,
     get track() { return current; },
+    /** The page's mute (OpenGame): silence everything, and back. */
+    setMuted(m: boolean) { hostMuted = m; if (ctx) master.gain.value = m ? 0 : 1; },
     setVolumes(v: { music: number; sfx: number; voice: number }) {
       Object.assign(vol, v);
       if (ctx) { musicBus.gain.value = v.music; sfxBus.gain.value = v.sfx; voiceBus.gain.value = v.voice; }
@@ -98,6 +101,13 @@ export function createAudio() {
     hitEnemy(head: boolean) { tone("sine", head ? 900 : 300, head ? 500 : 120, 0.08, 0.35); hiss("bandpass", 900, 1, 0.07, 0.3); },
     enemyDeath() { tone("sawtooth", 160, 40, 0.6, 0.25); hiss("lowpass", 500, 0.8, 0.7, 0.45, 0, 120); tone("sine", 620, 1240, 0.35, 0.12, 0.1); },
     hurt(pan = 0) { tone("sine", 90, 40, 0.22, 1.0); hiss("lowpass", 700, 1.2, 0.25, 0.7, 0, 200, pan); },
+    /** Griot's radio (BRIEF §9: "subtitles with a soft radio-style tone" until her voice exists): a soft click, a quiet
+     *  band of static under the line, a click at its end. */
+    radio(dur = 3) {
+      tone("square", 1900, 1500, 0.02, 0.05);
+      hiss("bandpass", 1600, 2.2, Math.max(0.3, dur), 0.035, 0.02);
+      tone("square", 1500, 1200, 0.02, 0.04, Math.max(0.3, dur));
+    },
     /** Thunder from the evil cloud's strike: a crack, then a long low roll (delay: the sound's travel time, s). The
      *  Nyati's own thunder (thunder()) stays as it was. */
     cloudThunder(delay = 0.3, k = 1) {

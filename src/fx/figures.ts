@@ -13,7 +13,7 @@ import { glyphStrip, GLYPHS } from "./glyphs";
 export type GuardKind = "askari" | "nyati" | "mganga" | "ngome" | "nyota";
 export type EleniKind = "hunter" | "severer" | "whisperer" | "thief" | "nestling";
 
-export interface Zones { skin: string; torso: string; hips: string; legs: string; arms: string; feet: string; pattern: number; trim: string; tattoo?: number }
+export interface Zones { skin: string; torso: string; hips: string; legs: string; arms: string; feet: string; pattern: number; trim: string; tattoo?: number; headtie?: number }
 
 // Guards' paint: West African dress colours (indigo adire, kola brown, ochre, bone), each guard its own.
 const GUARD: Record<GuardKind, Zones> = {
@@ -35,12 +35,12 @@ export async function loadClips(renderer: THREE.WebGLRenderer, urls: string[]): 
 }
 
 /** The painted-mannequin material: zones from the bind-pose position, patterns per zone, optional Eleni cracks. */
-function zoneMaterial(z: Zones, eleni: boolean): THREE.MeshStandardMaterial {
+export function zoneMaterial(z: Zones, eleni: boolean): THREE.MeshStandardMaterial {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.7, metalness: 0 });
   const u = {
     uSkin: { value: new THREE.Color(z.skin) }, uTorso: { value: new THREE.Color(z.torso) }, uHips: { value: new THREE.Color(z.hips) },
     uLegs: { value: new THREE.Color(z.legs) }, uArms: { value: new THREE.Color(z.arms) }, uFeet: { value: new THREE.Color(z.feet) },
-    uTrim: { value: new THREE.Color(z.trim) }, uPattern: { value: z.pattern }, uTattoo: { value: z.tattoo ?? 0 }, uEleni: { value: eleni ? 1 : 0 },
+    uTrim: { value: new THREE.Color(z.trim) }, uPattern: { value: z.pattern }, uTattoo: { value: z.tattoo ?? 0 }, uHeadTie: { value: z.headtie ?? 0 }, uEleni: { value: eleni ? 1 : 0 },
     uGlyphs: { value: glyphStrip() }, uTime: { value: 0 },
   };
   m.userData.u = u;
@@ -52,7 +52,7 @@ function zoneMaterial(z: Zones, eleni: boolean): THREE.MeshStandardMaterial {
       .replace("#include <begin_vertex>", `#include <begin_vertex>\nvBind = position;\n${GEAR_VS}`);
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", /* glsl */ `#include <common>
-        varying vec3 vBind; uniform vec3 uSkin, uTorso, uHips, uLegs, uArms, uFeet, uTrim; uniform float uPattern, uTattoo, uEleni, uTime;
+        varying vec3 vBind; uniform vec3 uSkin, uTorso, uHips, uLegs, uArms, uFeet, uTrim; uniform float uPattern, uTattoo, uEleni, uTime, uHeadTie;
         uniform sampler2D uGlyphs;
         float zr, zm; float zEmis; vec3 zEm;
         ${GEAR_FS_PARS}
@@ -69,7 +69,19 @@ function zoneMaterial(z: Zones, eleni: boolean): THREE.MeshStandardMaterial {
           vec3 p = vBind; float ax = abs(p.x);
           bool arm = ax > 0.2 && p.y > 1.25, head = p.y > 1.5 && ax < 0.16;
           vec3 c = uSkin; float rough = 0.62; zEmis = 0.0; zEm = vec3(0.0); zm = 0.0;
-          if (head) c = uSkin;
+          if (head) {
+            c = uSkin;
+            // A head-tie (gele), painted: indigo wrapped over the crown and the back of the head, a pale folded band.
+            if (uHeadTie > 0.5) {
+              float edge = 1.655 + 0.05 * smoothstep(0.02, -0.09, p.z);
+              if (p.y > edge) {
+                c = uHips; rough = 0.85;
+                float f = fract((p.y - edge) * 22.0 + atan(p.x, p.z) * 0.8);
+                c = mix(c, uTrim, (1.0 - smoothstep(0.04, 0.09, abs(f - 0.5))) * 0.55);
+                c = mix(c, uTrim, 1.0 - smoothstep(0.004, 0.009, abs(p.y - edge - 0.008)));
+              }
+            }
+          }
           else if (arm) { c = ax < 0.42 ? uArms : uSkin; if (ax > 0.4 && ax < 0.46) c = uTrim; }        // sleeves, armbands
           else if (p.y > 1.0) { c = uTorso; rough = 0.8; }
           else if (p.y > 0.74) { c = uHips; rough = 0.85; }
@@ -358,7 +370,7 @@ export async function createFigure(renderer: THREE.WebGLRenderer, clips: Map<str
   const src = await load(renderer, "./assets/chars/mannequin.glb");
   const root = SkeletonUtils.clone(src.scene) as THREE.Group;
   const zones = kind === "ajire-mannequin" ? { skin: "#4a2c1d", torso: "#3a2c46", hips: "#1f1813", legs: "#1f1813", arms: "#3a2c46", feet: "#20160f", pattern: 5, trim: "#c08a3a" }
-    : kind === "griot" ? { skin: "#3e2418", torso: "#e8dcc4", hips: "#22305e", legs: "#22305e", arms: "#3e2418", feet: "#2a1c12", pattern: 3, trim: "#e8dcc4" }
+    : kind === "griot" ? { skin: "#3e2418", torso: "#e8dcc4", hips: "#22305e", legs: "#22305e", arms: "#3e2418", feet: "#2a1c12", pattern: 3, trim: "#e8dcc4", headtie: 1 }
     : GUARD[kind];
   const mat = zoneMaterial(zones, eleni);
   const bones: Record<string, THREE.Bone> = {};
@@ -402,17 +414,8 @@ export async function createFigure(renderer: THREE.WebGLRenderer, clips: Map<str
     held(await gearModel(renderer, "spear", 2.0, rc), "hand_r", [0, 0.45, 0.02], [0.08, 0, -0.05]);
     bind(crestedHelm(eleni ? "#1a1420" : "#7a6a52", eleni ? "#5a1a8a" : "#8a1e12"), "head", [0, 1.66, 0.0]);
   } else if (k === "griot") {
-    // Griot (stand-in until her model is chosen): an indigo wrapper to the ankles and a tall head-tie (gele).
-    ground(robe(1.0, 0.19, 0.38, "#22305e", "#e8dcc4", false), "pelvis");
-    const gele = new THREE.Group();
-    const wrap = new THREE.Mesh(new THREE.SphereGeometry(0.13, 18, 12), std("#22305e", 0.85));
-    wrap.scale.set(1.05, 0.95, 1.1);
-    const fold = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.035, 8, 24), std("#e8dcc4", 0.8));
-    fold.rotation.x = Math.PI / 2 - 0.35; fold.position.set(0, 0.06, -0.02);
-    const top = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.16, 16), std("#22305e", 0.85));
-    top.position.set(0, 0.14, -0.04); top.rotation.x = -0.3;
-    gele.add(wrap, fold, top);
-    bind(gele, "head", [0, 1.7, -0.02]);
+    // Griot (stand-in until her model is chosen): the mannequin, her indigo adire wrapper and head-tie painted in the
+    // shader (no code-built robe or gele: owner's rule, models come from Meshy or licensed downloads).
   } else if (k === "nyota") {
     ground(robe(1.25, 0.18, 0.5, eleni ? "#120a18" : "#f2ead8", eleni ? "#6a2aa0" : "#d4a23c", eleni), "pelvis");
     bind(crown(eleni ? "#3a1a5a" : "#d9a640"), "head", [0, 1.75, -0.01]);

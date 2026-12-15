@@ -5,7 +5,39 @@
   "description": "auto",
   "genre": "auto",
   "kind": "game",
-  "build": { "command": "npm run build", "output": "dist" },
-  "controls": ["keyboard", "mouse"],
-  "players": "single"
+  "build": {
+    "command": "npm run build",
+    "output": "dist"
+  },
+  "controls": [
+    "keyboard",
+    "mouse"
+  ],
+  "players": "single",
+  "leaderboards": [
+    {
+      "key": "daily",
+      "label": "Daily Seed",
+      "order": "desc",
+      "min": 0,
+      "max": 100,
+      "scoreLabel": "Souls saved",
+      "format": "integer",
+      "keep": "runs",
+      "runsPerPlayer": 50,
+      "columns": [
+        {
+          "key": "time",
+          "label": "Time",
+          "format": "duration_s",
+          "order": "asc"
+        },
+        {
+          "key": "kills",
+          "label": "Eleni destroyed",
+          "format": "integer"
+        }
+      ]
+    }
+  ]
 }

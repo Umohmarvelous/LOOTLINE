@@ -9,7 +9,7 @@ import { ACHIEVEMENTS, levelOf, saveProfile, saveSettings, type Profile, type Se
 import { LENS_PRESETS } from "./lens";
 
 export type Mode = "reclaim" | "daily" | "endless";
-export interface RunResult { win: boolean; time: number; kills: number; stretches: number; total: number; integrity: number; xp: number; thread: number; reason: string;
+export interface RunResult { win: boolean; time: number; kills: number; stretches: number; total: number; integrity: number; xp: number; thread: number; reason: string; waves?: number; echo?: string;
   souls?: number; soulsTotal?: number; sealed?: number; houses?: number; guards?: number }
 
 const CSS = `
@@ -140,7 +140,7 @@ export function createScreens(o: { input: Input; settings: Settings; profile: Pr
   <div class="modal" id="s-mode"><div class="frame"><button class="x" data-close>✕</button><h2><span class="gem"></span>Choose a mode</h2>
     <div class="cards">
       <div class="card sel" data-mode="reclaim"><span class="tag">15–30 MIN</span><b>Reclaim</b><p>Bind Valin's Line back onto its path from your hut to the Deep Well. The Eleni will cut it.</p></div>
-      <div class="card lock" data-mode="daily"><span class="tag">COMING</span><b>Daily Seed</b><p>A new village each day: house types, enemy routes and obelisks change.</p></div>
+      <div class="card" data-mode="daily"><span class="tag">TODAY</span><b>Daily Seed</b><p>A new village each day: house types, enemy routes and obelisks change. One board for everyone.</p></div>
       <div class="card lock" data-mode="endless"><span class="tag">AFTER A WIN</span><b>Endless</b><p>The Eleni keep coming in rising waves.</p></div>
     </div>
     <div style="display:flex;justify-content:flex-end;margin-top:20px"><button class="btn big" id="m-start">Begin</button></div></div></div>
@@ -185,7 +185,7 @@ export function createScreens(o: { input: Input; settings: Settings; profile: Pr
     <div class="stack"><button class="btn big" id="p-resume">Resume</button><button class="btn" id="p-settings">Settings</button>
     <button class="btn" id="p-howto">How to play</button><button class="btn" id="p-restart">Restart</button><button class="btn" id="p-quit">Quit to menu</button></div></div></div>
   <div class="modal" id="s-results"><div class="frame"><h2 class="gold" id="r-title"></h2><div class="why" id="r-why"></div>
-    <div id="r-stats"></div><div class="stack"><button class="btn big" id="r-again">Play again</button><button class="btn" id="r-menu">Menu</button></div></div></div>
+    <div id="r-stats"></div><div id="r-board"></div><div class="stack"><button class="btn big" id="r-again">Play again</button><button class="btn" id="r-menu">Menu</button></div></div></div>
   <div class="frame" id="err"><b>SOMETHING WENT WRONG</b><div id="err-t"></div></div>`;
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => root.querySelector<T>(`#${id}`)!;
   const show = (id: string, on: boolean) => $(id).classList.toggle("on", on);
@@ -209,7 +209,16 @@ export function createScreens(o: { input: Input; settings: Settings; profile: Pr
     $("p-ach").innerHTML = ACHIEVEMENTS.map((a) => `<div class="${P.achievements.includes(a.id) ? "got" : ""}"><b>${a.name}</b>${a.text}</div>`).join("");
   };
   $("p-name").addEventListener("change", () => { P.name = ($("p-name") as HTMLInputElement).value.trim() || "Keeper"; saveProfile(P); refreshProfile(); });
-  $("m-play").addEventListener("click", () => open("s-mode"));
+  $("m-play").addEventListener("click", () => {
+    // Endless unlocks with the first win (BRIEF §8).
+    const ec = root.querySelector<HTMLElement>('#s-mode [data-mode="endless"]')!;
+    ec.classList.toggle("lock", P.wins === 0);
+    ec.querySelector(".tag")!.textContent = P.wins === 0 ? "AFTER A WIN" : "UNLOCKED";
+    if (P.wins === 0 && mode === "endless") mode = "reclaim";
+    const d = new Date();
+    root.querySelector<HTMLElement>('#s-mode [data-mode="daily"] .tag')!.textContent = `TODAY · ${d.toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" })}`;
+    open("s-mode");
+  });
   $("m-loadout").addEventListener("click", () => { paintLoadout(); open("s-loadout"); });
   $("m-profile").addEventListener("click", () => { refreshProfile(); open("s-profile"); });
   $("m-prof").addEventListener("click", () => { refreshProfile(); open("s-profile"); });
@@ -324,16 +333,17 @@ export function createScreens(o: { input: Input; settings: Settings; profile: Pr
     /** Is any screen or modal over the game? */
     open: () => !!root.querySelector(".modal.on, .scr.on"),
     results(r: RunResult) {
-      closeModals(); show("s-results", true);
+      closeModals(); show("s-results", true); $("r-board").innerHTML = "";
       $("r-title").textContent = r.win ? "The Line holds" : "Ajire has fallen";
       $("r-why").textContent = r.reason;
       const rows: Array<[string, number, (v: number) => string]> = [
         ["Time", r.time, fmt], ["Stretches bound", r.stretches, (v) => `${Math.round(v)} / ${r.total}`], ["Line whole", r.integrity * 100, (v) => `${Math.round(v)}%`],
         ["Eleni destroyed", r.kills, (v) => `${Math.round(v)}`], ["Thread gathered", r.thread, (v) => `${Math.round(v)}`], ["XP gained", r.xp, (v) => `+${Math.round(v)}`],
       ];
+      if (r.waves !== undefined) rows.splice(1, 0, ["Waves held", r.waves, (v) => `${Math.round(v)}`]);
       if (r.soulsTotal) rows.splice(1, 0, ["Souls safe", r.souls ?? 0, (v) => `${Math.round(v)} / ${r.soulsTotal}`], ["Houses sealed", r.sealed ?? 0, (v) => `${Math.round(v)} / ${r.houses}`], ["Guards set", r.guards ?? 0, (v) => `${Math.round(v)}`]);
       $("r-stats").innerHTML = rows.map(([l], i) => `<div class="stat"><span>${l}</span><b data-i="${i}">0</b></div>`).join("") +
-        `<div class="stat"><span>Echo</span><b>—</b></div>`;
+        `<div class="stat"><span>Echo</span><b>${r.echo ?? "—"}</b></div>`;
       const t0 = performance.now();
       const tick = () => {
         const k = Math.min(1, (performance.now() - t0) / 1400), e = 1 - Math.pow(1 - k, 3);
@@ -343,6 +353,12 @@ export function createScreens(o: { input: Input; settings: Settings; profile: Pr
       tick();
     },
     hideResults() { show("s-results", false); },
+    /** Today's Daily Seed board under the results (empty: it could not be read, or nobody has finished today). */
+    dailyBoard(key: string, rows: Array<{ name: string; souls: number; time: number; me: boolean }>) {
+      const el = $("r-board");
+      el.innerHTML = `<div class="stat"><span>Daily Seed · ${key}</span><b>${rows.length ? "" : "no runs yet"}</b></div>` +
+        rows.map((r, i) => `<div class="stat${r.me ? " me" : ""}"><span>${i + 1}. ${r.name.replace(/[<>&"]/g, "")}</span><b>${r.souls} souls · ${fmt(r.time)}</b></div>`).join("");
+    },
     refreshProfile,
   };
 }

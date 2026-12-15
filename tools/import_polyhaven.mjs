@@ -53,6 +53,9 @@ const ASSETS = {
   // Valin's box: the body (with its handles and lock) and the lid, in one frame so the lid can open on its hinge.
   chest: ["treasure_chest", [6000, 1300, 400], 1024, "^treasure_chest_(bottom|handle|lock)", -0.62, "max"],
   chestlid: ["treasure_chest", [3200, 800, 260], 1024, "^treasure_chest_lid$", -0.62, "max", { frame: "chest" }],
+  // The low bench the box stands under ("Under the cabinet in this room is my box", BRIEF §3) and a carved bowl.
+  bench: ["WoodenTable_01", [2400, 800, 240], 1024, null, -1.5, "max"],
+  bowl2: ["wooden_bowl_02", [1600, 500, 160], 512, null, -0.3, "max"],
   // Lamp-stands and gates (village).
   forkpole: ["dead_quiver_branch_01", [2400, 520, 160], 512, null, -1.9],
   trunk: ["dead_quiver_trunk", [2400, 800, 240], 512, null, -3.2],

@@ -48,13 +48,15 @@ export interface DepthCtx {
   hud: Hud; audio: GameAudio; input: Input; settings: Settings; pos: THREE.Vector3; player: Player; ctl: Controller;
   grade: { uniforms: Record<string, THREE.IUniform> }; atmos: { mat: THREE.ShaderMaterial };
   run: { t: number; thread: number; hp: number };
-  say(id: string, line: string, who?: string, fake?: boolean): void;
+  say(id: string, line?: string, who?: string, fake?: boolean): void;
   toast(title: string, sub?: string): void;
   feed(text: string): void;
   unlock(id: string): void;
   heal(n: number): void;
   shake(k: number): void;
   onKill(e: Eleni, by: GuardKind | null): void;
+  /** A house was sealed for the first time this tie (not a re-tie): its family may step out. */
+  sealed?(h: House): void;
 }
 
 export async function createDepth(c: DepthCtx) {
@@ -183,6 +185,8 @@ export async function createDepth(c: DepthCtx) {
     fx.ring(h.spot, 4, new THREE.Color("#ffc04a"), 0.8, 0, 0.08);
     for (let i = 0; i < 24; i++) fx.parts.emit(h.spot.clone().setY(h.spot.y + 0.4), new THREE.Vector3(Math.random() - 0.5, 1.5 + Math.random() * 2.5, Math.random() - 0.5), new THREE.Color("#ffcf7a").multiplyScalar(2.4), 0.1, 1.2, -0.3, 1);
     c.unlock("first-knot");
+    if (st.ties === 1) { c.say("first-knot"); c.say("first-knot-reply"); }
+    if (!re) c.sealed?.(h);
     if (houses.allSealed()) c.unlock("village");
     void cost;
     // The village grows stronger: watchers elsewhere drift away (BRIEF §5).
@@ -214,7 +218,7 @@ export async function createDepth(c: DepthCtx) {
       st.later.push({ t: 16, fn: () => { audio.whisper(); c.say(`fake-${st.ties}`, "Ajire! The Severers are at the Deep Well. Run, now, leave everything!", "Griot", true); } });
       st.later.push({ t: 23, fn: () => c.say(`fake-real-${st.ties}`, "That was not my voice. Majan speaks with stolen mouths. Trust the arrow, not the whisper.") });
     }
-    if (!st.firstTieSaid) { st.firstTieSaid = true; st.later.push({ t: 4, fn: () => c.say("knot1-guard", `Feel that? The house breathes again. Now set a guard on the knot: press ${keyName(c.settings.binds.summon)}.`) }); }
+    if (!st.firstTieSaid) { st.firstTieSaid = true; st.later.push({ t: 4, fn: () => c.say("knot1-guard", `Now set a guard on that knot: press ${keyName(c.settings.binds.summon)}. Majan's Eleni will come for it.`) }); }
     st.lessonsDue++;
   };
 
@@ -230,6 +234,8 @@ export async function createDepth(c: DepthCtx) {
     get topK() { return top.k; },
     /** The Line is starving (no regeneration, hits land harder). */
     get starving() { return st.starving > 0.5; },
+    /** The Daily Seed's village for the next run (null: the layout's). Call before reset. */
+    plan(p: { dim: string[]; swaps: Array<[string, string]>; turn: number } | null) { houses.applyPlan(p); obelisks.turn(p?.turn ?? 0); },
     reset() {
       houses.reset(); guards.clear(); obelisks.reset(); threat.reset(); top.reset(); closeCards();
       Object.assign(st, { lastKnot: 0, ties: 0, nyota: false, weakT: 0, starving: 0, warned: false, starved: false, scorchT: 20, watchCd: 50, thiefCd: 95,

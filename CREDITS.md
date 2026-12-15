@@ -82,6 +82,10 @@ levels of detail with KTX2 textures. Credit given as thanks to the Poly Haven te
 | `forkpole.glb` | Dead Quiver Branch 01 | the lamp-stands' poles |
 | `trunk.glb` | Dead Quiver Trunk | the gates' posts |
 | `log.glb` | Dead Tree Trunk 02 | the gates' lintels |
+| `bench.glb` | Wooden Table 01 (`WoodenTable_01`) | the low bench in the hut ("the cabinet" Valin's box stands under) |
+| `bowl2.glb` | Wooden Bowl 02 | the hut |
+| `tex/mat.jpg` (texture, 512 px) | Tatami Mat Borderless (`tatami_mat_borderless`, diffuse) | Ajire's sleeping mat (a flat card; dyed bands painted in the shader) |
+| `tex/curtain.jpg` (texture, 512 px) | Hessian 380 (`hessian_380`, diffuse) | the hut's door curtain (a card that sways and is pulled aside) |
 
 ## Sound (added 15 Dec 2026)
 

@@ -171,6 +171,41 @@ guard's body; and the High-Contrast Painted Surfaces on every model. Code: `src/
   smooth surfaces. No outlines. `?paint=0` shows the game without it. The owner's full prompt was not found on the plan
   page; this follows the excerpt they sent and BRIEF §10.
 
+## Phase 3: story and modes (built 15 Dec)
+
+Owner's go (15 Dec): "Procced to the next phase", with a round of fixes first (slow glyph light, the HUD moved, glyph
+arrows, Ajire's cry, the village sky, fighting sets, hands that hold, painted huts, gates and lamp-stands) and: "Make
+sure that opening film has every[thing] to make it look really cinematic, ajire is not sleeping in an empty hut,
+everywhere is filled with household material for an african settings".
+
+- **Opening film** (`src/game/film.ts`, BRIEF §3): inside Ajire's own hut (A0, a double-sided copy of its near level),
+  lit by one clay oil lamp (the lamp-stands' flame; its light is the boot-time muzzle-flash light, so no light is added).
+  The household: Poly Haven CC0 models (clay and terracotta pots, two baskets, yams, a carved elephant, a carved plate, a
+  brass pot, a carved bowl, the stool, a stone hearth gone cold, firewood, the low bench Valin calls "the cabinet", her
+  box); the sleeping mat and the door curtain are CC0 cloth textures on flat cards. Shots: the eye (black, a slit, a
+  blink, open; the blur clears) on Griot leaning over him; he rises (his own Arise clip); a two-shot over his shoulder;
+  the gun from the bench; to the door, "Wait"; the letter (the one UI; it holds the film until read); the box slides out
+  from under the bench, the lid opens on the glyph-lit dagger; he pulls the curtain and white fills the screen; cut to
+  the spawn. Letterbox, grain, crushed teal shadows and amber highlights; subtitles in the lower bar with a radio tone.
+  Hold Space to skip, after the first view. Griot is still the painted mannequin (head-tie painted in the shader).
+- **Griot's script** (`src/game/griot.ts`, BRIEF §9): 40 lines with id, trigger and text; each id once a run; lines
+  queue so Ajire's replies follow hers; places (the Acacia, the Deep Well, the first Elder's house), the first knot, the
+  sky clearing past half strength, the first family, the waking.
+- **Families** (`src/game/families.ts`): when a house is sealed, up to three of its family (two adults and a child)
+  step out of the door lit gold, nod, stand a while and go back in. At the Final Knot the village wakes for 11 s: the
+  Eleni vanish, the cloud clears, the Line pulses, heartbeats, the families of the three nearest sealed houses come out
+  to their chores, Griot and Ajire speak, then the results. A pool of 9 mannequin figures on the middle level, no
+  shadows (at most 9 draws while shown).
+- **Echoes** (`src/game/echoes.ts`, BRIEF §8): where he falls, a pale kneeling ghost waits for the next run (saved in
+  localStorage). Hold E beside it: his Thread and rounds come back. Left 4 minutes, it rises as a mini-boss (a Nyati
+  hunter with three times the health). The results show the Echo's fate.
+- **Endless** (unlocked by a first win): a normal run; after the village wakes, the Eleni come in waves (4 + 2 per wave,
+  new kinds every wave, a 6 s break between). The results show waves held.
+- **Daily Seed** (`src/game/seed.ts`, `src/game/board.ts`): one village a day from the UTC date: three houses that start
+  dim, one or two Elders and commons swapping rank (their painted bands follow), and the obelisk ring turned (the Eleni
+  rise near the obelisks, so their routes change). A win posts souls saved, time and kills to the "daily" board
+  (OpenGame SDK 0.5.1, declared in `opengame.json`); the results list today's runs. The board works on OpenGame only.
+
 ## World notes for the next build (owner, 14 Dec)
 
 - **Grass:** use the grass from the owner's GLB exactly as modelled, each blade standing where it stands (no star-shaped

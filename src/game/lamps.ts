@@ -20,7 +20,7 @@ const FLAME_VS = /* glsl */ `
     vec4 c = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
     vec3 toCam = normalize(vec3(cameraPosition.x - c.x, 0.0, cameraPosition.z - c.z));
     vec3 right = vec3(toCam.z, 0.0, -toCam.x);
-    float k = 0.35 + 0.65 * aLamp.x;
+    float k = (0.35 + 0.65 * aLamp.x) * length(instanceMatrix[0].xyz); // the instance's scale sizes the flame
     vec3 wp = c.xyz + right * position.x * k + vec3(0.0, position.y * k, 0.0);
     gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
   }`;
@@ -129,3 +129,24 @@ export async function createLamps(renderer: THREE.WebGLRenderer, scene: THREE.Sc
   };
 }
 export type Lamps = Awaited<ReturnType<typeof createLamps>>;
+
+/**
+ * A few loose flames with the lamp-stands' shader (one program with theirs, so nothing new compiles): the opening
+ * film's oil lamp. level 0 out .. 1 a full fire; size scales the 0.95 x 1.35 m flame card.
+ */
+export function createFlames(n: number) {
+  const aLamp = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2);
+  for (let i = 0; i < n; i++) aLamp.setXY(i, 1, Math.random());
+  const fq = new THREE.PlaneGeometry(0.95, 1.35).translate(0, 0.62, 0);
+  fq.setAttribute("aLamp", aLamp);
+  const mat = new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 } }, vertexShader: FLAME_VS, fragmentShader: FLAME_FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  const mesh = new THREE.InstancedMesh(fq, mat, n);
+  mesh.frustumCulled = false; mesh.renderOrder = 4;
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
+  return {
+    mesh,
+    place(i: number, p: THREE.Vector3, size: number) { mesh.setMatrixAt(i, m4.compose(p, q, new THREE.Vector3(size, size, size))); mesh.instanceMatrix.needsUpdate = true; },
+    set(i: number, level: number) { if (aLamp.getX(i) !== level) { aLamp.setX(i, level); aLamp.needsUpdate = true; } },
+    update(t: number) { mat.uniforms.uTime.value = t; },
+  };
+}

@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@opengamehq/sdk": "^0.5.1",
     "three": "0.180.0"
   },
   "devDependencies": {

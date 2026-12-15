@@ -44,5 +44,7 @@ export function createShadowCache(renderer: THREE.WebGLRenderer, scene: THREE.Sc
       if (x !== focus.x || z !== focus.z || !dir.equals(sunDir)) refresh(new THREE.Vector3(x, ground(x, z), z), sunDir);
     },
     get updates() { return updates; },
+    /** Redraw the map on the next update (after the opening film hid the village). */
+    invalidate() { focus.set(Infinity, 0, Infinity); },
   };
 }

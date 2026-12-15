@@ -45,6 +45,9 @@ export function createHouses(scene: THREE.Scene, H: (x: number, z: number) => nu
       centre: new THREE.Vector3(b.pos[0], H(b.pos[0], b.pos[1]), b.pos[1]) });
   }
   const N = list.length;
+  // Each house as the layout made it (the Daily Seed changes some for a run; a plain run puts them back).
+  const orig = new Map(list.map((h) => [h.id, { type: h.type, name: h.name, souls: h.souls, max: h.max }]));
+  let dimIds: string[] = DIM_HOUSES;
 
   // ---- visuals ----
   const ringGeo = new THREE.PlaneGeometry(2.6, 2.6); ringGeo.rotateX(-Math.PI / 2);
@@ -121,14 +124,27 @@ export function createHouses(scene: THREE.Scene, H: (x: number, z: number) => nu
 
   const reset = () => {
     for (const h of list) {
-      const dim = DIM_HOUSES.includes(h.id);
+      const dim = dimIds.includes(h.id);
       Object.assign(h, { state: dim ? "dim" : "open", hp: dim ? h.max * 0.4 : 0, guard: null, lost: false, taken: false, ties: dim ? 1 : 0, watchT: 0, hitT: -99, tiedAt: -99 });
     }
   };
   reset();
 
   const up = (h: House) => h.state === "sealed" || h.state === "dim";
+  /** The Daily Seed's village (null: the layout's): which houses start dim, which Elders and commons swap rank. */
+  const applyPlan = (p: { dim: string[]; swaps: Array<[string, string]> } | null) => {
+    for (const h of list) Object.assign(h, orig.get(h.id)!);
+    dimIds = p ? p.dim : DIM_HOUSES;
+    for (const [a, b] of p?.swaps ?? []) {
+      const ha = list.find((h) => h.id === a), hb = list.find((h) => h.id === b);
+      if (!ha || !hb) continue;
+      const oa = orig.get(a)!, ob = orig.get(b)!;
+      Object.assign(ha, { type: ob.type, name: ob.name, souls: ob.souls, max: ob.max });
+      Object.assign(hb, { type: oa.type, name: oa.name, souls: oa.souls, max: oa.max });
+    }
+  };
   const api = {
+    applyPlan,
     list,
     get: (id: string) => list.find((h) => h.id === id) ?? null,
     reset,

@@ -24,6 +24,12 @@ import { createScreens, type RunResult } from "./screens";
 import { loadSettings, loadProfile, saveProfile, levelOf, type Settings } from "./settings";
 import { LOD } from "../world/lodbatch";
 import { createSkyState } from "./skystate";
+import { createFilm } from "./film";
+import { createFamilies, type Families } from "./families";
+import { createEchoFigure, loadEcho, saveEcho, ECHO_TURNS, type EchoSave } from "./echoes";
+import { dailyPlan, dayKey } from "./seed";
+import { submitDaily, topDaily, hostControls, ready as ogReady } from "./board";
+import { lineOf } from "./griot";
 import { glyphArrow } from "../fx/glyphs";
 import { createAudio } from "./audio";
 import { keyName } from "./input";
@@ -34,7 +40,7 @@ const RIM = 205;
 const SENS = 0.0022;
 const MAG = 12;
 
-type State = "boot" | "menu" | "play" | "paused" | "dying" | "results";
+type State = "boot" | "menu" | "film" | "play" | "paused" | "dying" | "results";
 
 export async function start(p: URLSearchParams): Promise<void> {
   const settings = loadSettings(), profile = loadProfile();
@@ -159,28 +165,47 @@ export async function start(p: URLSearchParams): Promise<void> {
     feed: [] as Array<{ text: string; t: number }>, dmgNums: [] as Array<{ el: HTMLElement; t: number; p: THREE.Vector3 }>, hitMarkT: 0, shake: 0, beatPrev: 0,
   };
   let aimK = 0, lastPrompts = "", lastFeed = "";
-  let subT = 0;
-  const say = (id: string, line: string, who = "Griot", fake = false) => {
+  // Griot speaks from her script (src/game/griot.ts): each id once a run; lines queue so a reply follows the line it
+  // answers; a soft radio tone carries each line until her voice files exist (BRIEF §9). Times run on the game clock.
+  const sayQ: Array<{ who: string; text: string; fake: boolean }> = [];
+  let sayT = 0;
+  const say = (id: string, line = "", who = "Griot", fake = false) => {
     if (run.said.has(id)) return; run.said.add(id);
-    if (!settings.subtitles) return;
-    hud.subtitle(who, line, fake);
-    const my = ++subT;
-    setTimeout(() => { if (my === subT) hud.subtitle(null); }, 5200);
+    const L = lineOf(id);
+    sayQ.push({ who: L?.who ?? who, text: L?.text ?? line, fake });
+  };
+  const sayTick = (dt: number) => {
+    if (sayT > 0) { sayT -= dt; if (sayT <= 0) hud.subtitle(null); return; }
+    const n = sayQ.shift();
+    if (!n) return;
+    sayT = Math.max(3, 1.4 + n.text.length * 0.062);
+    if (settings.subtitles) hud.subtitle(n.who, n.text, n.fake);
+    if (n.who === "Griot") audio.radio(sayT * 0.9); else audio.radio(0.25);
   };
   const feed = (text: string) => { run.feed.unshift({ text, t: 0 }); run.feed = run.feed.slice(0, 4); };
   const toast = (title: string, sub = "") => { hud.toast(title, sub); setTimeout(() => hud.toast(null), 2600); };
   const unlock = (id: string) => { if (!profile.achievements.includes(id)) { profile.achievements.push(id); saveProfile(profile); toast("Achievement", id.replace(/-/g, " ")); } };
 
+  let families: Families | null = null;
   // ---- Phase 2: houses, knots, guards, obelisks, Threat Sense, top-down (src/game/depth.ts) ----
   stage = "The guards wake";
   const depth = await createDepth({
     renderer, scene: world.scene, camera, nav, line: () => line, eleni, hud, audio, input, settings, pos, player, ctl,
     grade: world.post.grade as unknown as { uniforms: Record<string, THREE.IUniform> }, atmos: world.post.atmos as unknown as { mat: THREE.ShaderMaterial }, run,
     say, toast, feed, unlock,
+    sealed: (h) => { if (families?.appear(h)) say("family"); },
     heal: (n) => { if (run.hp <= 0) return; run.hp = Math.min(100, run.hp + n); hud.setHealth(run.hp, 0); },
     shake: (k) => { run.shake = Math.max(run.shake, k); },
     onKill: (e, by) => onKill(e, false, by),
   });
+
+  // The families (src/game/families.ts): out of the door when their house is sealed; the whole village at the end.
+  stage = "The families";
+  families = await createFamilies(renderer, world.scene, H);
+  let wakeT = -1; // the village waking after the Final Knot (seconds), -1 before
+  // Echoes (src/game/echoes.ts): his ghost where he last fell, to reclaim (his Thread and rounds) or to fight.
+  const echoFig = await createEchoFigure(renderer, world.scene, H);
+  let echo: EchoSave | null = null, echoState: "none" | "waiting" | "reclaimed" | "turned" = "none", echoHold = 0;
 
   // The village sky: the Dark Evil Cloud over a wounded village, clearing to slightly daytime as it grows strong (owner,
   // 15 Dec), with the cloud's red surges and strikes (src/game/skystate.ts). Its clock is the frame's dt (tests step it).
@@ -190,16 +215,34 @@ export async function start(p: URLSearchParams): Promise<void> {
     ground: H,
   });
   let skyT = 0, skyPin: number | null = null;
+
+  // The opening film in Ajire's hut (src/game/film.ts), placed and compiled now; it plays on New Run, skippable after
+  // the first view. Tests skip it (?autoplay) unless they ask for it (?film); ?nofilm skips it anywhere.
+  stage = "The hut";
+  const film = await createFilm({
+    renderer, world, camera, player, H, light: flashLight,
+    radio: (d) => audio.radio(d), subtitles: () => settings.subtitles,
+    keys: { skip: () => input.down("jump"), read: () => input.hit("interact") },
+  });
+  film?.prewarm();
+  const FILM_SEEN = "lootline.filmSeen";
   let freeCam: { p: THREE.Vector3; t: THREE.Vector3 } | null = null; // test shots only (__game.freeCam)
 
   const newRun = () => {
     eleni.clear();
+    // Daily Seed (src/game/seed.ts): today's village; any other mode, the layout's. Ranks repainted to match.
+    depth.plan(null);
+    if (screens.mode === "daily") depth.plan(dailyPlan(depth.houses.list, dayKey()));
+    for (const h of depth.houses.list) world.village?.setRank(h.id, h.type === "elder" ? 1 : h.type === "priest" ? 2 : 0);
     depth.reset();
     line.dispose();
     line = createLinePlay(world.scene, H, world.village?.doors ?? [], colliders);
     Object.assign(run, { t: 0, hp: 100, lastHurt: -99, mag: MAG, reserve: 72, reloadT: -1, fireCd: 0, sinceShot: 99, kills: 0, thread: 0, bound: 0, hold: 0, binding: null, bindT: 0,
       mending: null, mendT: 0, meleeT: -1, spawnCd: 8, firstKill: false, firstCut: false, firstEnemy: false, untouched: 0, deadT: 0, won: false, said: new Set(), knotT: -1, feed: [], hitMarkT: 0, shake: 0 });
     for (const d of run.dmgNums) d.el.remove(); run.dmgNums = [];
+    sayQ.length = 0; sayT = 0; hud.subtitle(null);
+    echo = loadEcho(); echoState = echo ? "waiting" : "none"; echoHold = 0; echoFig.place(echo, (echo?.at ?? 0) % 6.28);
+    families?.reset(); wakeT = -1; Object.assign(endless, { on: false, wave: 0, left: 0, breakT: 0 });
     pos.copy(spawn); nearAt.set(1e9, 0); faceSpawn(); ctl.stamina = 4.5; ctl.free = true;
     player.reset();
     overlay.setHealth(1);
@@ -211,7 +254,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     const q = s.quality === "low" ? 0.75 : s.quality === "medium" ? 1 : Math.min(1.5, devicePixelRatio || 1);
     renderer.setPixelRatio(q * s.resScale);
     // Detail bands per tier (BRIEF §12: ≤ 300k triangles on High, ≤ 150k on Low).
-    LOD.scale = s.quality === "low" ? 0.3 : s.quality === "medium" ? 0.6 : 1;
+    LOD.scale = s.quality === "low" ? 0.27 : s.quality === "medium" ? 0.6 : 1; // Low 0.27: the top-down view sat at the 150k cap
     LOD.minLevel = s.quality === "low" ? 1 : 0; // Low never draws a model's finest level (hut1's is 34k triangles)
     player.setDetail(s.quality === "high" ? 0 : s.quality === "medium" ? 1 : 2);
     console.info(`quality ${s.quality}: pixel ratio ${(q * s.resScale).toFixed(2)}, detail bands ×${LOD.scale}`);
@@ -241,12 +284,14 @@ export async function start(p: URLSearchParams): Promise<void> {
   const play = () => {
     state = "play"; screens.menu(false); screens.pause(false); hud.show(true); input.clear(); input.lock();
     audio.music("explore");
-    if (run.t === 0) setTimeout(() => say("start", "Ajire. Your mother laid this Line. The attack shifted it. Find the tangle by the gold scar and hold E. Pull it back."), 1500);
   };
   const pause = () => { if (state !== "play") return; state = "paused"; screens.pause(true); input.unlock(); };
   const toMenu = () => { state = "menu"; screens.pause(false); screens.hideResults(); hud.show(false); input.unlock(); arrow.visible = false; newRun(); screens.menu(true); audio.music("menu"); };
   const finish = (win: boolean, reason: string) => {
     state = "results"; input.unlock(); hud.show(false); arrow.visible = false;
+    // He fell: his Echo stays here for the next run (BRIEF §8).
+    const fell = !win && !run.won;
+    if (fell) saveEcho({ x: +pos.x.toFixed(2), z: +pos.z.toFixed(2), thread: Math.floor(run.thread), rounds: Math.min(72, run.reserve + run.mag), at: Date.now() });
     const dr = depth.results();
     const xp = run.kills * 10 + run.bound * 25 + dr.souls * 5 + dr.sealed * 20 + (win ? 500 : 0);
     profile.runs++; profile.kills += run.kills; profile.restored += run.bound; profile.xp += xp;
@@ -254,10 +299,27 @@ export async function start(p: URLSearchParams): Promise<void> {
     if (profile.kills >= 100) unlock("hundred");
     saveProfile(profile);
     audio.music(win ? "victory" : "defeat");
-    const r: RunResult = { win, time: run.t, kills: run.kills, stretches: run.bound, total: line.stretches.length, integrity: line.integrity(), xp, thread: run.thread, reason, ...dr };
+    const r: RunResult = { win: win || run.won, time: run.t, kills: run.kills, stretches: run.bound, total: line.stretches.length, integrity: line.integrity(), xp, thread: run.thread, reason, ...dr, waves: endless.on ? Math.max(0, endless.wave - 1) : undefined,
+      echo: fell ? "Left where you fell" : echoState === "reclaimed" ? "Reclaimed" : echoState === "turned" ? "Turned against you" : echoState === "waiting" ? "Still waiting" : "—" };
     screens.results(r);
+    // Daily Seed: today's board (OpenGame). Never waited on: the results are up already.
+    if (screens.mode === "daily") {
+      const key = dayKey();
+      void (async () => {
+        if (r.win) await submitDaily(key, dr.souls, run.t, run.kills);
+        screens.dailyBoard(key, await topDaily(key));
+      })();
+    }
   };
-  screens.on("start", () => { newRun(); play(); });
+  const begin = () => {
+    newRun();
+    if (film && !p.has("nofilm") && (!p.has("autoplay") || p.has("film"))) {
+      state = "film"; screens.menu(false); screens.pause(false); hud.show(false); input.clear(); arrow.visible = false;
+      let seen = false; try { seen = localStorage.getItem(FILM_SEEN) === "1"; } catch { /* private mode */ }
+      film.start(seen);
+    } else play();
+  };
+  screens.on("start", begin);
   screens.on("resume", play);
   screens.on("restart", () => { newRun(); play(); });
   screens.on("again", () => { screens.hideResults(); newRun(); play(); });
@@ -354,11 +416,31 @@ export async function start(p: URLSearchParams): Promise<void> {
   };
 
   // ---- director: who rises, and when ----
+  // Endless (BRIEF §8, unlocked by a first win): after the village wakes, the Eleni keep coming in rising waves.
+  const endless = { on: false, wave: 0, left: 0, breakT: 0 };
+  const WAVE_KINDS: Kind[][] = [["hunter"], ["hunter", "severer"], ["hunter", "severer", "whisperer"], ["hunter", "severer", "whisperer", "elite"], ["hunter", "severer", "whisperer", "elite", "thief"]];
+  const waves = (dt: number, alive: number) => {
+    if (endless.left > 0) {
+      if (run.spawnCd > 0 || alive >= 14 || !eleni.canSpawn()) return;
+      const ks = WAVE_KINDS[Math.min(WAVE_KINDS.length - 1, endless.wave - 1)];
+      camera.getWorldDirection(camFwd);
+      void eleni.spawn(ks[Math.floor(Math.random() * ks.length)], pos, camFwd).then((e) => { if (e) audio.spawn(); });
+      endless.left--; run.spawnCd = Math.max(0.35, 1.1 - endless.wave * 0.08);
+      return;
+    }
+    if (alive > 0) { endless.breakT = 6; return; }
+    endless.breakT -= dt;
+    if (endless.breakT > 0) return;
+    endless.wave++; endless.left = 4 + endless.wave * 2;
+    toast(`Wave ${endless.wave}`, `${endless.left} Eleni rise · hold the village`);
+    audio.alarm();
+  };
   const director = (dt: number) => {
     run.spawnCd -= dt;
     const alive = eleni.alive();
+    if (run.won && endless.on) { waves(dt, alive); return; }
     const cap = Math.min(12, 2 + Math.floor(run.t / 40));
-    if (run.spawnCd > 0 || alive >= cap || !eleni.canSpawn()) return;
+    if (run.spawnCd > 0 || alive >= cap || !eleni.canSpawn() || run.won) return; // none once the village wakes
     let kind: Kind = "hunter";
     if (run.t > 24 && !run.firstCut && !eleni.list.some((e) => e.kind === "severer")) kind = "severer";
     else { const r = Math.random(); kind = r < 0.5 ? "hunter" : r < 0.78 || run.t < 80 ? "severer" : "whisperer"; if (run.t < 20) kind = "hunter"; }
@@ -465,10 +547,51 @@ export async function start(p: URLSearchParams): Promise<void> {
     } else if (input.hit("reload")) startReload();
     if (atWell && line.allBound() && line.wounds.length === 0 && !busy) {
       const gate = depth.canFinal();
-      if (gate.ok) { prompts.push([kInteract, "Tie the Final Knot"]); if (input.hit("interact") && !dres.usedE) { player.act("knot"); run.knotT = 0; audio.knot(); } }
+      if (run.won) { /* the village is waking */ } else if (gate.ok) { prompts.push([kInteract, "Tie the Final Knot"]); if (input.hit("interact") && !dres.usedE) { player.act("knot"); run.knotT = 0; audio.knot(); } }
       else prompts.push(["…", gate.why]);
     }
-    if (run.knotT >= 0) { run.knotT += dt; if (run.knotT > 1.6) { run.knotT = -1; run.won = true; finish(true, "The Line runs whole from your hut through the Acacia to the Deep Well."); return; } }
+    // The Echo: hold E beside it to take back what he carried; left four minutes, it turns.
+    if (echoState === "waiting" && echo) {
+      if (!st && !wound && !busy && Math.hypot(pos.x - echo.x, pos.z - echo.z) < 2.4) {
+        prompts.push([kInteract, "Reclaim your Echo", true]);
+        echoHold = input.down("interact") && !dres.usedE ? echoHold + dt : 0;
+        if (echoHold > 0.6) {
+          run.thread += echo.thread; run.reserve += echo.rounds; audio.pickup();
+          toast("Echo reclaimed", `+${echo.thread} Thread · +${echo.rounds} rounds`);
+          echoState = "reclaimed"; echoFig.place(null); saveEcho(null);
+        }
+      } else echoHold = 0;
+      if (echoState === "waiting" && run.t > ECHO_TURNS) {
+        const at = new THREE.Vector3(echo.x, H(echo.x, echo.z), echo.z);
+        void eleni.spawn("elite", pos, camFwd, { at }).then((e) => { if (e) { e.hp *= 3; e.max *= 3; e.fig.root.scale.multiplyScalar(1.12); audio.alarm(); } });
+        toast("Your Echo has turned", "Too long alone: it rises with your old loadout");
+        echoState = "turned"; echoFig.place(null); saveEcho(null);
+      }
+    }
+    echoFig.update(run.t);
+    if (run.knotT >= 0) {
+      run.knotT += dt;
+      if (run.knotT > 1.6) {
+        // The village wakes (BRIEF §4.7): the Line pulses gold, heartbeats in every house, the cloud clears, the families
+        // come out to their chores; Griot and Ajire speak; then the results.
+        run.knotT = -1; run.won = true; wakeT = 0;
+        eleni.clear();
+        families?.wake(depth.houses.list.filter((h) => h.state === "sealed"), pos);
+        say("wake"); say("wake-reply");
+        toast("The village wakes", `${depth.results().souls} souls come home`);
+        for (let i = 0; i < 6; i++) setTimeout(() => audio.heartbeat(1 - i * 0.12), i * 700);
+      }
+    }
+    if (wakeT >= 0) {
+      wakeT += dt;
+      line.rope.uniforms.uPulse.value = 7;
+      if (wakeT > 11) {
+        wakeT = -1;
+        if (screens.mode === "endless") { Object.assign(endless, { on: true, wave: 0, left: 0, breakT: 4 }); toast("Endless", "The Eleni keep coming. Hold the village."); }
+        else { finish(true, "The Line runs whole from your hut through the Acacia to the Deep Well. The village is awake."); return; }
+      }
+    }
+    families?.update(dt);
     if (run.mending) {
       run.mendT += dt;
       if (Math.floor(run.mendT * 6) !== Math.floor((run.mendT - dt) * 6)) audio.mendTick();
@@ -505,10 +628,18 @@ export async function start(p: URLSearchParams): Promise<void> {
       toast("Stretch bound", `${run.bound} / ${line.stretches.length}`);
       unlock("binder");
       if (run.untouched >= 5) unlock("untouched");
-      if (run.bound === 1) say("bind1", "There. The glyphs know your hand. The next stretch lies on toward the Acacia. Follow the gold arrow.");
+      if (run.bound === 1) { say("bind1"); say("bind1-reply"); }
       void s;
     }
     if (line.allBound() && line.wounds.length === 0) say("allbound", "The Line runs whole. Go to the Deep Well and tie the Final Knot.");
+    // Griot's places and the sky (src/game/griot.ts): each once a run, on the game clock.
+    if (run.t > 1.5) say("start");
+    if (run.t > 4) {
+      if (Math.hypot(pos.x, pos.z) < 14) say("acacia");
+      if (Math.hypot(pos.x - layout.deepWell[0], pos.z - layout.deepWell[1]) < 18) say("well-first");
+      if (!run.said.has("elder-first")) for (const h of depth.houses.list) if (h.type === "elder" && Math.hypot(pos.x - h.spot.x, pos.z - h.spot.z) < 20) { say("elder-first"); break; }
+      if (depth.strength() > 0.5) say("sky-clears");
+    }
 
     // Health: regenerates after 5 s without a hit.
     if (run.t - run.lastHurt > depth.mods.regenDelay && run.hp < 100 && run.hp > 0 && !depth.starving) { run.hp = Math.min(100, run.hp + dt * 9 * depth.mods.regen); hud.setHealth(run.hp, 0); }
@@ -611,7 +742,16 @@ export async function start(p: URLSearchParams): Promise<void> {
     fps += (1000 / Math.max(now - prevFrame, 1) - fps) * 0.05; // real frame rate (dt itself is clamped)
     prevFrame = now;
     const t = (now - t0) / 1000;
-    if (state === "play") { update(dt * depth.timeScale); hudFrame(dt); }
+    if (state === "play") { update(dt * depth.timeScale); hudFrame(dt); sayTick(dt); }
+    else if (state === "film" && film) {
+      if (film.update(dt) === "cut") {
+        try { localStorage.setItem(FILM_SEEN, "1"); } catch { /* private mode */ }
+        film.end();
+        world.setVillageSky(depth.strength(), skyT, true); // the village's own light and grade back
+        pos.copy(spawn); faceSpawn(); player.root.position.copy(pos); player.root.rotation.y = ctl.facing;
+        play();
+      }
+    }
     else if (state === "dying") {
       run.deadT += dt;
       player.update(dt, { speed: 0, stance: 0, air: false, slide: -1, sprint: false, moveAngle: 0, aim: 0, pitch: 0 });
@@ -625,7 +765,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     if (fpsEl) fpsEl.textContent = `${fps.toFixed(0)} fps · ${renderer.info.render.calls} calls · ${(renderer.info.render.triangles / 1000).toFixed(0)}k tris`;
     if (freeCam) { camera.position.copy(freeCam.p); camera.lookAt(freeCam.t); camera.updateMatrixWorld(); }
     skyT += dt;
-    skyState.update(dt, skyT, skyPin ?? depth.strength(), camera);
+    if (state !== "film") skyState.update(dt, skyT, skyPin ?? (wakeT >= 0 ? 1 : depth.strength()), camera); // the film lights its own room
     world.update(t);
     renderer.info.reset();
     world.render(t);
@@ -639,11 +779,19 @@ export async function start(p: URLSearchParams): Promise<void> {
   if (!p.has("autoplay")) await screens.ready(); else { const b = document.getElementById("s-boot"); b?.classList.remove("on"); }
   audio.unlock();
   state = "menu"; screens.menu(true); audio.music("menu");
-  if (p.has("autoplay")) { screens.menu(false); newRun(); play(); }
+  ogReady(); // OpenGame: the first frame the player can act in
+  hostControls({ pause: (pz) => { if (pz && state === "play") pause(); }, mute: (m) => audio.setMuted(m) });
+  if (p.has("autoplay")) { screens.menu(false); begin(); }
 
   // Test hook (headless checks drive keys and read the run).
   (window as unknown as { __game: unknown }).__game = {
     input, play: () => { screens.menu(false); newRun(); play(); }, frame: (dt: number) => frame(dt),
+    /** Families (tests): send a house's family out; how many are shown; tie the Final Knot now (the village wakes). */
+    family: (id: string) => { const h = depth.houses.get(id); return h ? !!families?.appear(h) : false; },
+    familyShown: () => families?.shown ?? 0,
+    wakeNow: () => { run.knotT = 1.7; },
+    /** The opening film (tests): start it, run it to film time t without drawing, read its clock. */
+    film: { start: () => { screens.menu(false); newRun(); state = "film"; hud.show(false); film?.start(false); }, seek: (t: number) => film?.seek(t), time: () => film?.time ?? -1 },
     info: () => ({
       state, x: +pos.x.toFixed(2), z: +pos.z.toFixed(2), hp: +run.hp.toFixed(1), mag: run.mag, reserve: run.reserve, kills: run.kills, thread: run.thread,
       bound: run.bound, stretches: line.stretches.length, wounds: line.wounds.length, integrity: +line.integrity().toFixed(3), enemies: eleni.alive(),

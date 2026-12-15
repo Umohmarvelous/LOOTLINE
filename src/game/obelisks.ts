@@ -26,6 +26,7 @@ export function createObelisks(scene: THREE.Scene, nav: Nav) {
   // The layout's obelisks stood at 199–223 m, beyond the walkable rim (205 m): pulled in to 172 m, past the last
   // houses (~150 m), where Ajire can reach them for Sabotage (the map and terrain are unchanged).
   for (const [x0, z0] of layout.obelisks) { const r = Math.hypot(x0, z0), k = r > 172 ? 172 / r : 1; add(x0 * k, z0 * k, false); }
+  const base = list.map((o) => [o.pos.x, o.pos.z] as [number, number]);
   const api = {
     list,
     info: () => list.map((o) => ({ pos: o.pos, active: o.active })),
@@ -56,6 +57,15 @@ export function createObelisks(scene: THREE.Scene, nav: Nav) {
         o.uOn.value += ((o.active ? 1 : 0) - o.uOn.value) * Math.min(1, dt * 3);
       }
       return woke;
+    },
+    /** Turn the rim's obelisks about the village centre by a (the Daily Seed); 0 puts them back. */
+    turn(a: number) {
+      list.filter((o) => !o.risen).forEach((o, i) => {
+        const [x0, z0] = base[i] ?? [o.pos.x, o.pos.z];
+        let x = x0 * Math.cos(a) + z0 * Math.sin(a), z = -x0 * Math.sin(a) + z0 * Math.cos(a);
+        if (!nav.open(x, z, 2.5)) { x = x0; z = z0; }
+        o.pos.set(x, nav.H(x, z), z); o.group.position.copy(o.pos);
+      });
     },
     reset() {
       for (let i = list.length - 1; i >= 0; i--) { const o = list[i]; if (o.risen) { scene.remove(o.group); list.splice(i, 1); } else { o.active = true; o.sab = 0; o.uOn.value = 1; } }
