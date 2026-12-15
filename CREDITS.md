@@ -70,3 +70,15 @@ All from Sketchfab under **CC BY 4.0** (credit required, commercial use allowed)
 ## Music
 - The game ships five of them (menu, explore with drums, battle, victory, defeat) as 80 kbps AAC in `public/assets/music/`.
 - All six game tracks (battle, two exploring themes, menu, victory, defeat) were made by the owner with **ElevenLabs Music** (`eleven_music_v2_5`) on a paid ElevenLabs plan. The list is in `art/music/README.md`. Credit line for the in-game credits: "Music made with ElevenLabs".
+
+## Guard inscriptions (added 15 Dec 2026)
+
+The readings on the guards (`public/assets/ui/inscriptions.png`, baked by `tools/inscriptions.mjs`) are real text:
+Article 1 of the Universal Declaration of Human Rights (and its title) from the **"UDHR in XML" project**
+(http://efele.net/udhr, the Unicode UDHR texts). Tamazight in Tifinagh (translation by Azetta Amazigh, as credited in
+the text), Vai, Pular in Adlam, and Yoruba.
+
+| Font | Use | Licence |
+|---|---|---|
+| Noto Sans Tifinagh, Noto Sans Vai, Noto Sans Adlam (Google) | the Tifinagh, Vai and Adlam lines | SIL Open Font License 1.1 |
+| Times New Roman (as installed on macOS) | the Yoruba line, rendered into the image | system font; rendered output only |

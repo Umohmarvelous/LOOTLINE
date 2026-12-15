@@ -23,7 +23,7 @@ import type { GuardKind } from "../fx/figures";
 import { gearModel } from "../fx/figures";
 import { gltfLoader } from "../render/renderer";
 import { createRetargeter } from "./retarget";
-import { MYTHIC, mythicMannequin, mythicGear, createAuraField, createDiscs, glowOf, type MythicFx, type MythicUniforms } from "../fx/mythic";
+import { MYTHIC, mythicMannequin, mythicGear, createAuraField, createDiscs, glowOf, fxOf, DARK_BLUE, type MythicFx, type MythicUniforms } from "../fx/mythic";
 import type { Nav } from "./nav";
 import { paintObject } from "../render/painted";
 import type { Eleni } from "./enemies";
@@ -191,8 +191,8 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
   const boltGeo = new THREE.SphereGeometry(0.13, 10, 8);
   const spearGeo = new THREE.CylinderGeometry(0.035, 0.035, 1.3, 6); spearGeo.rotateX(Math.PI / 2);
   const boltMat: Partial<Record<GuardKind, THREE.MeshBasicMaterial>> = {
-    mganga: new THREE.MeshBasicMaterial({ color: glowOf("mganga").clone().multiplyScalar(4) }),
-    nyota: new THREE.MeshBasicMaterial({ color: glowOf("nyota").clone().multiplyScalar(5) }),
+    mganga: new THREE.MeshBasicMaterial({ color: new THREE.Color(DARK_BLUE).multiplyScalar(3.5) }),
+    nyota: new THREE.MeshBasicMaterial({ color: glowOf("nyota").clone().multiplyScalar(3) }),
   };
   const fire = (g: Guard, e: Eleni, from: THREE.Vector3) => {
     const mesh = new THREE.Mesh(g.kind === "nyota" ? spearGeo : boltGeo, boltMat[g.kind]!);
@@ -277,12 +277,12 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
           const k = Math.min(1, L.t);
           g.pos.lerpVectors(L.from, L.to, k);
           g.pos.y = THREE.MathUtils.lerp(L.from.y, L.to.y, k) + Math.sin(k * Math.PI) * 1.5;
-          fx.trail(K, tmp.copy(g.pos).setY(g.pos.y + 1.0), 2);
+          fx.trail(K, tmp.copy(g.pos).setY(g.pos.y + 1.0), 1);
           if (k >= 1) {
             g.leap = null; g.state = "idle"; g.t = 0; g.pos.y = nav.H(g.pos.x, g.pos.z); play(g, "Idle_Loop", 0.12);
             // Ṣàngó's Leap: lightning where it lands; everything within 3.5 m is struck and stunned.
-            fx.lightning(g.pos.clone().setY(g.pos.y + 16), g.pos.clone(), glowOf(K).clone().lerp(new THREE.Color("#ffffff"), 0.5), 0.3, 0.15);
-            fx.ring(g.pos, 3.5, glowOf(K), 0.45, 0, 0.08);
+            fx.lightning(g.pos.clone().setY(g.pos.y + 14), g.pos.clone(), new THREE.Color("#a8180e"), 0.26, 0.08);
+            fx.ring(g.pos, 3.5, fxOf(K), 0.4, 0, 0.06);
             for (const e of alive) if (flat(e.pos, g.pos) < 3.5) hooks.hit(e, 18, g, { stun: 0.8 });
             hooks.shake(0.15);
           }
@@ -294,7 +294,7 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
               const dbl = g.armed; g.armed = false;
               hooks.hit(e!, dmgOf(K) * (dbl ? 2 : 1), g);
               fx.hit(K, e!.pos.clone().setY(e!.pos.y + 1.1));
-              if (dbl) fx.ring(g.pos, 2.4, glowOf(K), 0.4, 0, 0.1);
+              if (dbl) fx.ring(g.pos, 2.4, fxOf(K), 0.35, 0, 0.08);
             } else if (K === "nyati" && live(e) && flat(e!.pos, g.pos) < 3.0) {
               hooks.hit(e!, dmgOf(K), g, { push: tmp.copy(e!.pos).sub(g.pos).setY(0).normalize().clone() });
               fx.hit(K, e!.pos.clone().setY(e!.pos.y + 1.1));
@@ -308,12 +308,12 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
               const len = Math.min(26, Math.hypot(dx, dz) + 2);
               const dir = alongX ? new THREE.Vector3(Math.sign(dx), 0, 0) : new THREE.Vector3(0, 0, Math.sign(dz));
               const end = g.pos.clone().addScaledVector(dir, len); end.y = nav.H(end.x, end.z);
-              fx.fissure(g.pos.clone().addScaledVector(dir, 0.8), end, glowOf(K), 0.9);
+              fx.fissure(g.pos.clone().addScaledVector(dir, 0.8), end, new THREE.Color("#a8180e"), 0.9);
               for (const f of alive) {
                 const rx = f.pos.x - g.pos.x, rz = f.pos.z - g.pos.z, a = rx * dir.x + rz * dir.z, off = Math.abs(rx * dir.z - rz * dir.x);
                 if (a > -0.5 && a < len && off < 1.3) { hooks.hit(f, dmgOf(K), g, { stun: 0.4 }); fx.hit(K, f.pos.clone().setY(f.pos.y + 0.6)); }
               }
-              for (let i = 1; i < len; i += 1.5) fx.trail(K, g.pos.clone().addScaledVector(dir, i).setY(nav.H(g.pos.x + dir.x * i, g.pos.z + dir.z * i) + 0.2), 2);
+              for (let i = 1; i < len; i += 2.5) fx.trail(K, g.pos.clone().addScaledVector(dir, i).setY(nav.H(g.pos.x + dir.x * i, g.pos.z + dir.z * i) + 0.2), 1);
               hooks.shake(0.12);
             }
           }
@@ -331,7 +331,7 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
             fx.burst(K, g.pos, 0.6);
             const side = new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5).normalize().multiplyScalar(2.2);
             g.pos.copy(aj).add(side); nav.pushOut(g.pos, 0.45); g.pos.y = nav.H(g.pos.x, g.pos.z);
-            fx.burst(K, g.pos, 1.0); g.power = 2.5;
+            fx.burst(K, g.pos, 1.0); g.power = 1.5;
             for (const e of alive) if (flat(e.pos, g.pos) < 9) hooks.hit(e, 20, g, { stun: 2.0 });
             hooks.heal(30); hooks.shake(0.5); g.ult = 30; g.atAjire = 15;
             hooks.say("nyota-crown", "Nyota came through the sun for you. Stand up, Keeper.");
@@ -379,7 +379,7 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
               const close = near(2 * T + 0.2)[0];
               const inRange = near(sight).filter((f) => flat(f.pos, g.home) < LEASH[K] + 4);
               if (g.ult <= 0 && near(9, g.home).length >= 3) {
-                fx.burst(K, g.home, 1); fx.ring(g.home, 7, glowOf(K), 5, 3); g.power = 2.5; g.ult = 25; coils.push({ p: g.home.clone(), t: 5, g });
+                fx.burst(K, g.home, 1); fx.ring(g.home, 7, fxOf(K).multiplyScalar(1.5), 5, 3); g.power = 1.5; g.ult = 25; coils.push({ p: g.home.clone(), t: 5, g });
                 hooks.say("mganga-coil", "Aido-Hwedo coils round the knot. Let them drown in it.");
               }
               if (close) {
@@ -396,7 +396,7 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
               else if (!inRange.length) { g.patrol += 1; const a = Math.PI / 4 + g.patrol * Math.PI / 2; g.goal = g.home.clone().add(new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).multiplyScalar(T)); }
             } else if (K === "ngome") {
               if (g.ult <= 0 && (g.hp < g.max * 0.4 || near(6).length >= 4) && near(6).length > 0) {
-                fx.burst(K, g.pos, 1); g.power = 2.5; g.ult = 20; hooks.shake(0.6);
+                fx.burst(K, g.pos, 1); g.power = 1.5; g.ult = 20; hooks.shake(0.6);
                 for (const e of near(6.5)) hooks.hit(e, 30, g, { stun: 1.5, push: tmp.copy(e.pos).sub(g.pos).setY(0).normalize().multiplyScalar(4).clone() });
                 hooks.say("ngome-walls", "The old walls rise for him. Nothing passes the Granite King.");
               }
@@ -469,7 +469,7 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
         const side = new THREE.Vector3(-b.vel.z, 0, b.vel.x).normalize().multiplyScalar(b.kind === "mganga" ? Math.sin(b.t * 16) * 0.22 : 0);
         b.mesh.position.copy(b.pos).add(side);
         if (b.kind === "nyota") b.mesh.lookAt(b.pos.clone().add(b.vel));
-        fx.trail(b.kind, b.mesh.position, b.kind === "nyota" ? 3 : 2);
+        fx.trail(b.kind, b.mesh.position, 1);
         let hit: Eleni | null = null;
         for (const e of alive) if (b.pos.distanceTo(tmp.copy(e.pos).setY(e.pos.y + 1.0)) < 0.9) { hit = e; break; }
         const ground = b.pos.y < nav.H(b.pos.x, b.pos.z) + 0.05;

@@ -15,32 +15,53 @@ export const KINDS: GuardKind[] = ["askari", "nyati", "mganga", "ngome", "nyota"
 export const ELEMENT: Record<GuardKind, number> = { askari: 0, nyati: 1, mganga: 2, ngome: 3, nyota: 4 };
 
 export interface Mythic {
-  title: string; theme: string; palette: string; ability: string; burst: string;
-  glow: string; glow2: string; skinA: string; skinB: string; clothA: string; clothB: string; accent: string;
+  title: string; theme: string; palette: string; ability: string; burst: string; script: string;
+  glow: string; glow2: string; skinA: string; skinB: string; clothA: string; clothB: string; accent: string; ui: string;
 }
 
+// Owner, 15 Dec (round 2): only dark yellow, red and dark blue; fewer lights and effects; glyph light like faked flames,
+// sparking like a wire (the Doctor Strange spell look, as in the old LootLine game); real readings on transparent ground.
+// Every guard's light is the same flame: a dark-yellow core with red edges (glow, glow2). The guards differ in body
+// and cloth: dark blue (Askari, Mganga), red (Nyati), dark yellow (Ngome), dark yellow and red (Nyota).
+const FLAME = "#c08a12", EMBER = "#a8180e";
 export const MYTHIC: Record<GuardKind, Mythic> = {
-  askari: { title: "Òṣùpá, the Moon-Leopard Sentinel", theme: "Moon and shadow", palette: "Moon Silver & Obsidian",
-    ability: "Leopard's Veil", burst: "Eclipse Pounce",
-    glow: "#b9d4ff", glow2: "#eef4ff", skinA: "#06070b", skinB: "#323a4c", clothA: "#121419", clothB: "#8f9bb0", accent: "#e2eaf6" },
-  nyati: { title: "Ṣàngó's Thunder Buffalo", theme: "Lightning and storm", palette: "Thunder Red & White-hot",
-    ability: "Ṣàngó's Leap", burst: "Thunderhoof",
-    glow: "#ff3a26", glow2: "#fff0dc", skinA: "#0d0a0b", skinB: "#3c2c2c", clothA: "#520a07", clothB: "#ece1d1", accent: "#fff3e4" },
-  mganga: { title: "Aido-Hwedo's Tide-Priest", theme: "Water and serpent", palette: "Lagoon Teal & Pearl",
-    ability: "Aido-Hwedo's Coil", burst: "Tidal Crown",
-    glow: "#25f0da", glow2: "#effffb", skinA: "#021817", skinB: "#0f5f59", clothA: "#072636", clothB: "#d2ece7", accent: "#f2fbf8" },
-  ngome: { title: "The Granite King of the Great Walls", theme: "Earth and stone", palette: "Malachite & Granite",
-    ability: "Walls of the Ancients", burst: "Kingdom of Stone",
-    glow: "#38ff86", glow2: "#c4ffd8", skinA: "#3a3734", skinB: "#938d84", clothA: "#0d3922", clothB: "#cba45e", accent: "#ddd6c7" },
-  nyota: { title: "Ìràwọ̀, the Sun-Crowned", theme: "Fire and sun", palette: "Solar Gold & Ivory",
-    ability: "Sunrise Crown", burst: "Solar Flare",
-    glow: "#ffbd30", glow2: "#fff3d2", skinA: "#7a4e10", skinB: "#ffd879", clothA: "#d9c08c", clothB: "#fff8e8", accent: "#ffe6a0" },
+  askari: { title: "Òṣùpá, the Moon-Leopard Sentinel", theme: "Moon and shadow", palette: "Dark Blue & Dark Yellow",
+    ability: "Leopard's Veil", burst: "Eclipse Pounce", script: "Tifinagh (Tamazight)",
+    glow: FLAME, glow2: EMBER, skinA: "#03050c", skinB: "#16224c", clothA: "#0b0906", clothB: "#8a6410", accent: "#a07a18", ui: "#5d74c4" },
+  nyati: { title: "Ṣàngó's Thunder Buffalo", theme: "Lightning and storm", palette: "Red & Dark Yellow",
+    ability: "Ṣàngó's Leap", burst: "Thunderhoof", script: "Vai",
+    glow: FLAME, glow2: EMBER, skinA: "#0a0707", skinB: "#2b1a17", clothA: "#6a0f0b", clothB: "#8a6410", accent: "#a07a18", ui: "#c0392b" },
+  mganga: { title: "Aido-Hwedo's Tide-Priest", theme: "Water and serpent", palette: "Dark Blue (indigo) & Dark Yellow",
+    ability: "Aido-Hwedo's Coil", burst: "Tidal Crown", script: "Adlam (Pular)",
+    glow: FLAME, glow2: EMBER, skinA: "#050a1c", skinB: "#1c2d64", clothA: "#0b1434", clothB: "#27407e", accent: "#a07a18", ui: "#4a66c2" },
+  ngome: { title: "The Granite King of the Great Walls", theme: "Earth and stone", palette: "Dark Yellow & Red",
+    ability: "Walls of the Ancients", burst: "Kingdom of Stone", script: "Adlam capitals (Pular)",
+    glow: FLAME, glow2: EMBER, skinA: "#2e1408", skinB: "#6e4a16", clothA: "#6a1210", clothB: "#8a6410", accent: "#a07a18", ui: "#c79a1e" },
+  nyota: { title: "Ìràwọ̀, the Sun-Crowned", theme: "Fire and sun", palette: "Dark Yellow & Red",
+    ability: "Sunrise Crown", burst: "Solar Flare", script: "Yoruba",
+    glow: FLAME, glow2: EMBER, skinA: "#3e2806", skinB: "#9a7012", clothA: "#560b09", clothB: "#7e140e", accent: "#b8860b", ui: "#e0aa2a" },
 };
+/** The dark blue of the blue guards' effects (Askari, Mganga). */
+export const DARK_BLUE = "#1f3a8a";
 
 const lin = (hex: string) => new THREE.Color(hex);
 const COL_A = KINDS.map((k) => lin(MYTHIC[k].glow));
 const COL_B = KINDS.map((k) => lin(MYTHIC[k].glow2));
 export const glowOf = (k: GuardKind) => COL_A[ELEMENT[k]];
+/** Each guard's effect colour: flame for the warm guards, dark blue for the blue ones. */
+export const fxOf = (k: GuardKind) => (k === "askari" || k === "mganga" ? lin(DARK_BLUE) : COL_A[ELEMENT[k]].clone());
+
+// The real readings (tools/inscriptions.mjs): Article 1 of the Universal Declaration of Human Rights in Tifinagh, Vai,
+// Adlam and Yoruba, white on transparent, one row per guard. Loaded once, shared by every guard material and disc.
+let scriptTex: THREE.Texture | null = null;
+export function inscriptions(): THREE.Texture {
+  if (scriptTex) return scriptTex;
+  const t = new THREE.TextureLoader().load("./assets/ui/inscriptions.png");
+  t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping;
+  t.colorSpace = THREE.NoColorSpace; t.anisotropy = 8; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+  return (scriptTex = t);
+}
+
 
 // ------------------------------------------------------------------ the mythic skin
 
@@ -73,7 +94,21 @@ const MYTHIC_COMMON = /* glsl */ `
           return texture2D(uGlyphs, vec2((gi + fract(uv.x)) / ${GLYPHS}.0, fract(uv.y))).r; }
         // Body coordinates: arms run along x in the bind pose, so they get their own wrap.
         vec2 mbody(vec3 p){ float ax = abs(p.x); if (ax > 0.22 && p.y > 1.15) return vec2(p.x * 8.0, atan(p.y - 1.42, p.z) * 1.3);
-          return vec2(atan(p.x, p.z) * 2.2, p.y * 8.0); }`;
+          return vec2(atan(p.x, p.z) * 2.2, p.y * 8.0); }
+        uniform sampler2D uScript; uniform float uRow;
+        // One real reading from the inscription atlas: u runs along the line (tiles), qy 0 (foot) .. 1 (top) of the line.
+        float mread(float u, float qy){ return texture2D(uScript, vec2(u, (4.0 - uRow + clamp(qy, 0.04, 0.96)) / 5.0)).a; }
+        // The glyph burns like a sparking wire (owner: "like a spark ... sparking wire", "light looking like faked
+        // flames"): a dark-yellow core and red edges, current running along the strokes, sputtering bright segments,
+        // and a flame flicker.
+        vec3 mspark(float g, vec2 q){
+          float run = 0.55 + 0.45 * sin(q.x * 90.0 - uTime * 13.0);
+          float sput = step(0.45, mn(vec3(q.x * 140.0, q.y * 3.0, uTime * 12.0)));
+          float flick = 0.72 + 0.28 * mn(vec3(q.x * 30.0, 1.0, uTime * 22.0));
+          vec3 hot = mix(uGlow2, uGlow * 1.25, smoothstep(0.3, 0.95, g));
+          return hot * g * (0.35 + 0.65 * max(run * 0.6, sput)) * flick;
+        }
+`;
 
 /**
  * The element on bare skin (GLSL; both skins use it). In: p (bind-pose position), uv (body coordinates), arm, lum
@@ -81,51 +116,37 @@ const MYTHIC_COMMON = /* glsl */ `
  */
 const ELEMENT_SKIN = /* glsl */ `
           if (uEl < 0.5) {
-            // Òṣùpá: polished obsidian, silver leopard rosettes, Nsibidi glyph bands on the forearms; a slow 50 bpm pulse.
-            float beat = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(t * 5.24), 6.0);
+            // Òṣùpá: blue-black obsidian; the leopard's rosettes show only in the gloss, no light of their own.
             vec2 c = mcell(uv * 1.15);
             float ros = 1.0 - smoothstep(0.03, 0.08, abs(c.x - 0.32));
-            skin = mix(skin, uSkinB * 1.6, ros * 0.55);
-            em += uGlow * ros * 0.28 * beat;
-            if (arm && ax > 0.44 && ax < 0.62) em += uGlow * mglyph(vec2(ax * 14.0, fract(atan(p.y - 1.42, p.z) / 6.2832 * 3.0))) * 1.3 * beat;
-            rough = 0.2; metal = 0.15;
+            skin = mix(skin, skin * 0.4, ros * 0.65);
+            rough = 0.22; metal = 0.1;
           } else if (uEl < 1.5) {
-            // Ṣàngó: storm-charred basalt split by red lightning veins that flicker like a storm, not a heartbeat.
+            // Ṣàngó: storm-dark skin with thin red veins that smoulder like embers.
             vec2 c = mcell(uv * 1.4);
-            float vein = 1.0 - smoothstep(0.0, 0.04, c.y);
-            float fl = step(0.38, mn(vec3(uv * 0.6, t * 5.0))) * (0.55 + 0.45 * mn(vec3(uv * 3.0, t * 19.0)));
-            em += mix(uGlow, uGlow2, fl * 0.5) * vein * (0.35 + 1.6 * fl);
-            skin = mix(skin, uSkinB * 0.6, vein * 0.5);
+            float vein = 1.0 - smoothstep(0.0, 0.03, c.y);
+            float fl = 0.55 + 0.45 * mn(vec3(uv * 0.8, t * 3.0));
+            em += uGlow2 * vein * fl * 0.3;
+            skin = mix(skin, uSkinB * 0.5, vein * 0.4);
             rough = 0.55;
           } else if (uEl < 2.5) {
-            // Tide-Priest: living water, caustic light running over deep teal, serpent scales on the arms.
-            float a = sin(uv.x * 3.1 + t * 1.3 + sin(uv.y * 2.3 - t)) * sin(uv.y * 2.7 - t * 1.1 + sin(uv.x * 1.9 + t * 0.7));
-            float cau = pow(abs(a), 5.0);
-            em += uGlow * cau * 0.9 + uGlow2 * pow(cau, 3.0) * 0.6;
-            if (arm) { vec2 c = mcell(vec2(uv.x * 2.2, uv.y * 3.0 + uv.x * 0.6)); em += uGlow * (1.0 - smoothstep(0.0, 0.05, c.y)) * 0.35; }
-            skin = mix(skin, uSkinB * 1.3, cau * 0.6);
-            rough = 0.14; metal = 0.25;
+            // Tide-Priest: indigo skin with a wet sheen that moves like water (no light of its own).
+            float a = sin(uv.x * 3.1 + t * 0.8 + sin(uv.y * 2.3 - t * 0.6)) * sin(uv.y * 2.7 - t * 0.7);
+            skin *= 0.85 + 0.3 * pow(abs(a), 3.0);
+            rough = 0.18; metal = 0.15;
           } else if (uEl < 3.5) {
-            // Granite King: speckled granite with glowing malachite veins and cracks; a deep, slow 40 bpm glow.
-            float beat = 0.5 + 0.5 * sin(t * 4.19);
+            // Granite King: laterite and ochre stone, dark cracks with an ember deep inside.
             float speck = mn(p * 90.0);
-            skin = mix(uSkinA, uSkinB, clamp(speck * 0.75 + lum * 0.7, 0.0, 1.0));
-            float band = sin((p.x * 1.3 + p.y * 2.1 + p.z) * 38.0 + mn(p * 6.0) * 9.0);
-            float mal = smoothstep(0.62, 0.92, band) * smoothstep(0.35, 0.6, mn(p * 3.5));
+            skin = mix(uSkinA, uSkinB, clamp(speck * 0.7 + lum * 0.6, 0.0, 1.0));
             vec2 c = mcell(uv * 0.85);
             float crack = 1.0 - smoothstep(0.0, 0.03, c.y);
-            skin = mix(skin, vec3(0.02, 0.22, 0.11), mal * 0.85);
-            em += uGlow * (mal * 1.1 + crack * 0.7) * (0.45 + 0.55 * beat);
+            skin = mix(skin, vec3(0.02, 0.01, 0.005), crack * 0.8);
+            em += uGlow2 * crack * (0.12 + 0.12 * mn(vec3(uv, t * 2.0)));
             rough = 0.88;
           } else {
-            // Sun-Crowned: gold-infused skin with solar glyph tattoos on the arms and chest, a steady radiant shimmer.
+            // Sun-Crowned: dark gold.
             skin = mix(uSkinA, uSkinB, clamp(lum * 1.7, 0.0, 1.0));
-            float sh = 0.85 + 0.15 * sin(t * 3.0 + p.y * 9.0);
-            bool chest = !arm && p.y > 1.12 && p.y < 1.48 && p.z > 0.0;
-            if (arm) em += uGlow * mglyph(vec2(ax * 12.0, fract(atan(p.y - 1.42, p.z) / 6.2832 * 2.0))) * 1.5 * sh;
-            if (chest) em += uGlow * mglyph(vec2(atan(p.x, p.z) * 4.0 + 8.0, fract((p.y - 1.12) / 0.18))) * 1.2 * sh;
-            em += uGlow * 0.06;
-            rough = 0.28; metal = 0.85;
+            rough = 0.32; metal = 0.85;
           }`;
 
 /**
@@ -143,6 +164,7 @@ export function mythicMaterial(base: THREE.MeshStandardMaterial, kind: GuardKind
     uEl: { value: ELEMENT[kind] }, uTime: { value: 0 }, uPower: { value: 0 }, uFlash: { value: 0 }, uDissolve: { value: 0 }, uVeil: { value: 0 },
     uSkinA: { value: lin(M.skinA) }, uSkinB: { value: lin(M.skinB) }, uClothA: { value: lin(M.clothA) }, uClothB: { value: lin(M.clothB) },
     uAccent: { value: lin(M.accent) }, uGlow: { value: lin(M.glow) }, uGlow2: { value: lin(M.glow2) }, uGlyphs: { value: glyphStrip() },
+    uScript: { value: inscriptions() }, uRow: { value: ELEMENT[kind] },
   };
   m.userData.u = u;
   m.onBeforeCompile = (sh) => {
@@ -184,7 +206,7 @@ export function mythicMaterial(base: THREE.MeshStandardMaterial, kind: GuardKind
       .replace("#include <emissivemap_fragment>", /* glsl */ `#include <emissivemap_fragment>
         {
           float fr = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
-          totalEmissiveRadiance += mEm * (1.0 + uPower * 1.6) + uGlow * fr * (0.4 + uPower * 1.1 + uVeil * 0.9) + vec3(uFlash);
+          totalEmissiveRadiance += mEm * (1.0 + uPower * 0.8) + uGlow * fr * (0.04 + uPower * 0.25 + uVeil * 0.5) + vec3(uFlash);
           if (uDissolve > 0.0) totalEmissiveRadiance += uGlow2 * 5.0 * (1.0 - smoothstep(0.0, 0.07, mDn - uDissolve));
         }`);
   };
@@ -206,6 +228,7 @@ export function mythicMannequin(kind: GuardKind): THREE.MeshStandardMaterial {
     uEl: { value: ELEMENT[kind] }, uTime: { value: 0 }, uPower: { value: 0 }, uFlash: { value: 0 }, uDissolve: { value: 0 }, uVeil: { value: 0 },
     uSkinA: { value: lin(M.skinA) }, uSkinB: { value: lin(M.skinB) }, uClothA: { value: lin(M.clothA) }, uClothB: { value: lin(M.clothB) },
     uAccent: { value: lin(M.accent) }, uGlow: { value: lin(M.glow) }, uGlow2: { value: lin(M.glow2) }, uGlyphs: { value: glyphStrip() },
+    uScript: { value: inscriptions() }, uRow: { value: ELEMENT[kind] },
   };
   m.userData.u = u;
   m.onBeforeCompile = (sh) => {
@@ -264,10 +287,13 @@ export function mythicMannequin(kind: GuardKind): THREE.MeshStandardMaterial {
             dyed = mix(dyed, vec3(1.0, 0.72, 0.25), clamp(bd, 0.0, 1.0));
           }
           dyed *= 0.85 + 0.15 * mn(p * 60.0);
+          // The guard's reading woven into the hem of the wrap (printed, not lit).
+          if (cloth > 0.5 && p.y > hem + 0.012 && p.y < hem + 0.075) dyed = mix(dyed, uAccent * 0.95, mread(ang * 0.05, (p.y - hem - 0.012) / 0.063));
           vec3 leath = mix(vec3(0.07, 0.04, 0.025), uClothA * 0.5, 0.35) * (0.8 + 0.4 * mn(p * 80.0));
           // Beads and cowries: pale dots in the accent; gold on Nyota.
           float bead = smoothstep(0.5, 0.2, length(fract(vec2(cu * 8.0, p.y * 90.0)) - 0.5));
           vec3 pale = mix(uAccent * 0.55, uAccent * 1.15, bead);
+          if (band) { bead = 0.0; pale = uAccent * 0.35; }
           if (uEl > 3.5) pale = mix(vec3(0.5, 0.32, 0.08), vec3(1.0, 0.78, 0.35), bead);
           float skinM = clamp(1.0 - cloth - light - leather, 0.0, 1.0);
           // ---- the element on the skin ----
@@ -279,16 +305,31 @@ export function mythicMannequin(kind: GuardKind): THREE.MeshStandardMaterial {
           diffuseColor.rgb = skin * skinM + dyed * cloth + leath * leather + pale * light;
           mR = mix(rough, 0.85, cloth + leather) * (1.0 - light * 0.5);
           mM = metal * skinM + (uEl > 3.5 ? light * 0.85 : light * 0.2);
-          mEm = em * skinM + uGlow * light * bead * 0.25;
-          // Mythic eyes: two slits of the element's light on the mannequin's smooth face.
-          if (head && p.z > 0.05 && abs(p.y - 1.645) < 0.009 && abs(ax - 0.034) < 0.016) { mEm += uGlow2 * 3.0 + uGlow * 2.0; diffuseColor.rgb = uGlow; }
+          mEm = em * skinM;
+          // ---- the readings (real text, tools/inscriptions.mjs), burning like a sparking wire ----
+          // Lines in the bind pose: round the chest, down the spine, along the forearms and upper arms, round the shins,
+          // on the headband. Only the strokes show (the atlas is transparent between them).
+          float g = 0.0; vec2 q = vec2(0.0);
+          float aa = atan(p.y - 1.42, p.z);                                              // round an arm
+          if (!arm && p.y > 1.19 && p.y < 1.29) { q = vec2(ang * 0.05, (p.y - 1.19) / 0.1); g = mread(q.x, q.y); }
+          else if (!arm && p.z < -0.03 && abs(p.x) < 0.05 && p.y > 1.03 && p.y < 1.4) { q = vec2((1.4 - p.y) * 0.32, (p.x + 0.05) / 0.1); g = mread(q.x, q.y); }
+          else if (arm && ax > 0.47 && ax < 0.67 && aa > 0.5 && aa < 2.6) { q = vec2((ax - 0.47) * 0.32 * sign(p.x), (aa - 0.5) / 2.1); g = mread(q.x, q.y); }
+          else if (arm && ax > 0.25 && ax < 0.33 && aa > 0.5 && aa < 2.6) { q = vec2((ax - 0.25) * 0.32 * sign(p.x) + 0.37, (aa - 0.5) / 2.1); g = mread(q.x, q.y); }
+          else if (!arm && p.y > 0.22 && p.y < 0.29) { float la = atan(p.x - sign(p.x) * 0.1, p.z); q = vec2(la * 0.016 + (p.x > 0.0 ? 0.5 : 0.0), (p.y - 0.22) / 0.07); g = mread(q.x, q.y); }
+          else if (band) { q = vec2(ang * 0.028 + 0.2, (p.y - 1.699) / 0.032); g = mread(q.x, q.y); }
+          if (g > 0.01) {
+            diffuseColor.rgb = mix(diffuseColor.rgb, uGlow2 * 0.25, g * 0.6);         // the strokes are burned in
+            mEm += mspark(g, q) * 2.4;
+          }
+          // Eyes: two ember slits on the mannequin's smooth face.
+          if (head && p.z > 0.05 && abs(p.y - 1.645) < 0.008 && abs(ax - 0.034) < 0.015) { mEm += uGlow * (0.9 + 0.3 * mn(vec3(p.x * 40.0, 0.0, t * 6.0))); diffuseColor.rgb = uGlow2 * 0.4; }
         }`)
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mR;")
       .replace("#include <metalnessmap_fragment>", "#include <metalnessmap_fragment>\nmetalnessFactor = mM;")
       .replace("#include <emissivemap_fragment>", /* glsl */ `#include <emissivemap_fragment>
         {
           float fr = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
-          totalEmissiveRadiance += mEm * (1.0 + uPower * 1.6) + uGlow * fr * (0.4 + uPower * 1.1 + uVeil * 0.9) + vec3(uFlash);
+          totalEmissiveRadiance += mEm * (1.0 + uPower * 0.8) + uGlow * fr * (0.04 + uPower * 0.25 + uVeil * 0.5) + vec3(uFlash);
           if (uDissolve > 0.0) totalEmissiveRadiance += uGlow2 * 5.0 * (1.0 - smoothstep(0.0, 0.07, mDn - uDissolve));
         }`);
   };
@@ -301,15 +342,14 @@ export function mythicMannequin(kind: GuardKind): THREE.MeshStandardMaterial {
  * palette, with a faint glow in the guard's colour (weapons glow more than shields: colour pops on focal points).
  */
 export function mythicGear(m: THREE.MeshStandardMaterial, kind: GuardKind, glow = 0.2): THREE.MeshStandardMaterial {
-  const M = MYTHIC[kind], c = m.clone();
-  const tint: Record<GuardKind, [string, number]> = { askari: ["#9aa6bd", 0.35], nyati: ["#3a1a16", 0.45], mganga: ["#3fb7aa", 0.3], ngome: ["#8d877c", 0.4], nyota: ["#ffcf6a", 0.55] };
+  const c = m.clone();
+  const tint: Record<GuardKind, [string, number]> = { askari: ["#1b2a5c", 0.35], nyati: ["#5a120e", 0.4], mganga: ["#1c2d64", 0.35], ngome: ["#6e4a16", 0.35], nyota: ["#9a7012", 0.5] };
   const [tc, tk] = tint[kind];
   c.color.lerp(lin(tc), tk);
-  c.emissive = lin(M.glow); c.emissiveIntensity = glow;
-  if (kind === "nyota") { c.metalness = 0.85; c.roughness = 0.3; }
-  if (kind === "askari") { c.metalness = 0.55; c.roughness = 0.32; }
+  c.emissive = lin(FLAME); c.emissiveIntensity = Math.min(0.05, glow * 0.15); // barely: the readings carry the light
+  if (kind === "nyota") { c.metalness = 0.85; c.roughness = 0.32; }
+  if (kind === "askari" || kind === "nyati") { c.metalness = 0.55; c.roughness = 0.35; }
   if (kind === "ngome") { c.roughness = 0.85; c.metalness = 0.05; }
-  if (kind === "nyati") { c.metalness = 0.6; c.roughness = 0.35; }
   return c;
 }
 
@@ -380,7 +420,9 @@ export class Particles {
  * points move in the vertex shader (moon dust falling; storm arcs and embers; a water helix; pebbles orbiting low; a
  * crown of light and rising gold). No per-frame geometry.
  */
-export function createAuraField(scene: THREE.Scene, slots = 8, per = 30) {
+export function createAuraField(scene: THREE.Scene, slots = 8, per = 22) {
+  // Sparks shed from the burning readings (the Doctor Strange spell look): each point is born on the body, flies out
+  // and up, falls, and cools from dark yellow to red. All moved in the vertex shader: no per-frame geometry, one draw.
   const n = slots * per;
   const geo = new THREE.BufferGeometry();
   const seed = new Float32Array(n), slot = new Float32Array(n);
@@ -391,43 +433,28 @@ export function createAuraField(scene: THREE.Scene, slots = 8, per = 30) {
   const C = Array.from({ length: slots }, () => new THREE.Vector4(0, -999, 0, 0));
   const K = new Array<number>(slots).fill(0), Pw = new Array<number>(slots).fill(0);
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uPx: { value: 500 }, uC: { value: C }, uK: { value: K }, uP: { value: Pw }, uA: { value: COL_A }, uB: { value: COL_B } },
+    uniforms: { uTime: { value: 0 }, uPx: { value: 500 }, uC: { value: C }, uK: { value: K }, uP: { value: Pw }, uA: { value: lin(FLAME) }, uB: { value: lin(EMBER) } },
     vertexShader: /* glsl */ `
-      uniform float uTime, uPx; uniform vec4 uC[${slots}]; uniform float uK[${slots}]; uniform float uP[${slots}]; uniform vec3 uA[5]; uniform vec3 uB[5];
+      uniform float uTime, uPx; uniform vec4 uC[${slots}]; uniform float uK[${slots}]; uniform float uP[${slots}]; uniform vec3 uA, uB;
       attribute float aSeed, aSlot; varying vec3 vCol; varying float vA;
       void main(){
-        int si = int(aSlot + 0.5); vec4 c = uC[si]; float k = uK[si]; float pw = uP[si];
-        float s = aSeed, s2 = fract(s * 7.13 + 0.17), s3 = fract(s * 13.71 + 0.53), t = uTime;
-        vec3 o = vec3(0.0); float sz = 0.06, a = 1.0, mc = s2;
-        if (k < 0.5) {
-          float ang = s * 6.2832 + t * 0.25, r = 0.32 + 0.38 * s2, y = 2.3 - fract(t * 0.16 + s3) * 2.3;
-          o = vec3(cos(ang) * r, y, sin(ang) * r); sz = 0.045 + 0.04 * s2; a = smoothstep(0.0, 0.3, y) * smoothstep(2.3, 1.8, y) * 0.8;
-        } else if (k < 1.5) {
-          if (s < 0.45) { float ang = s * 40.0 + t * (3.0 + s2 * 2.0), r = 0.42 + 0.06 * sin(t * 23.0 + s * 50.0);
-            o = vec3(cos(ang) * r, 1.15 + 0.5 * s2 + 0.05 * sin(t * 31.0 + s * 9.0), sin(ang) * r);
-            a = step(0.45, fract(sin(floor(t * 14.0) + s * 91.7) * 437.5)); sz = 0.05; mc = 0.9; }
-          else { float y = fract(t * 0.55 + s3) * 2.4, ang = s * 6.2832 + y * 1.3, r = 0.28 + 0.4 * s2;
-            o = vec3(cos(ang) * r, y, sin(ang) * r); sz = 0.04 + 0.03 * s2; a = (1.0 - y / 2.4) * 0.9; mc = 0.1; }
-        } else if (k < 2.5) {
-          float y = fract(s3 + t * 0.22) * 2.1, ang = s * 6.2832 + t * 1.1 + y * 2.0, r = 0.5 + 0.08 * sin(y * 5.0 + t * 2.0);
-          o = vec3(cos(ang) * r, y, sin(ang) * r); sz = 0.05 + 0.03 * s2; a = smoothstep(0.0, 0.25, y) * smoothstep(2.1, 1.7, y);
-        } else if (k < 3.5) {
-          float ang = s * 6.2832 + t * (0.45 + 0.3 * s2), r = 0.65 + 0.35 * s2, y = 0.12 + 0.4 * s3 + 0.07 * sin(t * 1.4 + s * 20.0);
-          o = vec3(cos(ang) * r, y, sin(ang) * r); sz = 0.07 + 0.05 * s3; a = 0.85;
-        } else {
-          if (s < 0.4) { float ang = s * 15.708 + t * 0.5; o = vec3(cos(ang) * 0.3, 2.08, sin(ang) * 0.3); sz = 0.05; mc = 0.95; a = 0.9; }
-          else { float y = fract(t * 0.32 + s3) * 2.6, ang = s * 6.2832 + t * 0.3, r = 0.3 + 0.5 * s2;
-            o = vec3(cos(ang) * r, y, sin(ang) * r); sz = 0.04 + 0.04 * s2; a = 1.0 - y / 2.6; mc = s2 * 0.5; }
-        }
-        int ki = int(k + 0.5);
-        vCol = mix(uA[ki], uB[ki], mc) * (1.0 + pw * 1.5) * 1.6;
-        vA = a * step(0.001, c.w);
+        int si = int(aSlot + 0.5); vec4 c = uC[si]; float pw = uP[si];
+        float s = aSeed, s2 = fract(s * 7.13 + 0.17), s3 = fract(s * 13.71 + 0.53);
+        float rate = 0.55 + 0.7 * s2, cyc = uTime * rate + s * 9.7, ph = fract(cyc), k = floor(cyc);
+        float ang = s * 6.2832 + k * 2.39996;
+        float h = 0.75 + 0.85 * fract(s3 + k * 0.618);
+        vec3 start = vec3(cos(ang) * 0.2, h, sin(ang) * 0.2);
+        vec3 vel = vec3(cos(ang) * (0.5 + 0.9 * s2), 0.6 + 1.3 * s3, sin(ang) * (0.5 + 0.9 * s2));
+        float tt = ph * (0.7 + 0.5 * s3);
+        vec3 o = start + vel * tt + vec3(0.0, -4.9 * tt * tt, 0.0);
+        vCol = mix(uA * 1.3, uB, smoothstep(0.15, 0.85, ph)) * (2.2 - 1.4 * ph) * (1.0 + pw * 0.6);
+        vA = (1.0 - ph) * step(0.001, c.w) * step(0.0, o.y + 0.05);
         vec4 mv = modelViewMatrix * vec4(c.xyz + o * c.w, 1.0);
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = c.w > 0.0 ? sz * c.w * (1.0 + pw * 0.6) * uPx / max(0.1, -mv.z) : 0.0;
+        gl_PointSize = c.w > 0.0 ? (0.03 + 0.02 * s2) * (1.0 - 0.6 * ph) * c.w * uPx / max(0.1, -mv.z) : 0.0;
       }`,
     fragmentShader: /* glsl */ `varying vec3 vCol; varying float vA;
-      void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d, d) * 4.0; if (r > 1.0 || vA < 0.01) discard; gl_FragColor = vec4(vCol * exp(-r * 3.5) * vA, 1.0); }`,
+      void main(){ vec2 d = gl_PointCoord - 0.5; float r = dot(d, d) * 4.0; if (r > 1.0 || vA < 0.01) discard; gl_FragColor = vec4(vCol * exp(-r * 4.0) * vA, 1.0); }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   });
   const pts = new THREE.Points(geo, mat);
@@ -445,24 +472,30 @@ export function createAuraField(scene: THREE.Scene, slots = 8, per = 30) {
 
 /** Rotating glyph circles flat on the ground, one instanced draw. */
 export function createDiscs(scene: THREE.Scene, max = 8) {
+  // A ring of the guard's reading on the ground round its feet, burning like a sparking wire. Only the strokes show:
+  // no circle, no fill behind them (owner: "transparent background only the readings").
   const geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2);
   const aK = new THREE.InstancedBufferAttribute(new Float32Array(max), 1), aP = new THREE.InstancedBufferAttribute(new Float32Array(max), 1);
   geo.setAttribute("aK", aK); geo.setAttribute("aP", aP);
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uA: { value: COL_A }, uGlyphs: { value: glyphStrip() } },
+    uniforms: { uTime: { value: 0 }, uA: { value: lin(FLAME) }, uB: { value: lin(EMBER) }, uScript: { value: inscriptions() } },
     vertexShader: /* glsl */ `attribute float aK, aP; varying vec2 vUv; varying float vK, vP;
       void main(){ vUv = uv; vK = aK; vP = aP; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
-    fragmentShader: /* glsl */ `uniform float uTime; uniform vec3 uA[5]; uniform sampler2D uGlyphs; varying vec2 vUv; varying float vK, vP;
+    fragmentShader: /* glsl */ `uniform float uTime; uniform vec3 uA, uB; uniform sampler2D uScript; varying vec2 vUv; varying float vK, vP;
+      float h(vec3 p){ return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+      float n3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(h(i), h(i + vec3(1,0,0)), f.x), mix(h(i + vec3(0,1,0)), h(i + vec3(1,1,0)), f.x), f.y),
+                   mix(mix(h(i + vec3(0,0,1)), h(i + vec3(1,0,1)), f.x), mix(h(i + vec3(0,1,1)), h(i + vec3(1,1,1)), f.x), f.y), f.z); }
       void main(){
-        vec2 d = vUv - 0.5; float r = length(d) * 2.0; if (r > 1.0) discard;
-        float ang = atan(d.y, d.x) / 6.2832 + 0.5;
-        float ring = smoothstep(0.62, 0.66, r) * (1.0 - smoothstep(0.92, 0.97, r));
-        float u = fract(ang + uTime * 0.03 * (mod(vK, 2.0) > 0.5 ? -1.0 : 1.0)) * 18.0, v = clamp((r - 0.66) / 0.27, 0.0, 1.0);
-        float gi = floor(fract(sin(floor(u) * 12.9 + vK) * 4375.5) * ${GLYPHS}.0);
-        float g = texture2D(uGlyphs, vec2((gi + fract(u)) / ${GLYPHS}.0, v)).r * ring;
-        float thin = (1.0 - smoothstep(0.0, 0.02, abs(r - 0.6))) + (1.0 - smoothstep(0.0, 0.015, abs(r - 0.985)));
-        vec3 col = uA[int(vK + 0.5)];
-        gl_FragColor = vec4(col * (g * 1.5 + thin * 0.8 + (1.0 - r) * 0.18) * (0.5 + vP), 1.0);
+        vec2 d = vUv - 0.5; float r = length(d) * 2.0;
+        float qy = (r - 0.72) / 0.22; if (qy < 0.0 || qy > 1.0) discard;
+        float u = (0.5 - atan(d.y, d.x) / 6.2832) * 0.55 + uTime * 0.004;   // clockwise seen from above, so the text reads
+        float g = texture2D(uScript, vec2(u, (4.0 - vK + clamp(qy, 0.04, 0.96)) / 5.0)).a;
+        if (g < 0.03) discard;
+        float run = 0.55 + 0.45 * sin(u * 90.0 - uTime * 13.0), sput = step(0.45, n3(vec3(u * 140.0, qy * 3.0, uTime * 12.0)));
+        float flick = 0.72 + 0.28 * n3(vec3(u * 30.0, 1.0, uTime * 22.0));
+        vec3 col = mix(uB, uA * 1.25, smoothstep(0.3, 0.95, g)) * g * (0.35 + 0.65 * max(run * 0.6, sput)) * flick;
+        gl_FragColor = vec4(col * (1.1 + vP * 1.5), 1.0);
       }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
@@ -543,6 +576,7 @@ export function createMythicFx(scene: THREE.Scene) {
   const take = (pool: Timed[]) => pool.find((p) => !p.on) ?? pool.reduce((a, b) => (a.t / a.life > b.t / b.life ? a : b));
   const tmp = new THREE.Vector3(), v = new THREE.Vector3();
   const col = (k: GuardKind, hi = false) => (hi ? COL_B : COL_A)[ELEMENT[k]].clone();
+  const flame = lin(FLAME), ember = lin(EMBER);
   const rnd = (a: number, b: number) => a + Math.random() * (b - a);
   const sphere = (s: number) => v.set(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(s);
 
@@ -584,49 +618,37 @@ export function createMythicFx(scene: THREE.Scene) {
       bl.mesh.userData.base = (bl.mesh.material as THREE.MeshBasicMaterial).color.clone();
       bl.mesh.visible = true;
     },
-    /** Trail particles behind a projectile or weapon. */
-    trail(kind: GuardKind, p: THREE.Vector3, n = 2) {
-      for (let i = 0; i < n; i++) parts.emit(tmp.copy(p).add(sphere(0.05)), sphere(rnd(0.1, 0.5)), col(kind, Math.random() < 0.3).multiplyScalar(2.2), rnd(0.06, 0.12), rnd(0.25, 0.5), kind === "ngome" ? 2 : 0, 1.5);
+    /** Trail sparks behind a projectile or weapon. */
+    trail(kind: GuardKind, p: THREE.Vector3, n = 1) {
+      for (let i = 0; i < n; i++) parts.emit(tmp.copy(p).add(sphere(0.04)), sphere(rnd(0.2, 0.7)).setY(rnd(-0.2, 0.4)), (Math.random() < 0.5 ? flame : ember).clone().multiplyScalar(2.0), rnd(0.04, 0.08), rnd(0.2, 0.4), 4, 1.2);
     },
-    /** Hit sparks in the guard's colours. */
-    hit(kind: GuardKind, p: THREE.Vector3) { for (let i = 0; i < 8; i++) parts.emit(p, sphere(rnd(1.5, 4)), col(kind, i % 3 === 0).multiplyScalar(2.6), rnd(0.07, 0.13), rnd(0.2, 0.4), 6, 2); },
-    /** The kill effect when a guard ends an Eleni (each element its own). */
+    /** Hit sparks. */
+    hit(kind: GuardKind, p: THREE.Vector3) { void kind; for (let i = 0; i < 7; i++) parts.emit(p, sphere(rnd(1.5, 3.5)).setY(rnd(0.3, 2.5)), (i % 2 ? flame : ember).clone().multiplyScalar(2.2), rnd(0.04, 0.08), rnd(0.25, 0.5), 9, 1.5); },
+    /** The kill effect when a guard ends an Eleni: a shower of sparks; the Nyati's comes with a red bolt. */
     kill(kind: GuardKind, p: THREE.Vector3) {
       const c = p.clone().setY(p.y + 1.0);
-      if (kind === "askari") for (let i = 0; i < 26; i++) parts.emit(tmp.copy(c).add(sphere(0.4)), v.set(rnd(-0.6, 0.6), rnd(0.6, 1.8), rnd(-0.6, 0.6)), col(kind, true).multiplyScalar(2), rnd(0.06, 0.11), rnd(0.8, 1.4), -0.4, 1.2);
-      else if (kind === "nyati") { api.lightning(c.clone().setY(c.y + 14), p, col(kind, true), 0.28, 0.16); for (let i = 0; i < 30; i++) parts.emit(c, sphere(rnd(1, 5)), col(kind).multiplyScalar(2.4), rnd(0.06, 0.12), rnd(0.4, 0.9), 3, 1.5); }
-      else if (kind === "mganga") { api.ring(p, 2.4, col(kind), 0.6, 1, 0.08); for (let i = 0; i < 34; i++) parts.emit(tmp.copy(c).add(sphere(0.3)), v.set(rnd(-2, 2), rnd(2, 5), rnd(-2, 2)), col(kind, i % 2 === 0).multiplyScalar(2), rnd(0.05, 0.1), rnd(0.5, 0.9), 9, 0.5); }
-      else if (kind === "ngome") { api.ring(p, 2.2, col(kind), 0.5, 2, 0.05); for (let i = 0; i < 22; i++) parts.emit(tmp.copy(c).add(sphere(0.35)), sphere(rnd(0.8, 2.5)).setY(rnd(1, 3)), new THREE.Color("#9a948a").multiplyScalar(1.4), rnd(0.09, 0.16), rnd(0.6, 1.0), 9, 0.4); }
-      else { api.shaft(p, 0.5, 6, col(kind), 0.5); for (let i = 0; i < 30; i++) parts.emit(tmp.copy(c).add(sphere(0.35)), v.set(rnd(-0.5, 0.5), rnd(1.5, 3.5), rnd(-0.5, 0.5)), col(kind, i % 2 === 0).multiplyScalar(2.4), rnd(0.06, 0.12), rnd(0.6, 1.1), -0.5, 1); }
+      if (kind === "nyati") api.lightning(c.clone().setY(c.y + 12), p, ember, 0.22, 0.07);
+      if (kind === "askari" || kind === "mganga") api.ring(p, 1.8, fxOf(kind).multiplyScalar(1.4), 0.45, kind === "mganga" ? 1 : 0, 0.06);
+      if (kind === "ngome") api.ring(p, 1.8, ember.clone(), 0.45, 2, 0.05);
+      for (let i = 0; i < 18; i++) parts.emit(tmp.copy(c).add(sphere(0.3)), sphere(rnd(1, 3)).setY(rnd(0.5, 3)), (i % 2 ? flame : ember).clone().multiplyScalar(2.0), rnd(0.04, 0.08), rnd(0.4, 0.8), 8, 1.0);
     },
-    /** The Mythic Burst: what each guard's signature ability looks like when it fires (docs/specs/mythic_guards.md). */
+    /**
+     * The Mythic Burst, kept restrained (owner, 15 Dec: too much VFX): a thin ring on the ground in the guard's colour,
+     * a shower of sparks, and one touch of its element (Nyati's two red bolts, Nyota's short column of light,
+     * the Granite King's cracks, the Tide-Priest's wave).
+     */
     burst(kind: GuardKind, p: THREE.Vector3, scale = 1) {
-      const c = col(kind), hi = col(kind, true), k = scale;
+      const k = scale, c = fxOf(kind).multiplyScalar(1.3);
       const up = p.clone().setY(p.y + 1.0);
-      if (kind === "askari") {          // Eclipse Pounce: a dark-silver crescent ring, moth-flakes of moonlight
-        api.ring(p, 6 * k, c, 0.7, 0, 0.05); api.ring(p, 3.5 * k, hi, 0.5, 0, 0.12); api.shaft(p, 0.45 * k, 12 * k, hi, 0.55);
-        for (let i = 0; i < 2; i++) api.lightning(up.clone().add(sphere(1.2 * k)).setY(p.y + 3.5 * k), p.clone().add(sphere(2.2 * k).setY(0)), hi, 0.3, 0.12);
-        for (let i = 0; i < 80 * k; i++) parts.emit(tmp.copy(up).add(sphere(0.3)), sphere(rnd(2, 6) * k).setY(rnd(0.5, 3)), (i % 3 ? c : hi).clone().multiplyScalar(2.4), rnd(0.1, 0.2), rnd(0.6, 1.2), 1.5, 1.6);
-      } else if (kind === "nyati") {    // Thunderhoof: three bolts out of a clear sky, a red shockwave, sparks
-        for (let i = 0; i < 4; i++) { const o = sphere(rnd(0.3, 2.5) * k).setY(0); api.lightning(up.clone().add(o).setY(p.y + 14), p.clone().add(o), i % 2 ? hi : c, 0.4 + i * 0.06, 0.2); }
-        api.ring(p, 7 * k, c, 0.55, 0, 0.07); api.ring(p, 3 * k, hi, 0.35, 0, 0.15);
-        for (let i = 0; i < 100 * k; i++) parts.emit(up, sphere(rnd(3, 9) * k), (i % 4 ? c : hi).clone().multiplyScalar(2.8), rnd(0.09, 0.18), rnd(0.3, 0.8), 6, 2.2);
-      } else if (kind === "mganga") {   // Tidal Crown: a ring wave of water, a fountain of droplets, a pearl shaft
-        api.ring(p, 7 * k, c, 0.9, 1, 0.09); api.shaft(p, 0.9 * k, 7 * k, c, 0.8);
-        for (let i = 0; i < 110 * k; i++) parts.emit(tmp.copy(up).add(sphere(0.4)), v.set(rnd(-3, 3) * k, rnd(4, 9) * k, rnd(-3, 3) * k), (i % 3 ? c : hi).clone().multiplyScalar(2.2), rnd(0.09, 0.18), rnd(0.7, 1.3), 12, 0.3);
-      } else if (kind === "ngome") {    // Kingdom of Stone: the ground cracks open in a ring, granite shards burst up
-        api.ring(p, 6 * k, c, 1.0, 2, 0.06); api.ring(p, 7 * k, hi, 0.5, 0, 0.05); api.shaft(p, 2.4 * k, 3.2 * k, c, 0.8);
-        for (let i = 0; i < 70 * k; i++) parts.emit(tmp.copy(p).add(sphere(1.5 * k).setY(0.1)), v.set(rnd(-2, 2), rnd(3, 7), rnd(-2, 2)), (i % 3 ? new THREE.Color("#a8a196") : c).clone().multiplyScalar(i % 3 ? 1.4 : 2.6), rnd(0.14, 0.28), rnd(0.8, 1.3), 14, 0.2);
-      } else {                          // Solar Flare: a column of sunlight, a gold halo ring, embers rising
-        api.shaft(p, 1.4 * k, 16 * k, c, 1.0); api.ring(p, 8 * k, c, 0.8, 0, 0.06); api.ring(p, 4 * k, hi, 0.6, 0, 0.14);
-        for (let i = 0; i < 120 * k; i++) parts.emit(tmp.copy(up).add(sphere(0.6 * k)), sphere(rnd(2, 6) * k).setY(rnd(1, 6)), (i % 3 ? c : hi).clone().multiplyScalar(2.8), rnd(0.1, 0.2), rnd(0.8, 1.6), -0.6, 1.4);
-      }
+      api.ring(p, 5 * k, c, 0.6, kind === "mganga" ? 1 : kind === "ngome" ? 2 : 0, 0.05);
+      if (kind === "nyati") for (let i = 0; i < 2; i++) { const o = sphere(rnd(0.4, 1.8) * k).setY(0); api.lightning(up.clone().add(o).setY(p.y + 12), p.clone().add(o), ember, 0.35 + i * 0.08, 0.1); }
+      if (kind === "nyota") api.shaft(p, 0.3 * k, 5 * k, flame.clone().multiplyScalar(0.7), 0.6);
+      if (kind === "askari") api.ring(p, 2.6 * k, flame.clone().multiplyScalar(0.8), 0.4, 0, 0.08);
+      for (let i = 0; i < 46 * k; i++) parts.emit(tmp.copy(up).add(sphere(0.3)), sphere(rnd(1.5, 4.5) * k).setY(rnd(0.8, 3.5)), (i % 3 ? flame : ember).clone().multiplyScalar(2.1), rnd(0.05, 0.1), rnd(0.5, 1.0), 7, 1.0);
     },
-    /** Spawn: the element arrives (a smaller burst; the body dissolves in on its own). */
+    /** Spawn: the guard rises out of a small burst (the body dissolves in on its own). */
     spawn(kind: GuardKind, p: THREE.Vector3) {
-      api.burst(kind, p, 0.55);
-      if (kind === "nyati") api.lightning(p.clone().setY(p.y + 20), p, col(kind, true), 0.4, 0.2);
-      if (kind === "nyota" || kind === "mganga") api.shaft(p, 0.7, 10, col(kind), 0.9);
+      api.burst(kind, p, 0.5);
     },
     update(dt: number, t: number, px: number) {
       parts.mat.uniforms.uPx.value = px;
@@ -634,19 +656,19 @@ export function createMythicFx(scene: THREE.Scene) {
       for (const r of rings) if (r.on) {
         r.t += dt; const k = r.t / r.life, u = (r.mesh.material as THREE.ShaderMaterial).uniforms;
         u.uTime.value = t;
-        if (r.kind === 3) { u.uR.value = 0.86; u.uA.value = Math.min(1, r.t * 3) * Math.min(1, (r.life - r.t) * 2) * 1.6; }
-        else { u.uR.value = 0.08 + 0.9 * (1 - Math.pow(1 - Math.min(1, k), 2.4)); u.uA.value = (1 - k) * 2.2; }
+        if (r.kind === 3) { u.uR.value = 0.86; u.uA.value = Math.min(1, r.t * 3) * Math.min(1, (r.life - r.t) * 2) * 0.9; }
+        else { u.uR.value = 0.08 + 0.9 * (1 - Math.pow(1 - Math.min(1, k), 2.4)); u.uA.value = (1 - k) * 1.3; }
         if (k >= 1) { r.on = false; r.mesh.visible = false; }
       }
       for (const s of shafts) if (s.on) {
         s.t += dt; const k = s.t / s.life;
-        (s.mesh.material as THREE.ShaderMaterial).uniforms.uA.value = Math.sin(Math.min(1, k) * Math.PI) * 2.2;
+        (s.mesh.material as THREE.ShaderMaterial).uniforms.uA.value = Math.sin(Math.min(1, k) * Math.PI) * 1.1;
         s.mesh.scale.x = s.mesh.scale.z = s.extra * (0.6 + 0.6 * k);
         if (k >= 1) { s.on = false; s.mesh.visible = false; }
       }
       for (const f of fissures) if (f.on) {
         f.t += dt; const k = f.t / f.life, u = (f.mesh.material as THREE.ShaderMaterial).uniforms;
-        u.uA.value = Math.min(1, f.t * 8) * (1 - k) * 2.2; u.uTime.value = t;
+        u.uA.value = Math.min(1, f.t * 8) * (1 - k) * 1.4; u.uTime.value = t;
         if (k >= 1) { f.on = false; f.mesh.visible = false; }
       }
       for (const b of bolts) if (b.on) {

@@ -166,7 +166,7 @@ export async function createDepth(c: DepthCtx) {
     hud.cards(`Set a guard at ${h.name}`, `✦ ${run.thread} Thread · one guard per knot · a knot breaks only after its guard falls`,
       KINDS.map((k) => ({ name: `${GUARDS[k].name} · ${GUARDS[k].chess}`, tag: MYTHIC[k].title,
         stats: [["Strength", GUARDS[k].str], ["Stealth", GUARDS[k].stl], ["Endurance", GUARDS[k].end], ["Vigilance", GUARDS[k].vig]] as Array<[string, number]>,
-        text: GUARDS[k].move + why(k), cost: `✦ ${GUARDS[k].cost}`, color: MYTHIC[k].glow, off: !can(k) })),
+        text: GUARDS[k].move + why(k), cost: `✦ ${GUARDS[k].cost}`, color: MYTHIC[k].ui, off: !can(k) })),
       `Press 1–5 · ${kQ} closes`, choose);
   };
 
@@ -420,7 +420,7 @@ export async function createDepth(c: DepthCtx) {
         const ms: Mark[] = [];
         for (const h of houses.list) ms.push({ p: h.spot, c: new THREE.Color(houses.colour(h)).multiplyScalar(1.3), s: 9, ring: true, blink: h.taken || (h.state === "sealed" && run.t - h.hitT < 3) });
         for (const o of obelisks.list) ms.push({ p: o.pos, c: new THREE.Color(o.active ? "#b46bff" : "#a08040"), s: 9 });
-        for (const g of guards.list) if (g.state !== "dead") ms.push({ p: g.pos, c: glowOf(g.kind).clone(), s: 6.5 });
+        for (const g of guards.list) if (g.state !== "dead") ms.push({ p: g.pos, c: new THREE.Color(MYTHIC[g.kind].ui), s: 6.5 });
         for (const e of eleni.list) if (e.state !== "dead") ms.push({ p: e.pos, c: new THREE.Color(e.carrying ? "#ffcf7a" : "#ff3a2a"), s: e.kind === "nestling" ? 3.5 : 5, blink: e.carrying });
         ms.push({ p: c.pos, c: new THREE.Color("#fff3dc"), s: 10 });
         return ms;

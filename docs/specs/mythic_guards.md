@@ -20,6 +20,31 @@ The owner's request (verbatim, 15 Dec 2026):
 Owner, later the same day: do not use the female warrior from the old LootLine game; and "remember you are using the
 mannequin model operator for all guard body structure".
 
+## Owner's notes, round 2 (15 Dec) — what ships now
+
+> "only dark yellow, red, and dark blue colours, the guards look very colorful, there's too much unrealistic glyph lights
+> and colours and vfx effects, fix this. i need light looking like faked flames, on the glyph i need more glyph designs,
+> on each of them, glyph should have a transparent background only the readings and the words readings must look real
+> from online sources" — and: "make the glyph look like a spark like how it is in doctor stranger movie sparking wire
+> like the old lootline game".
+
+- **Colours:** only dark yellow, red and dark blue (with dark neutrals). Askari and Mganga are dark blue; Nyati red;
+  Ngome dark yellow (laterite and ochre); Nyota dark yellow and red. Every light is the same flame: a dark-yellow core
+  with red edges.
+- **Less light:** the neon element glows, rim auras and big columns are gone. Skins have no light of their own except
+  a few smouldering embers (Nyati's veins, Ngome's cracks). Bursts are a thin ring, a shower of sparks and one touch
+  of the element.
+- **Readings, real:** each guard carries real text in a real African script, from Article 1 of the Universal
+  Declaration of Human Rights in the "UDHR in XML" project (efele.net/udhr, the Unicode UDHR texts), set in the OFL
+  Noto fonts and baked into `public/assets/ui/inscriptions.png` (white on transparent) by `tools/inscriptions.mjs`:
+  Askari Tifinagh (Tamazight), Nyati Vai, Mganga Adlam (Pular), Ngome the Adlam title in capitals, Nyota Yoruba
+  ("Gbogbo ènìyàn ni a bí ní òmìnira; iyì àti ẹ̀tọ́ kọ̀ọ̀kan sì dọ́gba…"). Lines run round the chest, down the spine,
+  along the forearms and upper arms, round the shins and across the headband, are woven into the skirt hem, and ring
+  the ground under each guard. Only the strokes show.
+- **Spark-wire light:** the strokes burn like a sparking wire (the Doctor Strange spell look, and the old LootLine's
+  sparking glyphs): current runs along them, bright segments sputter, the light flickers like a flame, and small
+  sparks shed off the guard, fly out, fall and cool from dark yellow to red.
+
 ## How it is built (and why it stays light)
 
 - **One body for all five:** the Stichless Mannequin (arvelmay, CC BY 4.0), the old game's mannequin operator and the
@@ -44,7 +69,7 @@ mannequin model operator for all guard body structure".
 ### 1. Askari — Òṣùpá, the Moon-Leopard Sentinel (pawn)
 
 - **Theme:** Moon and shadow; the leopard spirit of the Ekpe societies, who wrote in Nsibidi.
-- **Palette:** Moon Silver & Obsidian — `#b9d4ff` glow, `#eef4ff` highlight, obsidian `#06070b` → `#323a4c`.
+- **Palette:** Dark Blue & Dark Yellow — blue-black obsidian `#03050c` → `#16224c`, a dark-yellow leopard-hide wrap; flame light.
 - **Physique & rigging polish:** lean and coiled, a sprinter's legs and a spearman's shoulders; weight carried low on
   the balls of the feet. Skin of polished volcanic obsidian, black glass that throws a silver line of moonlight along
   every muscle edge; leopard rosettes sit under the surface like frost. Rig target (model upgrade): a spine-wave layer
@@ -64,8 +89,8 @@ mannequin model operator for all guard body structure".
 ### 2. Nyati — Ṣàngó's Thunder Buffalo (knight)
 
 - **Theme:** Lightning and storm; Ṣàngó, the Yoruba orisha of thunder, whose colours are red and white.
-- **Palette:** Thunder Red & White-hot — `#ff3a26` glow, `#fff0dc` white-hot, storm basalt `#0d0a0b` → `#3c2c2c`;
-  bone-white cloth over it.
+- **Palette:** Red & Dark Yellow — storm-dark skin `#0a0707` → `#2b1a17` with smouldering red veins, a red and dark-yellow
+  striped wrap; flame light.
 - **Physique & rigging polish:** a bull's neck and a sprinter's hamstrings, built to land from a leap and go again.
   Storm-charred basalt split by branching veins of red lightning that flicker on the storm's irregular rhythm, never a
   steady beat. Rig target: weighted landings with a two-frame squash on the knees, the twin shotels on IK so they lead
@@ -84,7 +109,8 @@ mannequin model operator for all guard body structure".
 
 - **Theme:** Water and serpent; Aido-Hwedo, the Fon rainbow serpent who holds up the world, and the healing waters of
   Mami Wata.
-- **Palette:** Lagoon Teal & Pearl — `#25f0da` glow, `#effffb` pearl, living water `#021817` → `#0f5f59`.
+- **Palette:** Dark Blue (indigo) & Dark Yellow — indigo skin `#050a1c` → `#1c2d64` with a wet sheen, an indigo adire wrap;
+  flame light; dark-blue water effects.
 - **Physique & rigging polish:** long-limbed and calm, a priest's stillness; one hand always raised to the tide. Skin of
   living water: deep teal with caustic light running over it as if he stood under a lagoon's surface; serpent scales on
   the forearms. Rig target: cloth simulation on the wrap so it moves like it is under water.
@@ -101,7 +127,8 @@ mannequin model operator for all guard body structure".
 ### 4. Ngome — the Granite King of the Great Walls (rook)
 
 - **Theme:** Earth and stone; the dry-stone walls and soapstone birds of Great Zimbabwe.
-- **Palette:** Malachite & Granite — `#38ff86` glow, `#c4ffd8` highlight, granite `#3a3734` → `#938d84`.
+- **Palette:** Dark Yellow & Red — laterite and ochre stone `#2e1408` → `#6e4a16` with dark cracks and an ember inside, a red
+  and dark-yellow kente wrap; flame light.
 - **Physique & rigging polish:** the broadest of them: a wall of a man, planted wide, who never takes a step back.
   Speckled granite skin carved through with glowing malachite veins and green-lit cracks; his painted wooden shield and
   stone axe are heavy enough to shake the ground. Rig target: seismic idle (micro-tremor on the root), knock-back
@@ -119,7 +146,7 @@ mannequin model operator for all guard body structure".
 ### 5. Nyota — Ìràwọ̀, the Sun-Crowned (queen)
 
 - **Theme:** Fire and sun. Nyota means "star" in Swahili; Ìràwọ̀ means "star" in Yoruba.
-- **Palette:** Solar Gold & Ivory — `#ffbd30` glow, `#fff3d2` ivory, gold-infused skin `#7a4e10` → `#ffd879`.
+- **Palette:** Dark Yellow & Red — dark gold skin `#3e2806` → `#9a7012`, a red robe with dark-yellow borders; flame light.
 - **Physique & rigging polish:** the tallest, standing like a crowned ruler; skin cast in living gold, ivory cloth,
   solar glyph tattoos on the arms and chest that never stop glowing; a gold mask over the face. Rig target: a slow,
   regal walk; the spear held like a sceptre.

@@ -127,6 +127,11 @@ guard's body; and the High-Contrast Painted Surfaces on every model. Code: `src/
   knot, unlocked by the 7th knot). Health = 80 + 50 × Endurance, damage = 10 + 8 × Strength, sight = 10 + 4 × Vigilance m,
   Stealth lowers how readily the Eleni pick them. Chess moves on a 2.6 m tile: see `src/game/guards.ts` and the
   Mythic Profiles in `docs/specs/mythic_guards.md`.
+- **Owner's notes, round 2 (15 Dec):** only dark yellow, red and dark blue; far less light and effect; the glyph light
+  like faked flames sparking like a wire (Doctor Strange, the old LootLine); more glyphs on each guard, real readings
+  on a transparent ground. Done: real UDHR Article 1 texts in Tifinagh, Vai, Adlam and Yoruba (tools/inscriptions.mjs,
+  public/assets/ui/inscriptions.png) burn in lines on each guard and ring the ground under them; sparks shed and fall.
+  Details in docs/specs/mythic_guards.md.
 - **Mythic look:** each guard is the mannequin (Stichless Mannequin, CC BY 4.0, the Eleni's rig) dressed as an African
   warrior in the shader (wrap skirt in its own cloth, belt, crossed straps, bead collar, armbands, ankle beads, headband,
   glowing eyes), with its own element skin, palette, glyph light, aura, trails, kill and spawn effects and a Mythic Burst
