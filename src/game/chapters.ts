@@ -138,11 +138,14 @@ export function createChapters() {
   const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   const esc = (s: string) => s.replace(/[<>&]/g, (m) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;" }[m]!));
 
+  let cur = { title: "", goal: "", hint: "" };
   const api = {
     get progress() { return progress; },
     get chapter() { return ch; },
     get step() { return step; },
     get active() { return !!ch && !cleared; },
+    /** The step in play, in words (the Field Manual, the pause menu, Griot on the command wheel). */
+    now(): { title: string; goal: string; hint: string } | null { return ch && !cleared ? cur : null; },
     /** Start a chapter's run (the game has reset the village). */
     start(id: ChapterId) {
       ch = CHAPTERS[id - 1]; step = 0; stepT = 0; cleared = false; lastCard = lastHint = "";
@@ -166,6 +169,7 @@ export function createChapters() {
       card.classList.toggle("done", flash > 0);
       card.style.opacity = "1";
       const h = cleared ? "" : s.hint(ctx);
+      cur = { title: `Chapter ${ch.numeral} · ${ch.title} · ${s.name}`, goal: s.goal(ctx), hint: h };
       if (h !== lastHint) { hint.textContent = h; lastHint = h; }
       hint.style.opacity = h ? "1" : "0";
       return ev;

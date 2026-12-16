@@ -3,12 +3,12 @@
 // buttons read as "Mouse0" (left: shoot) and "Mouse2" (right: aim). Mouse look uses pointer lock, or a drag when the
 // browser refuses the lock.
 export type Action = "forward" | "back" | "left" | "right" | "sprint" | "jump" | "crouch" | "roll" | "view"
-  | "interact" | "repair" | "melee" | "reload" | "shoot" | "aim" | "summon" | "sabotage" | "threat" | "topdown";
+  | "interact" | "repair" | "melee" | "reload" | "shoot" | "aim" | "summon" | "sabotage" | "threat" | "topdown" | "wheel";
 
 export const DEFAULT_BINDS: Record<Action, string> = {
   forward: "KeyW", back: "KeyS", left: "KeyA", right: "KeyD", sprint: "ShiftLeft", jump: "Space", crouch: "KeyC",
   roll: "AltLeft", view: "KeyV", interact: "KeyE", repair: "KeyR", melee: "KeyF", reload: "KeyR", shoot: "Mouse0", aim: "Mouse2",
-  summon: "KeyQ", sabotage: "KeyX", threat: "KeyT", topdown: "Tab",
+  summon: "KeyQ", sabotage: "KeyX", threat: "KeyT", topdown: "KeyM", wheel: "Tab",
 };
 
 export const ACTION_LABELS: Record<Action, string> = {
@@ -16,7 +16,8 @@ export const ACTION_LABELS: Record<Action, string> = {
   crouch: "Crouch · hold: prone · sprinting: slide", roll: "Dodge roll", view: "First / third person",
   interact: "Drag Line (hold) · Tie Knot", repair: "Repair Line", melee: "Dagger strike", reload: "Reload (when no cut is near)",
   shoot: "Shoot", aim: "Aim",
-  summon: "Summon a guard at a knot", sabotage: "Sabotage an obelisk (hold)", threat: "Threat Sense", topdown: "Top-down view (hold)",
+  summon: "Summon a guard at a knot", sabotage: "Sabotage an obelisk (hold)", threat: "Threat Sense", topdown: "Overview of the village (hold)",
+  wheel: "Command wheel (hold, aim with the mouse, release)",
 };
 
 /** A readable name for a key code. */

@@ -286,6 +286,7 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
     bolts.push({ kind: g.kind, mesh, pos: from.clone(), vel: to.sub(from).normalize().multiplyScalar(speed), target: e, life: 2.5, dmg: dmgOf(g.kind), t: 0 });
   };
 
+  const previews = new Map<GuardKind, { root: THREE.Group; mixer: THREE.AnimationMixer }>();
   const live = (e: Eleni | null) => !!e && e.state !== "dead" && e.state !== "rise";
   const flat = (a: THREE.Vector3, b: THREE.Vector3) => Math.hypot(a.x - b.x, a.z - b.z);
   const tmp = new THREE.Vector3();
@@ -337,6 +338,24 @@ export async function createGuards(renderer: THREE.WebGLRenderer, scene: THREE.S
       aura.off(g.slot); discs.off(g.slot); slots[g.slot] = null;
       list.splice(list.indexOf(g), 1);
       pool[g.kind].push({ root: g.root, mixer: g.mixer, u: g.u, lods: g.lods, tip: g.tip, gripR: g.gripR, gripL: g.gripL });
+    },
+    /**
+     * The guard carousel's turntable (Phase 4): a body of this kind of its own, at rest and idling, for a preview scene.
+     * Built once per kind and kept (the first comes from the pool's spare when there is one).
+     */
+    async preview(kind: GuardKind): Promise<{ root: THREE.Group; mixer: THREE.AnimationMixer }> {
+      const have = previews.get(kind); if (have) return have;
+      const b = await build(kind);
+      b.u.uDissolve.value = 0; b.u.uVeil.value = 0;
+      b.root.visible = true; b.root.position.set(0, 0, 0); b.root.rotation.set(0, 0, 0);
+      const name = clips.has(STANCE[kind]) ? STANCE[kind] : `rest_${kind}`;
+      const clip = clips.get(name) ?? clips.get("Idle_Loop")!;
+      b.mixer.clipAction(clip).play();
+      // The finest level of detail up close.
+      b.lods.forEach((m, i) => { m.visible = i === 0; });
+      const pv = { root: b.root, mixer: b.mixer };
+      previews.set(kind, pv);
+      return pv;
     },
     /** Boot warm-up: one pooled body of each kind and a bolt of each kind (added to the scene only while compiling). */
     warmSet(): THREE.Object3D[] {

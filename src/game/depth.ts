@@ -74,7 +74,7 @@ export async function createDepth(c: DepthCtx) {
   const st = {
     lastKnot: 0, ties: 0, nyota: false, weakT: 0, starving: 0, warned: false, starved: false, scorchT: 20,
     watchCd: 50, thiefCd: 95, everSealed: false, cutsT: 0, stumbleT: 4, guardsSet: 0, kinds: new Set<GuardKind>(),
-    cards: null as null | { kind: "guard" | "lesson"; n: number; house?: House; pick(i: number): void; t: number },
+    cards: null as null | { kind: "guard" | "lesson"; n: number; house?: House | null; pick(i: number): void; t: number; at?: number; paint?: () => void },
     lessonsDue: 0, taken: new Set<string>(), knotting: null as null | { h: House; t: number; cost: number },
     sabHold: 0, later: [] as Array<{ t: number; fn: () => void }>, mods: { ...BASE } as Mods, eyeT: new Map<number, number>(),
     healT: 25, baseDensity: -1, baseVig: -1, firstTieSaid: false, baseAway: null as THREE.Color | null, baseSat: -1,
@@ -124,7 +124,7 @@ export async function createDepth(c: DepthCtx) {
     }
   };
 
-  const closeCards = () => { st.cards = null; hud.cards(null); };
+  const closeCards = () => { st.cards = null; hud.cards(null); hud.carousel(null); };
 
   const openLessons = () => {
     const pool = LESSONS.filter((l) => !st.taken.has(l.id));
@@ -140,12 +140,28 @@ export async function createDepth(c: DepthCtx) {
     hud.cards("A Mother's Lesson", "Valin's voice, remembered at the knot. Choose one.", pick.map((l) => ({ name: l.name, tag: "Lesson", text: l.text, color: "#ffcf7a" })), "Press 1, 2 or 3", choose);
   };
 
-  const openGuards = (h: House) => {
-    const kQ = keyName(c.settings.binds.summon);
-    const can = (k: GuardKind) => run.thread >= GUARDS[k].cost && guards.canSummon(k) && (k !== "nyota" || (st.nyota && h.type === "royal"));
-    const why = (k: GuardKind) => k === "nyota" && !st.nyota ? " Unlocks at your 7th knot." : k === "nyota" && h.type !== "royal" ? " Only at a Royal knot." : k === "nyota" && guards.nyotaUsed ? " Once a run." : "";
+  /**
+   * The guard carousel (owner, Phase 4: "Q summon was inactive and unclear … a carousel showing each guard's look,
+   * animation, strength and abilities"). [Q] anywhere opens it; at a tied knot without a guard it can set one, elsewhere
+   * it shows the roster and says where to go. Each locked guard says why, in words.
+   */
+  const openGuards = (h: House | null) => {
+    const kQ = keyName(c.settings.binds.summon), kE = keyName(c.settings.binds.interact);
+    const why = (k: GuardKind): string => {
+      if (k === "nyota" && guards.nyotaUsed) return "Nyota comes once a run, and she has come.";
+      if (k === "nyota" && !st.nyota) return "Nyota answers only after your 7th knot.";
+      if (!guards.canSummon(k)) return `${GUARDS[k].name} can stand at ${GUARDS[k].limit} knot${GUARDS[k].limit > 1 ? "s" : ""} at once, and that many stand now.`;
+      if (run.thread < GUARDS[k].cost) return `Needs ✦${GUARDS[k].cost} Thread; you have ✦${run.thread}. Fallen Eleni drop Thread and it runs along the lit Line to you.`;
+      if (!h) {
+        const near = houses.list.filter((q) => houses.up(q) && !guardUp(q)).sort((a, b) => flat(a.spot, c.pos) - flat(b.spot, c.pos))[0];
+        return near ? `Stand by a tied knot to set a guard. Nearest free knot: ${near.name}, ${Math.round(flat(near.spot, c.pos))} m.` : "Tie a knot first: a guard stands at a knot (its fire-lamp).";
+      }
+      if (k === "nyota" && h.type !== "royal") return "Nyota stands only at a Royal knot.";
+      return "";
+    };
+    const can = (k: GuardKind) => !why(k);
     const choose = (i: number) => {
-      const k = KINDS[i]; if (!k) return;
+      const k = KINDS[i]; if (!k || !h) { audio.dry(); return; }
       if (!can(k)) { audio.dry(); return; }
       const g = guards.summon(k, h.id, h.spot, h.face);
       if (!g) { audio.dry(); return; }
@@ -167,12 +183,24 @@ export async function createDepth(c: DepthCtx) {
       for (const e of eleni.list) if (e.house === h.id && e.mode === "watch") e.mode = "siege"; // the watchers turn on the guard
       closeCards();
     };
-    st.cards = { kind: "guard", n: 5, house: h, pick: choose, t: 0 };
-    hud.cards(`Set a guard at ${h.name}`, `✦ ${run.thread} Thread · one guard per knot · a knot breaks only after its guard falls`,
-      KINDS.map((k) => ({ name: `${GUARDS[k].name} · ${GUARDS[k].chess}`, tag: MYTHIC[k].title,
-        stats: [["Strength", GUARDS[k].str], ["Stealth", GUARDS[k].stl], ["Endurance", GUARDS[k].end], ["Vigilance", GUARDS[k].vig]] as Array<[string, number]>,
-        text: GUARDS[k].move + why(k), cost: `✦ ${GUARDS[k].cost}`, color: MYTHIC[k].ui, off: !can(k) })),
-      `Press 1–5 · ${kQ} closes`, choose);
+    const prev = st.cards?.kind === "guard" ? st.cards.at ?? 0 : 0;
+    const cards: NonNullable<typeof st.cards> = { kind: "guard", n: 5, house: h, pick: choose, t: 0, at: prev };
+    const paint = () => {
+      hud.carousel({
+        title: h ? `Set a guard at ${h.name}` : "The guards", at: cards.at ?? 0,
+        sub: `✦ ${run.thread} Thread · one guard per knot · a knot breaks only after its guard falls`,
+        items: KINDS.map((k) => ({ name: GUARDS[k].name, tag: `${MYTHIC[k].title} · moves as the ${GUARDS[k].chess}`,
+          stats: [["Strength", GUARDS[k].str], ["Stealth", GUARDS[k].stl], ["Endurance", GUARDS[k].end], ["Vigilance", GUARDS[k].vig]] as Array<[string, number]>,
+          text: GUARDS[k].move, cost: `✦ ${GUARDS[k].cost} Thread`, color: MYTHIC[k].ui, why: why(k) || undefined, go: h ? `[${kE}] Set ${GUARDS[k].name} here` : `Find a tied knot` })),
+        foot: `[←] [→] browse · [${kE}] or [1]–[5] set · [${kQ}] closes`,
+        onGo: () => choose(cards.at ?? 0),
+        onMove: (n, to) => { cards.at = to ?? ((cards.at ?? 0) + n + 5) % 5; audio.ui(); paint(); },
+      });
+    };
+    cards.paint = paint;
+    st.cards = cards;
+    hud.cards(null);
+    paint();
   };
 
   const finishKnot = (h: House, cost: number) => {
@@ -229,6 +257,14 @@ export async function createDepth(c: DepthCtx) {
   const api = {
     houses, guards, obelisks, threat, fx,
     get mods(): Mods { return st.mods; },
+    /** The Mother's Lessons Ajire carries this run. */
+    lessonsTaken: () => LESSONS.filter((l) => st.taken.has(l.id)).map((l) => ({ name: l.name, text: l.text })),
+    /** The guard the carousel shows (for its turntable), or null when it is closed. */
+    get carouselKind(): GuardKind | null { return st.cards?.kind === "guard" ? KINDS[st.cards.at ?? 0] : null; },
+    /** A picker or the carousel is open (movement keys browse it instead of walking). */
+    get cardsOpen() { return !!st.cards; },
+    /** Open the guard carousel from the command wheel (at the knot Ajire stands by, if any). */
+    browseGuards() { const h = houses.near(c.pos); openGuards(h && houses.up(h) && !guardUp(h) ? h : null); },
     /** Slow time while a picker is open (it never fully pauses). */
     get timeScale() { return st.cards ? 0.3 : 1; },
     get topK() { return top.k; },
@@ -260,8 +296,16 @@ export async function createDepth(c: DepthCtx) {
       // ---- pickers ----
       if (st.cards) {
         st.cards.t += dt;
-        for (let i = 0; i < st.cards.n; i++) if (input.pressed(`Digit${i + 1}`)) { st.cards?.pick(i); break; }
-        if (st.cards?.kind === "guard" && (input.hit("summon") || flat(pos, st.cards.house!.spot) > 5)) closeCards();
+        for (let i = 0; i < st.cards.n; i++) if (input.pressed(`Digit${i + 1}`)) { if (st.cards.kind === "guard") st.cards.at = i; st.cards?.pick(i); break; }
+        const gc = st.cards?.kind === "guard" ? st.cards : null;
+        if (gc) {
+          const step = (input.pressed("ArrowRight") || input.pressed("KeyD") ? 1 : 0) - (input.pressed("ArrowLeft") || input.pressed("KeyA") ? 1 : 0);
+          if (step) { gc.at = ((gc.at ?? 0) + step + 5) % 5; audio.ui(); gc.paint?.(); }
+          if (input.hit("interact") || input.pressed("Enter")) { usedE = true; gc.pick(gc.at ?? 0); }
+          // The Thread count and limits change while it is open: repaint now and then.
+          else if (Math.floor(gc.t * 2) !== Math.floor((gc.t - dt) * 2)) gc.paint?.();
+        }
+        if (st.cards?.kind === "guard" && (input.hit("summon") || (st.cards.house && flat(pos, st.cards.house.spot) > 5))) closeCards();
         if (st.cards?.kind === "lesson" && st.cards.t > 4) st.cards.pick(0); // 4 slowed seconds (~13 s real): the first is taken
       } else if (st.lessonsDue > 0 && !st.knotting) openLessons();
       // ---- tying a knot ----
@@ -282,10 +326,12 @@ export async function createDepth(c: DepthCtx) {
           }
         } else if (h.state === "open" && !L.litAround(h.s)) prompts.push(["…", "The Line must reach this door"]);
         if (houses.up(h) && !guardUp(h)) {
-          prompts.push([kQ, "Summon Guard"]);
+          prompts.push([kQ, "Summon Guard · choose who stands here"]);
           if (input.hit("summon")) openGuards(h);
         }
       }
+      // [Q] anywhere else: the roster, with where to go.
+      if (!st.cards && !busy && input.hit("summon")) openGuards(null);
       // ---- Sabotage ----
       const ob = !busy && !st.cards ? obelisks.near(pos) : null;
       if (ob && ob.active) {

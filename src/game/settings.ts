@@ -36,6 +36,8 @@ export function loadSettings(): Settings {
     // ?q=low|medium|high pins the quality tier for a test or a benchmark (not saved).
     const q = new URLSearchParams(location.search).get("q");
     const pin = q === "low" || q === "medium" || q === "high" ? { quality: q as Quality } : {};
+    // Phase 4: Tab became the command wheel; the overview moved to M.
+    if (s.binds?.topdown === "Tab") s.binds.topdown = "KeyM";
     return { ...DEFAULTS, ...(lens.hfov ? { hfov: lens.hfov } : {}), ...s, ...pin, binds: { ...DEFAULT_BINDS, ...(s.binds ?? {}) } };
   } catch { return { ...DEFAULTS, binds: { ...DEFAULT_BINDS } }; }
 }

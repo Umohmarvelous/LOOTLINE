@@ -34,7 +34,9 @@ import { glyphArrow } from "../fx/glyphs";
 import { createAudio } from "./audio";
 import { keyName, type Action } from "./input";
 import { createChapters, CHAPTERS, type ChapterId } from "./chapters";
-import { createTips } from "./tips";
+import { createTips, TIPS } from "./tips";
+import { createWheel, type WheelItem } from "./wheel";
+import { MYTHIC, KINDS } from "../fx/mythic";
 import { createMothers } from "./mothers";
 import credits from "../../CREDITS.md?raw";
 
@@ -55,8 +57,16 @@ export async function start(p: URLSearchParams): Promise<void> {
   // Chapters and tip cards (Phase 4; docs/specs/chapters.md): made before the screens, which list the chapters.
   const chapters = createChapters();
   const tips = createTips();
+  const wheel = createWheel();
+  let overviewT = 0, wheelSaid = 0, releaseKey: string | null = null;
   const screens = createScreens({ input, settings, profile, credits: credits.replace(/[#*|`]/g, "").replace(/\n{3,}/g, "\n\n"), onSettings: (s) => applySettings(s), click: () => audio.ui(),
-    chapters: () => chapters.cards(), lastChapter: () => chapters.progress.last });
+    chapters: () => chapters.cards(), lastChapter: () => chapters.progress.last,
+    manual: () => ({
+      now: chapters.now(),
+      tips: Object.values(TIPS).map((t) => ({ icon: t.icon, title: t.title, body: t.body(K) })),
+      guards: KINDS.map((k) => ({ name: `${GUARDS[k].name} · the ${GUARDS[k].chess}`, tag: MYTHIC[k].title, cost: GUARDS[k].cost, text: GUARDS[k].move })),
+      lessons: depth.lessonsTaken(),
+    }) });
   const K = (a: Action) => keyName(settings.binds[a]);
 
   // ---- boot: an honest bar over every file the loaders fetch ----
@@ -555,13 +565,72 @@ export async function start(p: URLSearchParams): Promise<void> {
     player.root.visible = !ctl.firstPerson;
   };
 
+  // ---- the command wheel (Phase 4) ----
+  const STILL = { move: () => ({ x: 0, y: 0 }), down: () => false, hit: () => false };
+  const wheelItems = (): WheelItem[] => [
+    { id: "guards", icon: "♜", label: "Guards", sub: "See the five guards, what each does and what it costs. At a tied knot, set one.", key: K("summon") },
+    { id: "threat", icon: "◎", label: "Threat Sense", sub: "Red lanes on the ground: where the Eleni will go next.", key: K("threat") },
+    { id: "overview", icon: "⌖", label: "Overview", sub: "Rise above the village for six seconds: every knot, cut and Eleni.", key: K("topdown") },
+    { id: "griot", icon: "❧", label: "Ask Griot", sub: "What to do now, in her words." },
+    { id: "manual", icon: "▤", label: "Field Manual", sub: "Every rule, key and guard, and the tip cards again." },
+    { id: "lessons", icon: "✧", label: "Lessons", sub: "The Mother's Lessons you carry this run." },
+  ];
+  const doWheel = (it: WheelItem | null) => {
+    if (!it) return;
+    audio.ui();
+    if (it.id === "guards") depth.browseGuards();
+    else if (it.id === "threat") { input.set(settings.binds.threat, true); releaseKey = settings.binds.threat; }
+    else if (it.id === "overview") overviewT = 6;
+    else if (it.id === "griot") {
+      const n = chapters.now();
+      const o = line.objective(pos);
+      const text = n ? `${n.goal}. ${n.hint.replace(/\[|\]/g, "")}` : o.kind === "stretch" ? "Find the tangled Line by its gold scar. Hold E to drag it home." : o.kind === "wound" ? "The Line is cut. Stand by the dark break and press R to mend it." : "The Line runs whole. Carry it to the Deep Well.";
+      say(`wheel-griot-${wheelSaid++}`, text);
+    } else if (it.id === "manual" || it.id === "lessons") { pause(); screens.manual(it.id === "lessons" ? "lessons" : "play"); }
+  };
+  // The guard carousel's turntable: the shown guard, alive, drawn into the card's frame after the frame itself.
+  const pv = { scene: new THREE.Scene(), cam: new THREE.PerspectiveCamera(28, 1, 0.1, 40), kind: null as GuardKind | null, body: null as { root: THREE.Object3D; mixer: THREE.AnimationMixer } | null, spin: 0.6 };
+  {
+    // Its own backdrop: the panel is open there, so the clear colour (inside the scissor) is the card's background.
+    pv.scene.background = new THREE.Color("#140d09");
+    pv.scene.add(new THREE.HemisphereLight("#fff0dc", "#3a2a20", 1.5));
+    const key = new THREE.DirectionalLight("#ffe2b8", 2.6); key.position.set(2.5, 4, 3); pv.scene.add(key);
+    const rim = new THREE.DirectionalLight("#9ab8ff", 1.4); rim.position.set(-3, 2.5, -3); pv.scene.add(rim);
+    pv.cam.position.set(0, 1.15, 5.2); pv.cam.lookAt(0, 1.0, 0);
+  }
+  const vsz = new THREE.Vector2();
+  let pvErr = "";
+  const drawPreview = (dt: number) => {
+    const k = depth.carouselKind, r = k ? hud.carouselView() : null;
+    if (!k || !r || r.width < 8) return;
+    if (pv.kind !== k) {
+      pv.kind = k; if (pv.body) pv.scene.remove(pv.body.root); pv.body = null;
+      void depth.guards.preview(k).then((b) => { if (pv.kind === k) { pv.body = b; pv.scene.add(b.root); } }).catch((e) => { pvErr = String(e); console.warn("guard preview", e); });
+    }
+    if (!pv.body) return;
+    pv.spin += dt * 0.45; pv.body.root.rotation.y = pv.spin; pv.body.mixer.update(dt);
+    pv.cam.aspect = r.width / r.height; pv.cam.updateProjectionMatrix();
+    renderer.getSize(vsz);
+    const ac = renderer.autoClear;
+    renderer.setRenderTarget(null);
+    renderer.setScissorTest(true); renderer.setScissor(r.left, vsz.y - r.bottom, r.width, r.height); renderer.setViewport(r.left, vsz.y - r.bottom, r.width, r.height);
+    renderer.autoClear = true; renderer.render(pv.scene, pv.cam); // clears (colour and depth) only inside the scissor
+    renderer.autoClear = ac; renderer.setScissorTest(false); renderer.setViewport(0, 0, vsz.x, vsz.y);
+  };
+
   // ---- the play frame ----
   let pose = ctl.update({ move: () => ({ x: 0, y: 0 }), down: () => false, hit: () => false }, 0);
   const update = (dt: number) => {
     run.t += dt; run.sinceShot += dt; run.fireCd -= dt; run.shake = Math.max(0, run.shake - dt * 3);
     const { dx, dy } = input.takeLook();
     const sens = SENS * settings.sens * (1 - aimK * 0.35);
-    ctl.aim(dx, dy * (settings.invertY ? -1 : 1), sens);
+    // The command wheel: held [Tab] opens it (time at a quarter), the mouse leans toward a wedge, release does it.
+    if (releaseKey) { input.set(releaseKey, false); releaseKey = null; }
+    if (!wheel.open && input.down("wheel") && !depth.cardsOpen && !tips.open) { wheel.show(wheelItems()); audio.ui(); }
+    else if (wheel.open && !input.down("wheel")) doWheel(wheel.close());
+    if (wheel.open) wheel.look(dx, dy);
+    else ctl.aim(dx, dy * (settings.invertY ? -1 : 1), sens);
+    overviewT = Math.max(0, overviewT - dt);
     refreshNear();
     let busy = player.action === "repair" || player.action === "drag" || player.action === "knot" || player.action === "dead";
     const aiming = input.down("aim") && !busy && player.action !== "melee";
@@ -570,11 +639,12 @@ export async function start(p: URLSearchParams): Promise<void> {
     ctl.ads = aimK;
     ctl.free = !busy;
     ctl.speedK = (player.action === "melee" ? 0.5 : 1) * depth.power().speed;
-    pose = ctl.update(input, dt);
+    // While the wheel or a guard card is open, the movement keys browse it instead of walking.
+    pose = ctl.update(wheel.open || depth.cardsOpen ? STILL : input, dt);
     if (pose.roll >= 0 && pose.roll < 0.1 && player.action !== "roll") { player.act("roll"); audio.swish(); }
 
     // Shoot / reload / melee.
-    if (input.down("shoot") && !busy && player.action !== "melee" && player.action !== "roll" && run.reloadT < 0 && run.fireCd <= 0 && state === "play") {
+    if (input.down("shoot") && !busy && !wheel.open && !depth.cardsOpen && player.action !== "melee" && player.action !== "roll" && run.reloadT < 0 && run.fireCd <= 0 && state === "play") {
       if (run.mag > 0) fire(); else { audio.dry(); run.fireCd = 0.3; startReload(); }
     }
     if (run.reloadT >= 0) { run.reloadT += dt; if (run.reloadT > 1.35 * depth.mods.reload) { const n = Math.min(MAG - run.mag, run.reserve); run.mag += n; run.reserve -= n; run.reloadT = -1; } }
@@ -738,6 +808,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     // Tips the first time a thing matters.
     if (run.bound === 0 && line.stretchNear(pos)) tip("line");
     if (run.thread > 0) tip("thread");
+    if (run.t > 70) tip("wheel");
     if (eleni.list.some((e) => e.state !== "dead" && e.pos.distanceTo(pos) < 26)) tip("shoot");
     if (run.firstCut) tip("repair");
     if (run.t > 1.5) say("start");
@@ -762,7 +833,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     lens.setAim(aiming); lens.setSprint(pose.sprint);
     lens.update(dt);
     placeCamera(dt);
-    if (depth.camera(dt, input.down("topdown") && state === "play")) player.root.visible = true;
+    if (depth.camera(dt, (input.down("topdown") || overviewT > 0) && state === "play")) player.root.visible = true;
     // Music: the explore playlist throughout play (owner, Phase 4: the heavy-drum battle track is suspended).
     audio.music("explore");
   };
@@ -852,7 +923,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     fps += (1000 / Math.max(now - prevFrame, 1) - fps) * 0.05; // real frame rate (dt itself is clamped)
     prevFrame = now;
     const t = (now - t0) / 1000;
-    if (state === "play") { update(dt * depth.timeScale); hudFrame(dt); sayTick(dt); }
+    if (state === "play") { update(dt * depth.timeScale * (wheel.open ? 0.25 : 1)); hudFrame(dt); sayTick(dt); }
     else if (state === "film" && film) {
       if (film.update(dt) === "cut") {
         try { localStorage.setItem(FILM_SEEN, "1"); } catch { /* private mode */ }
@@ -879,6 +950,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     world.update(t);
     renderer.info.reset();
     world.render(t);
+    if (state === "play") drawPreview(dt);
   };
   const capture = p.has("step"); // tests step frames by hand (window.__game.frame)
   // Crash-proof loop (Phase 4, owner: "sometimes it just crashes and stop playing"): three asks the browser for the
@@ -930,6 +1002,17 @@ export async function start(p: URLSearchParams): Promise<void> {
     for (const o of unculled) o.frustumCulled = true;
     for (const o of set) { world.scene.remove(o); o.visible = false; }
     world.render(0);
+    // The guard carousel's turntable draws straight to the canvas (another output than the post chain's target): its
+    // five bodies are built and drawn once here, in a 1-pixel scissor, so opening it never compiles anything.
+    try {
+      const bodies = await Promise.all(KINDS.map((k) => depth.guards.preview(k)));
+      bodies.forEach((b, i) => { b.root.position.x = (i - 2) * 1.2; pv.scene.add(b.root); });
+      await renderer.compileAsync(pv.scene, pv.cam);
+      renderer.setScissorTest(true); renderer.setScissor(0, 0, 1, 1); renderer.setViewport(0, 0, 1, 1);
+      renderer.render(pv.scene, pv.cam);
+      renderer.setScissorTest(false); renderer.getSize(vsz); renderer.setViewport(0, 0, vsz.x, vsz.y);
+      bodies.forEach((b) => { pv.scene.remove(b.root); b.root.position.set(0, 0, 0); });
+    } catch (e) { console.warn("warm-up turntable", e); }
   }
 
   // ---- boot done: wait for the click (starts the sound), then the menu ----
@@ -945,6 +1028,8 @@ export async function start(p: URLSearchParams): Promise<void> {
 
   // Test hook (headless checks drive keys and read the run).
   (window as unknown as { __game: unknown }).__game = {
+    /** Test hook: the guard carousel's turntable state. */
+    preview: () => ({ kind: pv.kind, body: !!pv.body, car: depth.carouselKind, rect: hud.carouselView()?.toJSON() ?? null, err: pvErr }),
     input, play: () => { screens.menu(false); newRun(); play(); }, frame: (dt: number) => frame(dt),
     /** Chapters (tests): start chapter n (as from the menu); what the tracker shows. */
     chapter: (n: number) => { screens.menu(false); screens.setChapter(n); begin(); },

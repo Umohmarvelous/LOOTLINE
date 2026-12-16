@@ -101,6 +101,18 @@ h1.logo{font:700 clamp(46px,7.2vw,104px)/.95 var(--serif);letter-spacing:.08em;m
 .steps div{display:grid;grid-template-columns:54px 1fr;gap:12px;align-items:center;margin-bottom:14px;font-size:14px;line-height:1.45}
 .steps svg{width:54px;height:54px}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px;align-items:center}
+/* Field Manual (Phase 4): tabs over the rules, keys, guards and lessons; the goal now on top. */
+#s-howto .frame{width:min(980px,94vw)}
+.fm-now{margin-top:10px;padding:10px 14px;border-left:3px solid var(--g1);background:rgba(217,187,122,.08);font-size:14px;line-height:1.45}
+.fm-now b{display:block;font:700 13px var(--serif);letter-spacing:.14em;text-transform:uppercase;color:var(--g0)}
+.fm-tabs{display:flex;gap:6px;margin:14px 0 4px;flex-wrap:wrap}
+.fm-tabs button{padding:7px 14px;background:rgba(0,0,0,.3);border:1px solid rgba(140,108,54,.5);color:var(--dim);font:600 12px var(--serif);letter-spacing:.12em;text-transform:uppercase;cursor:pointer}
+.fm-tabs button.on{border-color:var(--g1);color:var(--g0);background:rgba(217,187,122,.12)}
+.fm-body{max-height:min(56vh,520px);overflow:auto;padding-right:6px}
+.fm-rule{display:grid;grid-template-columns:40px 1fr;gap:12px;align-items:start;padding:10px 0;border-bottom:1px solid rgba(140,108,54,.18);font-size:14px;line-height:1.45}
+.fm-rule i{font-style:normal;width:36px;height:36px;display:grid;place-items:center;border:1px solid rgba(140,108,54,.6);color:var(--g1);font-size:18px}
+.fm-rule b{display:block;font:700 13px var(--serif);letter-spacing:.12em;text-transform:uppercase;color:var(--g0);margin-bottom:2px}
+.fm-rule kbd{display:inline-block;min-width:18px;padding:0 5px;border:1px solid var(--g1);font:700 12px/18px var(--serif);text-align:center;color:var(--g0)}
 .credits{white-space:pre-wrap;font-size:13px;line-height:1.55;color:var(--dim)}
 /* pause / results */
 #s-pause .frame,#s-results .frame{width:min(520px,90vw);text-align:center}
@@ -120,7 +132,10 @@ const ICON = {
 };
 
 export interface ChapterCard { id: number; numeral: string; title: string; tagline: string; locked: boolean; best: { time: number; souls: number } | null }
-export function createScreens(o: { input: Input; settings: Settings; profile: Profile; credits: string; onSettings: (s: Settings) => void; click: () => void; chapters: () => ChapterCard[]; lastChapter: () => number }) {
+/** What the Field Manual shows of the run in progress (Phase 4). */
+export interface ManualInfo { now: { title: string; goal: string; hint: string } | null; tips: Array<{ icon: string; title: string; body: string }>; guards: Array<{ name: string; tag: string; cost: number; text: string }>; lessons: Array<{ name: string; text: string }> }
+
+export function createScreens(o: { input: Input; settings: Settings; profile: Profile; credits: string; onSettings: (s: Settings) => void; click: () => void; chapters: () => ChapterCard[]; lastChapter: () => number; manual: () => ManualInfo }) {
   const st = document.createElement("style"); st.textContent = CSS; document.head.appendChild(st);
   const root = document.createElement("div"); document.body.appendChild(root);
   const S = o.settings, P = o.profile;
@@ -179,8 +194,10 @@ export function createScreens(o: { input: Input; settings: Settings; profile: Pr
       <div class="stat"><span>Best Reclaim</span><b id="p-best"></b></div><div class="stat"><span>Echoes</span><b>—</b></div>
     </div></div>
     <div class="rule"></div><div style="font:600 13px var(--serif);letter-spacing:.14em;color:var(--g1)">ACHIEVEMENTS</div><div class="ach" id="p-ach"></div></div></div>
-  <div class="modal" id="s-howto"><div class="frame"><button class="x" data-close>✕</button><h2><span class="gem"></span>How to play</h2>
-    <div class="howto"><div class="steps">
+  <div class="modal" id="s-howto"><div class="frame"><button class="x" data-close>✕</button><h2><span class="gem"></span>Field Manual</h2>
+    <div id="fm-now"></div><div class="fm-tabs" id="fm-tabs"><button data-t="play" class="on">How to play</button><button data-t="rules">Every rule</button><button data-t="guards">Guards</button><button data-t="lessons">Lessons</button><button data-t="keys">Keys</button></div>
+    <div class="fm-body" id="fm-body"></div>
+    <div class="howto" id="fm-play"><div class="steps">
       <div>${ICON.drag}<span><b>Bind the Line.</b> The attack knocked Valin's rope off its path. Find each tangled stretch beside its gold scar and <b>hold E</b>: your mother's dagger binds it back and the glyphs relight.</span></div>
       <div>${ICON.shoot}<span><b>Cleanse.</b> The Eleni rise near the obelisks. Hunters chase you, Severers cut the rope, Whisperers throw violet orbs from cover. Shoot, strike with the dagger, roll.</span></div>
       <div>${ICON.mend}<span><b>Mend.</b> A cut rope goes dark. Stand by it and press <b>R</b>: Ajire kneels and knots it whole. Thread from fallen Eleni slides along a lit rope to your feet.</span></div>
@@ -190,9 +207,9 @@ export function createScreens(o: { input: Input; settings: Settings; profile: Pr
     <div class="tabs" id="t-tabs"><button data-t="g" class="on">Graphics</button><button data-t="c">Controls</button><button data-t="a">Audio</button><button data-t="x">Accessibility</button></div>
     <div id="t-body"></div></div></div>
   <div class="modal" id="s-credits"><div class="frame"><button class="x" data-close>✕</button><h2><span class="gem"></span>Credits</h2><div class="rule"></div><div class="credits" id="c-body"></div></div></div>
-  <div class="modal" id="s-pause"><div class="frame"><h2 style="justify-content:center"><span class="gem"></span>Paused<span class="gem"></span></h2>
+  <div class="modal" id="s-pause"><div class="frame"><h2 style="justify-content:center"><span class="gem"></span>Paused<span class="gem"></span></h2><div id="p-now"></div>
     <div class="stack"><button class="btn big" id="p-resume">Resume</button><button class="btn" id="p-settings">Settings</button>
-    <button class="btn" id="p-howto">How to play</button><button class="btn" id="p-restart">Restart</button><button class="btn" id="p-quit">Quit to menu</button></div></div></div>
+    <button class="btn" id="p-howto">Field Manual</button><button class="btn" id="p-restart">Restart</button><button class="btn" id="p-quit">Quit to menu</button></div></div></div>
   <div class="modal" id="s-results"><div class="frame"><h2 class="gold" id="r-title"></h2><div class="why" id="r-why"></div>
     <div id="r-stats"></div><div id="r-board"></div><div class="stack"><button class="btn big" id="r-again">Play again</button><button class="btn" id="r-menu">Menu</button></div></div></div>
   <div class="frame" id="err"><b>SOMETHING WENT WRONG</b><div id="err-t"></div></div>`;
@@ -250,7 +267,7 @@ export function createScreens(o: { input: Input; settings: Settings; profile: Pr
   $("m-loadout").addEventListener("click", () => { paintLoadout(); open("s-loadout"); });
   $("m-profile").addEventListener("click", () => { refreshProfile(); open("s-profile"); });
   $("m-prof").addEventListener("click", () => { refreshProfile(); open("s-profile"); });
-  $("m-howto").addEventListener("click", () => { paintKeys(); open("s-howto"); });
+  $("m-howto").addEventListener("click", () => { paintKeys("play"); open("s-howto"); });
   $("m-settings").addEventListener("click", () => { paintSettings(); open("s-settings"); });
   $("m-credits").addEventListener("click", () => open("s-credits"));
   $("c-body").textContent = o.credits;
@@ -269,11 +286,28 @@ export function createScreens(o: { input: Input; settings: Settings; profile: Pr
   root.querySelectorAll<HTMLElement>("#l-gun .card").forEach((c) => c.addEventListener("click", () => { S.gun = c.dataset.v as Settings["gun"]; commit(); paintLoadout(); o.click(); }));
 
   // ---- how to play ----
-  const paintKeys = () => {
+  let fmTab = "play";
+  const chips = (t: string) => t.replace(/\[([^\]]+)\]/g, "<kbd>$1</kbd>");
+  const paintKeys = (tab = fmTab) => {
+    fmTab = tab;
     const rows: Array<[string, string]> = (Object.keys(ACTION_LABELS) as Action[]).map((a) => [keyName(S.binds[a]), ACTION_LABELS[a]]);
     rows.push(["Mouse", "Look"], ["Esc", "Pause"]);
     $("h-keys").innerHTML = rows.map(([k, l]) => `<span class="kbd" style="cursor:default">${k}</span><span>${l}</span>`).join("");
+    const m = o.manual();
+    $("fm-now").innerHTML = m.now ? `<div class="fm-now"><b>${m.now.title}</b>${m.now.goal}${m.now.hint ? ` · ${chips(m.now.hint)}` : ""}</div>` : "";
+    root.querySelectorAll<HTMLElement>("#fm-tabs button").forEach((b) => b.classList.toggle("on", b.dataset.t === tab));
+    const play = $("fm-play"), body = $("fm-body");
+    play.style.display = tab === "play" || tab === "keys" ? "grid" : "none";
+    play.querySelector<HTMLElement>(".steps")!.style.display = tab === "keys" ? "none" : "";
+    $("h-keys").style.display = tab === "play" ? "none" : "";
+    play.style.gridTemplateColumns = tab === "play" || tab === "keys" ? "1fr" : "";
+    const rule = (i: string, t: string, b: string) => `<div class="fm-rule"><i>${i}</i><div><b>${t}</b>${chips(b)}</div></div>`;
+    body.innerHTML = tab === "rules" ? m.tips.map((t) => rule(t.icon, t.title, t.body)).join("")
+      : tab === "guards" ? m.guards.map((g) => rule("♜", `${g.name} · ✦${g.cost}`, `<span style="color:var(--dim)">${g.tag}</span><br>${g.text}`)).join("") + rule("Q", "Calling a guard", "Press [Q] anywhere to see them all. At a tied knot's fire-lamp, choose one with [←] [→] and set it with [E] or [1]–[5]. A knot breaks only after its guard falls.")
+      : tab === "lessons" ? (m.lessons.length ? m.lessons.map((l) => rule("✧", l.name, l.text)).join("") : rule("✧", "No Lessons yet", "Each knot you tie, and each mother you bring home, lets you choose one of Valin's Lessons. Those you carry are listed here."))
+      : "";
   };
+  root.querySelectorAll<HTMLElement>("#fm-tabs button").forEach((b) => b.addEventListener("click", () => { paintKeys(b.dataset.t!); o.click(); }));
 
   // ---- settings ----
   const commit = () => { saveSettings(S); o.onSettings(S); };
@@ -331,7 +365,7 @@ export function createScreens(o: { input: Input; settings: Settings; profile: Pr
   // ---- pause ----
   $("p-resume").addEventListener("click", () => cb.resume?.());
   $("p-settings").addEventListener("click", () => { paintSettings(); open("s-settings", "s-pause"); });
-  $("p-howto").addEventListener("click", () => { paintKeys(); open("s-howto", "s-pause"); });
+  $("p-howto").addEventListener("click", () => { paintKeys("play"); open("s-howto", "s-pause"); });
   $("p-restart").addEventListener("click", () => cb.restart?.());
   $("p-quit").addEventListener("click", () => cb.quit?.());
   $("r-again").addEventListener("click", () => cb.again?.());
@@ -359,7 +393,12 @@ export function createScreens(o: { input: Input; settings: Settings; profile: Pr
       return new Promise((r) => go.addEventListener("click", () => { show("s-boot", false); r(); }, { once: true }));
     },
     menu(on: boolean) { show("s-menu", on); if (on) { closeModals(); refreshProfile(); } },
-    pause(on: boolean) { closeModals(); show("s-pause", on); },
+    pause(on: boolean) {
+      closeModals(); show("s-pause", on);
+      if (on) { const n = o.manual().now; $("p-now").innerHTML = n ? `<div class="fm-now" style="text-align:left"><b>${n.title}</b>${n.goal}</div>` : ""; }
+    },
+    /** The Field Manual over the pause menu (the command wheel's Field Manual and Lessons). */
+    manual(tab = "play") { paintKeys(tab); open("s-howto", "s-pause"); },
     /** Is any screen or modal over the game? */
     open: () => !!root.querySelector(".modal.on, .scr.on"),
     results(r: RunResult) {

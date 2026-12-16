@@ -152,7 +152,8 @@ function pips(s: Skin, x0: number, x1: number, y: number) {
 
 /**
  * The status frame (owner, 15 Dec: "Move the profile section to the center of the screen, remove the avatar container
- * ... reduce the overall size"): health, stamina, the pips and the village bar, at the bottom centre, no portrait.
+ * ... reduce the overall size"): health, stamina, the pips and the village bar, no portrait. Phase 4 (owner: the health
+ * bar "at the top centre, horizontal", like the shooter reference): top centre, Souls just under it.
  */
 function unitFrame(s: Skin) {
   const ink = s.frame === "ink";
@@ -174,7 +175,7 @@ function unitFrame(s: Skin) {
 const CSS = /* css */ `
 #hud{position:fixed;inset:0;pointer-events:none;color:#f3e9d6;font:500 14px/1.3 var(--font);text-shadow:0 1px 2px #000d;user-select:none;
   --m0:#fff;--m1:#e2b866;--m2:#9a6a2a;--m3:#3e2610;--panel:rgba(16,10,6,.6)}
-#hud .tl{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);width:clamp(240px,22vw,330px)}
+#hud .tl{position:absolute;left:50%;top:8px;transform:translateX(-50%);width:clamp(260px,24vw,360px)}
 #hud .uf{width:100%;height:auto;overflow:visible;display:block}
 #hud .u-f,#hud .u-g{transform-box:fill-box;transform-origin:left center}
 #hud .u-f{transition:transform .18s ease-out}
@@ -185,7 +186,7 @@ const CSS = /* css */ `
 @keyframes u-shake{0%,100%{transform:translate(0,0)}25%{transform:translate(-2px,1px)}50%{transform:translate(2px,-1px)}75%{transform:translate(-1px,0)}}
 @keyframes u-flash{0%{filter:brightness(2.6) saturate(.5)}100%{filter:none}}
 @keyframes u-low{0%,100%{filter:drop-shadow(0 0 0 #f000)}50%{filter:drop-shadow(0 0 8px #e0202a)}}
-#hud .souls{position:absolute;top:14px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:4px 26px;
+#hud .souls{position:absolute;top:calc(12px + clamp(260px,24vw,360px) * 0.225);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:4px 26px;
   background:linear-gradient(90deg,transparent,var(--panel) 22%,var(--panel) 78%,transparent)}
 #hud .souls:before,#hud .souls:after{content:"";position:absolute;left:8%;right:8%;height:1px;background:linear-gradient(90deg,transparent,var(--m1),transparent)}
 #hud .souls:before{top:0}#hud .souls:after{bottom:0}
@@ -259,6 +260,33 @@ const CSS = /* css */ `
 #hud .card .st u{display:block;height:6px;margin-top:4px;background:linear-gradient(90deg,var(--c,#d9bb7a) var(--v),#2a1d12 var(--v));text-decoration:none}
 #hud .card .cost{position:absolute;right:10px;bottom:8px;font-weight:700;color:#ffcf7a}
 #hud .cards .foot{margin-top:12px;font-size:12px;color:#bfae90}
+/* The guard carousel (Phase 4): one guard at a time, alive on a turntable, its numbers and moves beside it. */
+#hud .car[hidden]{display:none}
+/* The panel is open where the turntable is: the guard is drawn on the game's canvas, under the HUD. */
+#hud .car{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);pointer-events:auto;width:min(860px,94vw);text-align:left}
+#hud .car .hd,#hud .car .info,#hud .car .ft{background:radial-gradient(ellipse at 30% 0,rgba(40,26,14,.95),rgba(10,7,5,.95));border:1px solid var(--m1);box-shadow:0 10px 40px #000a}
+#hud .car .hd{padding:12px 16px 10px;margin-bottom:10px}#hud .car .info{padding:14px 16px}#hud .car .ft{padding:8px 12px 10px;margin-top:10px}
+#hud .car h2{margin:0;font:700 21px/1.2 var(--font);letter-spacing:.12em;text-transform:uppercase;color:#fff3dc;text-align:center}
+#hud .car .cs{margin:2px 0 0;color:var(--m1);font-size:13px;text-align:center}
+#hud .car .body{display:grid;grid-template-columns:36px 300px 1fr 36px;gap:14px;align-items:stretch}
+#hud .car .ar{display:grid;place-items:center;font-size:26px;color:var(--m1);cursor:pointer;border:1px solid #8c6c3666;background:rgba(0,0,0,.25)}
+#hud .car .ar:hover{color:#fff3dc;border-color:var(--m1)}
+#hud .car .view{position:relative;height:min(320px,44vh);border:1px solid color-mix(in srgb,var(--c) 70%,transparent);box-shadow:0 10px 40px #000a;
+  background:radial-gradient(ellipse at 50% 88%,color-mix(in srgb,var(--c) 26%,#0000),#0000 55%)}
+#hud .car .view .ped{position:absolute;left:18%;right:18%;bottom:16px;height:18px;border-radius:50%;background:radial-gradient(ellipse,color-mix(in srgb,var(--c) 55%,#0000),#0000 70%)}
+#hud .car .info b{display:block;font:700 26px/1.1 var(--font);color:var(--c);letter-spacing:.04em}
+#hud .car .info i{display:block;font-style:normal;font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#d9c8a8;margin:3px 0 10px}
+#hud .car .info .st{display:grid;grid-template-columns:96px 1fr;gap:5px 10px;font-size:12px;color:#d9c8a8;margin-bottom:10px}
+#hud .car .info .st u{display:block;height:8px;margin-top:4px;background:linear-gradient(90deg,var(--c) var(--v),#2a1d12 var(--v));text-decoration:none}
+#hud .car .info p{margin:0 0 10px;font:500 14px/1.45 system-ui,"Segoe UI",sans-serif;color:#efe4cf}
+#hud .car .info .cost{font-weight:700;color:#ffcf7a;font-size:16px}
+#hud .car .info .why{margin-top:8px;padding:7px 10px;border-left:2px solid #e0a070;background:rgba(224,160,112,.08);color:#f0c8a0;font-size:13px}
+#hud .car .info .go{margin-top:10px;display:inline-flex;gap:8px;align-items:center;padding:7px 14px;border:1px solid var(--c);color:#fff3dc;cursor:pointer;font-weight:700;letter-spacing:.08em}
+#hud .car .info .go.off{opacity:.4;cursor:default}
+#hud .car .dots{display:flex;gap:8px;justify-content:center;margin-top:2px}
+#hud .car .dots span{width:8px;height:8px;transform:rotate(45deg);border:1px solid var(--m1);cursor:pointer}
+#hud .car .dots span.on{background:var(--m1)}
+#hud .car .foot{margin-top:10px;font-size:12px;color:#bfae90;text-align:center}
 `;
 
 export interface Marker { yaw: number; icon: string; color?: string }
@@ -277,6 +305,7 @@ export function createHud(skinId: SkinId = "ori") {
       <div class="slots"><div class="on"><kbd>LMB</kbd>Pistol</div><div><kbd id="h-mkey">F</kbd>Dagger</div></div>
       <div class="slots"><div class="thr"><b>✦</b><span id="h-thread">0</span>&nbsp;Thread</div><div id="h-threat"><kbd id="h-tkey">T</kbd><span>Threat Sense</span></div></div></div>
     <div class="cards" id="h-cards" hidden></div>
+    <div class="car" id="h-car" hidden></div>
     <div class="prompts" id="h-prompts"></div>
     <div class="sub" id="h-sub" hidden><small></small><p></p></div>
     <div class="toast" id="h-toast" hidden><b></b><small></small></div>
@@ -353,6 +382,29 @@ export function createHud(skinId: SkinId = "ori") {
         <p>${k.text}</p>${k.cost ? `<span class="cost">${k.cost}</span>` : ""}</div>`).join("")}</div>${foot ? `<div class="foot">${foot}</div>` : ""}`;
       if (onPick) c.querySelectorAll<HTMLElement>(".card").forEach((e) => e.addEventListener("click", () => onPick(Number(e.dataset.i))));
     },
+    /**
+     * The guard carousel: one card at a time with a turntable (#h-car-view, where the game draws the guard). null hides.
+     * onGo: summon the shown one; onMove: browse by n (-1, +1) or to an index (to).
+     */
+    carousel(o: { title: string; sub: string; at: number; foot: string; items: Array<{ name: string; tag: string; text: string; stats: Array<[string, number]>; cost: string; color: string; why?: string; go: string }>;
+      onGo: () => void; onMove: (n: number, to?: number) => void } | null) {
+      const c = $("h-car");
+      c.hidden = !o;
+      if (!o) { c.innerHTML = ""; return; }
+      const k = o.items[o.at];
+      c.style.setProperty("--c", k.color);
+      c.innerHTML = `<div class="hd"><h2>${o.title}</h2><div class="cs">${o.sub}</div></div><div class="body"><div class="ar" data-m="-1">‹</div>
+        <div class="view" id="h-car-view"><div class="ped"></div></div>
+        <div class="info"><b>${k.name}</b><i>${k.tag}</i><div class="st">${k.stats.map(([l, v]) => `<span>${l}</span><u style="--v:${v * 20}%"></u>`).join("")}</div>
+          <p>${k.text}</p><span class="cost">${k.cost}</span>${k.why ? `<div class="why">${k.why}</div>` : ""}<div><span class="go${k.why ? " off" : ""}">${k.go}</span></div></div>
+        <div class="ar" data-m="1">›</div></div>
+        <div class="ft"><div class="dots">${o.items.map((_, i) => `<span data-i="${i}" class="${i === o.at ? "on" : ""}"></span>`).join("")}</div><div class="foot">${o.foot}</div></div>`;
+      c.querySelectorAll<HTMLElement>(".ar").forEach((a) => a.addEventListener("click", () => o.onMove(Number(a.dataset.m))));
+      c.querySelectorAll<HTMLElement>(".dots span").forEach((d) => d.addEventListener("click", () => o.onMove(0, Number(d.dataset.i))));
+      c.querySelector<HTMLElement>(".go")?.addEventListener("click", () => o.onGo());
+    },
+    /** Where the carousel's turntable is on screen (CSS px), or null when it is closed. */
+    carouselView(): DOMRect | null { const v = document.getElementById("h-car-view"); return v && !$("h-car").hidden ? v.getBoundingClientRect() : null; },
     show(on: boolean) { el.style.display = on ? "" : "none"; },
     /** The village's strength, 0..1: the compact charge bar under the stamina. */
     setVillage(v: number) {
