@@ -36,6 +36,7 @@ import { keyName, type Action } from "./input";
 import { createChapters, CHAPTERS, type ChapterId } from "./chapters";
 import { createTips, TIPS } from "./tips";
 import { createWheel, type WheelItem } from "./wheel";
+import { installTheme } from "./theme";
 import { MYTHIC, KINDS } from "../fx/mythic";
 import { createMothers } from "./mothers";
 import credits from "../../CREDITS.md?raw";
@@ -259,6 +260,8 @@ export async function start(p: URLSearchParams): Promise<void> {
     voice: (id) => audio.voice(id), voiceLen: (id) => audio.voiceLen(id),
   });
   film?.prewarm();
+  let uiPeak = 0;
+  const theme = installTheme(); // the one UI look over every screen, panel and prompt (src/game/theme.ts)
   const FILM_SEEN = "lootline.filmSeen";
   let freeCam: { p: THREE.Vector3; t: THREE.Vector3 } | null = null; // test shots only (__game.freeCam)
 
@@ -280,6 +283,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     pos.copy(spawn); nearAt.set(1e9, 0); faceSpawn(); ctl.stamina = 4.5; ctl.free = true;
     player.reset();
     overlay.setHealth(1);
+    uiPeak = 0;
     hud.setHealth(100, 0);
   };
 
@@ -949,6 +953,10 @@ export async function start(p: URLSearchParams): Promise<void> {
     if (freeCam) { camera.position.copy(freeCam.p); camera.lookAt(freeCam.t); camera.updateMatrixWorld(); }
     skyT += dt;
     if (state !== "film") skyState.update(dt, skyT, skyPin ?? (wakeT >= 0 ? 1 : depth.strength()), camera); // the film lights its own room
+    // The UI turns crimson in the evil state: Ajire near death, or the village being lost (its strength falling well
+    // below the best it reached this run). Gold the rest of the time, even while the village still sleeps.
+    if (state === "play") { const st = depth.strength(); uiPeak = Math.max(uiPeak, st); }
+    theme.evil(state === "play" || state === "paused" || state === "dying" ? (run.hp < 35 || uiPeak - depth.strength() > 0.15 ? 0 : 1) : 1);
     world.update(t);
     renderer.info.reset();
     world.render(t);

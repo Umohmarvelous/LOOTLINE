@@ -437,8 +437,10 @@ export function createHud(skinId: SkinId = "ori") {
     },
     toast(title: string | null, sub = "") {
       const t = $("h-toast");
+      const fresh = !!title && (t.hidden || t.querySelector("b")!.textContent !== title);
       t.hidden = !title;
       if (title) { t.querySelector("b")!.textContent = title; t.querySelector("small")!.textContent = sub; }
+      if (fresh) { t.style.animation = "none"; void t.offsetWidth; t.style.animation = ""; } // each new toast slides in again
     },
     feed(lines: string[]) { $("h-feed").innerHTML = lines.map((l) => `<div>${l}</div>`).join(""); },
     hitMarker(on: boolean) { $("h-hit").classList.toggle("on", on); },
