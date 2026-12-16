@@ -143,19 +143,23 @@ export const STYLIZED: SkyLook[] = [
  * moves across the sky.
  */
 export const EVIL: SkyLook = {
+  // Owner, 16 Dec: "the black areas are too dark … add a little brightness that players can still see the environments
+  // but make it still feel it is still evening"; "everywhere looks very reddish … the terrain and entire environment
+  // using their natural color (a dark grayish look …) and the reddish sky color is faint on the village". The sky keeps
+  // its red and black; the light on the land is a grey storm light with only a little red in it.
   label: "Village wounded · the Dark Evil Cloud",
-  zenith: "#040102", mid: "#0b0304", horizonSun: "#3a0604", horizonAway: "#160405", ground: "#050202", skyGain: 1.0,
-  cloudLit: "#3a1414", cloudDark: "#121216", cloudCover: 0.2,
-  sun: "#a01212", sunIntensity: 4.6, elevation: 64, azimuth: 318,
+  zenith: "#050203", mid: "#0d0506", horizonSun: "#3a0a08", horizonAway: "#1a0809", ground: "#0a0808", skyGain: 1.0,
+  cloudLit: "#4a3436", cloudDark: "#16141a", cloudCover: 0.5,
+  sun: "#9c8a8a", sunIntensity: 2.6, elevation: 64, azimuth: 318,
   discCore: "#7a0000", discSize: 0.9, discGain: 0, glowWide: 0, glowTight: 0,
-  hemiSky: "#7a4646", hemiGround: "#2e1818", hemi: 1.5, env: 0.3, exposure: 1.15,
-  atmos: { density: 0.00026, falloff: 0.006, away: "#1a0808", toward: "#2a0a08", glow: 0.1, skyBlend: 0.22 },
-  grade: { crush: 0.012, contrast: 1.1, saturation: 0.92, shadow: [0.82, 0.64, 0.66], high: [1.0, 0.84, 0.82], split: 0.03, vignette: 0.4, grain: 0.03 },
-  groundTint: [0.9, 0.78, 0.78], wallTint: [0.92, 0.8, 0.8],
-  water: { shallow: "#2a0c0a", deep: "#080303", foam: "#5a2a26", light: 0.45 },
+  hemiSky: "#6a6268", hemiGround: "#2e2a28", hemi: 1.75, env: 0.5, exposure: 1.38,
+  atmos: { density: 0.0002, falloff: 0.006, away: "#1c1618", toward: "#2c1a1a", glow: 0.08, skyBlend: 0.2 },
+  grade: { crush: 0.0, contrast: 1.04, saturation: 0.84, shadow: [0.86, 0.87, 0.92], high: [1.0, 0.93, 0.9], split: 0.02, vignette: 0.3, grain: 0.03 },
+  groundTint: [0.98, 0.95, 0.94], wallTint: [0.98, 0.96, 0.95],
+  water: { shallow: "#2a1c1a", deep: "#0a0606", foam: "#5a4644", light: 0.45 },
   embers: 0.5, fire: 0,
   tone: 1, bloom: 0.5,
-  evil: 1, crackLo: "#3a0000", crackHi: "#ff2222", churn: 1.6,
+  evil: 1, crackLo: "#3a0000", crackHi: "#ff2a22", churn: 2.4,
 };
 export const CLEAR: SkyLook = {
   label: "Village strong · slightly daytime",

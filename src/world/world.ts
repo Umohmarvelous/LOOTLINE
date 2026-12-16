@@ -103,11 +103,12 @@ export async function createWorld(renderer: THREE.WebGLRenderer, camera: THREE.P
       const ev = look.evil ?? 0;
       sky.uniforms.uSurge.value = glow * ev; sky.uniforms.uFlash.value = flash * ev;
       churnBoost = glow * 0.4 * ev;
-      sky.sun.intensity = base.sun * (1 + ev * (glow * 0.35 + flash * 0.8));
-      sky.hemi.intensity = base.hemi * (1 + ev * (glow * 0.25 + flash * 0.5));
+      // Lightning in the cloud lights the whole village (owner, 16 Dec): each flicker floods the key and fill light.
+      sky.sun.intensity = base.sun * (1 + ev * (glow * 0.35 + flash * 2.2));
+      sky.hemi.intensity = base.hemi * (1 + ev * (glow * 0.25 + flash * 1.4));
       const vt = post.grade.uniforms.uVigTint.value as THREE.Color;
-      vt.setRGB(0.3 * ev * (glow * 0.3 + flash), 0, 0);
-      post.grade.uniforms.uVignette.value = base.vig + ev * flash * 0.15;
+      vt.setRGB(0.14 * ev * (glow * 0.3 + flash), 0.02 * ev * flash, 0.02 * ev * flash);
+      post.grade.uniforms.uVignette.value = base.vig - ev * flash * 0.08;
     },
     /** Haze density as a multiple of the look's (high views use less). */
     setHaze(k: number) { haze = k; post.atmos.set({ ...atmos, density: atmos.density * k }); },

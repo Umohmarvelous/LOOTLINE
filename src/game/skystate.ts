@@ -3,8 +3,9 @@
 // evil, the red power inside the cloud surges on a cycle, 5–9 s apart at random:
 //   dark   2–4 s     the cloud near black, the cracks faint
 //   charge 2–3 s     the red builds in the cracks, the churn quickens
-//   flash  0.15 s    the strike: a red bolt from the cloud to the ground near the village's edge (in view), the edge of
-//                    the screen pulses red, thunder rolls after the light
+//   flash  ~1 s      lightning inside the cloud (owner, 16 Dec: "light going on and off in the sky and reflecting on
+//                    the entire game environments"; "I do not want lightning striking … into the ground"): two to four
+//                    flickers light the cloud and the whole village, then thunder rolls after the light
 //   settle 1.5 s     back to dark
 // A blow to the village (its strength drops: a knot broken, the Line cut) disturbs the cloud into a surge at once. No
 // lights are added (BRIEF §12: one sun): the cloud's glow is in the sky shader, and the key light and the fill brighten
@@ -23,23 +24,18 @@ export function createSkyState(world: World, opts: {
 }) {
   let phase: Phase = "dark", t = 0, len = rnd(2, 4), glow = 0.06, flash = 0, last = -1;
   const a = new THREE.Vector3(), b = new THREE.Vector3(), fwd = new THREE.Vector3();
-  const go = (p: Phase) => { phase = p; t = 0; len = p === "dark" ? rnd(2, 4) : p === "charge" ? rnd(2, 3) : p === "flash" ? 0.15 : 1.5; };
+  let pulses: Array<[number, number, number]> = []; // [start, length, strength] of each flicker in a flash
+  const go = (p: Phase) => {
+    phase = p; t = 0; len = p === "dark" ? rnd(2, 4) : p === "charge" ? rnd(2, 3) : p === "flash" ? 0.9 : 1.5;
+    if (p === "flash") { pulses = []; let at = 0; const n = 2 + Math.floor(Math.random() * 3); for (let i = 0; i < n; i++) { const d = rnd(0.04, 0.12); pulses.push([at, d, rnd(0.55, 1)]); at += d + rnd(0.05, 0.2); } len = Math.max(0.6, at + 0.1); }
+  };
   const strike = (cam: THREE.Camera) => {
     const ev = world.look.evil ?? 0;
     if (ev < 0.15) return;
-    // Near the village's edge, in front of the camera: 70–150 m ahead, a little to one side.
-    cam.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();
-    const side = rnd(-0.6, 0.6), dist = rnd(70, 150);
-    b.set(cam.position.x + (fwd.x + -fwd.z * side) * dist, 0, cam.position.z + (fwd.z + fwd.x * side) * dist);
-    const r = Math.hypot(b.x, b.z);
-    if (r > 230) b.multiplyScalar(230 / r);
-    b.y = opts.ground(b.x, b.z);
-    a.set(b.x + rnd(-14, 14), 92, b.z + rnd(-14, 14));
-    opts.lightning(a, b, BOLT, 0.42, 0.55);
-    opts.thunder(Math.min(1.2, cam.position.distanceTo(b) / 340), 0.6 + 0.4 * ev);
+    // No bolt to the ground: the light is in the cloud. Thunder from somewhere 120–300 m off rolls after it.
+    opts.thunder(rnd(0.35, 0.9), 0.55 + 0.45 * ev);
+    void cam;
   };
-  // Warm the bolt's shader now (a strike far below the ground, too short to see), so the first real strike never stalls.
-  opts.lightning(new THREE.Vector3(0, -500, 0), new THREE.Vector3(0, -510, 0), BOLT, 0.05, 0.01);
   return {
     get phase() { return phase; },
     /** The village's strength s (0..1) and the frame time; strikes need the camera. */
@@ -60,7 +56,10 @@ export function createSkyState(world: World, opts: {
       else if (phase === "charge") glow = 0.1 + 0.4 * k * k;                         // 0.1 → 0.5
       else if (phase === "flash") glow = 0.5 + 0.5 * (1 - k);
       else glow = 0.1 + 0.4 * (1 - k) * (1 - k);                                     // back to 0.1
-      flash = phase === "flash" ? 1 : Math.max(0, flash - dt * 7);
+      if (phase === "flash") {
+        let f = 0; for (const [p0, d, k2] of pulses) if (t >= p0 && t < p0 + d) f = Math.max(f, k2); else if (t >= p0 + d && t < p0 + d + 0.08) f = Math.max(f, k2 * (1 - (t - p0 - d) / 0.08) * 0.5);
+        flash = f;
+      } else flash = Math.max(0, flash - dt * 9);
       world.surge(glow, flash);
     },
     /** The opening film and menus: put the sky to a strength now (no step delay). */
