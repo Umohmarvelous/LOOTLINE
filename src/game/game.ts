@@ -367,7 +367,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     begin();
   };
   const pause = () => { if (state !== "play") return; state = "paused"; screens.pause(true); input.unlock(); };
-  const toMenu = () => { state = "menu"; screens.pause(false); screens.hideResults(); hud.show(false); input.unlock(); arrow.visible = false; newRun(); screens.menu(true); audio.music("menu"); };
+  const toMenu = () => { state = "menu"; screens.pause(false); screens.hideResults(); hud.show(false); input.unlock(); arrow.visible = false; newRun(); screens.menu(true); audio.music("menu"); audio.ambience(null); };
   const finish = (win: boolean, reason: string) => {
     state = "results"; input.unlock(); hud.show(false); arrow.visible = false; chapters.show(false); tips.hide();
     // He fell: his Echo stays here for the next run (BRIEF §8).
@@ -400,6 +400,7 @@ export async function start(p: URLSearchParams): Promise<void> {
       state = "film"; screens.menu(false); screens.pause(false); hud.show(false); input.clear(); arrow.visible = false;
       let seen = false; try { seen = localStorage.getItem(FILM_SEEN) === "1"; } catch { /* private mode */ }
       film.start(seen);
+      audio.music(null); audio.ambience("hut"); // no music in the hut (owner, 16 Dec): the fire and the night
     } else void enterPlay();
   };
   screens.on("start", begin);
@@ -836,6 +837,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     if (depth.camera(dt, (input.down("topdown") || overviewT > 0) && state === "play")) player.root.visible = true;
     // Music: the explore playlist throughout play (owner, Phase 4: the heavy-drum battle track is suspended).
     audio.music("explore");
+    audio.ambience("outside");
   };
 
   const hudFrame = (dt: number) => {
@@ -1042,7 +1044,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     familyShown: () => families?.shown ?? 0,
     wakeNow: () => { run.knotT = 1.7; },
     /** The opening film (tests): start it, run it to film time t without drawing, read its clock. */
-    film: { start: () => { screens.menu(false); newRun(); state = "film"; hud.show(false); film?.start(false); }, seek: (t: number) => film?.seek(t), time: () => film?.time ?? -1 },
+    film: { start: () => { screens.menu(false); newRun(); state = "film"; hud.show(false); film?.start(false); }, seek: (t: number) => film?.seek(t), time: () => film?.time ?? -1, letter: () => film?.letter_t ?? -1 },
     info: () => ({
       state, x: +pos.x.toFixed(2), z: +pos.z.toFixed(2), hp: +run.hp.toFixed(1), mag: run.mag, reserve: run.reserve, kills: run.kills, thread: run.thread,
       bound: run.bound, stretches: line.stretches.length, wounds: line.wounds.length, integrity: +line.integrity().toFixed(3), enemies: eleni.alive(),

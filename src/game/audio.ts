@@ -17,7 +17,7 @@ const PLAYLIST = ["./assets/music/explore.m4a", "./assets/music/explore2.m4a"];
 // Music sits under voices and effects (owner: "music too loud and not mixed"): the slider's value times this trim.
 const MUSIC_TRIM = 0.62;
 
-const VOICES = { hurt: [1, 2, 3, 4, 5, 6].map((i) => `./assets/sfx/voice/ajire_hurt_${i}.m4a`) };
+const VOICES = { hurt: [2, 3, 4, 5, 6].map((i) => `./assets/sfx/voice/ajire_hurt_${i}.m4a`) };
 
 export function createAudio() {
   let ctx: AudioContext | null = null;
@@ -28,6 +28,7 @@ export function createAudio() {
   const vol = { music: 0.6, sfx: 0.8, voice: 0.9 };
   const tracks = new Map<string, { el: HTMLAudioElement; gain: GainNode }>();
   let current: Track = null, wanted: Track = null;
+  let amb: { fire: GainNode; crickets: GainNode } | null = null, ambWanted: "hut" | "outside" | null = null, ambMode: "hut" | "outside" | null | undefined;
 
   const init = () => {
     if (ctx) { if (ctx.state === "suspended") void ctx.resume(); return; }
@@ -56,6 +57,7 @@ export function createAudio() {
     noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     if (wanted) play(wanted);
+    if (ambWanted) setTimeout(() => api.ambience(ambWanted), 0);
   };
 
   const env = (g: GainNode, t: number, a: number, peak: number, dcy: number) => {
@@ -125,7 +127,7 @@ export function createAudio() {
     tr.gain.gain.cancelScheduledValues(now); tr.gain.gain.setTargetAtTime(1, now, 0.8);
   };
 
-  return {
+  const api = {
     /** Call from a user gesture (the boot screen's click). */
     unlock: init,
     music: play,
@@ -177,6 +179,41 @@ export function createAudio() {
         case "wind": hiss("lowpass", 700, 0.7, 4.0, 0.12, 0, 300); break;
         case "room": hiss("lowpass", 500, 0.7, 12, 0.03); break;
       }
+    },
+    /**
+     * The night's beds (owner, 16 Dec: "I do not hear fire… I do not hear crickets"): a crackling fire and crickets,
+     * made once as 6 s loops. "hut": the hearth close, crickets through the walls; "outside": crickets all round and
+     * the torches faint; null: off.
+     */
+    ambience(mode: "hut" | "outside" | null) {
+      if (!ctx) { ambWanted = mode; return; }
+      if (amb && mode === ambMode) return;
+      ambMode = mode;
+      if (!amb) {
+        const c = ctx, sr = c.sampleRate, n = sr * 6;
+        const fire = c.createBuffer(2, n, sr), cr = c.createBuffer(2, n, sr);
+        for (let ch = 0; ch < 2; ch++) {
+          const f = fire.getChannelData(ch); let b = 0;
+          for (let i = 0; i < n; i++) { b = b * 0.985 + (Math.random() * 2 - 1) * 0.015; f[i] = b * 3.2 + (Math.random() * 2 - 1) * 0.012; }
+          for (let k = 0; k < 140; k++) { // crackles and pops
+            const at = Math.floor(Math.random() * (n - 2000)), len = 60 + Math.floor(Math.random() * 900), amp = 0.12 + Math.random() * Math.random() * 0.6;
+            for (let j = 0; j < len; j++) f[at + j] += (Math.random() * 2 - 1) * amp * Math.exp(-j / (len * 0.18));
+          }
+          const q = cr.getChannelData(ch);
+          for (let v = 0; v < 3; v++) { // three crickets, each its own pitch and pulse rate, spread across the field
+            const hz = 4300 + v * 420 + ch * 30, rate = 0.42 + v * 0.13, pan = (v - 1) * 0.7, g = (ch === 0 ? 1 - pan * 0.5 : 1 + pan * 0.5) * 0.06;
+            for (let t0 = Math.random() * rate; t0 < 5.9; t0 += rate * (0.9 + Math.random() * 0.2)) {
+              if (Math.random() < 0.12) continue;
+              for (let pu = 0; pu < 3; pu++) { const s0 = Math.floor((t0 + pu * 0.032) * sr), L = Math.floor(0.018 * sr);
+                for (let j = 0; j < L && s0 + j < n; j++) q[s0 + j] += Math.sin(2 * Math.PI * hz * j / sr) * Math.sin(Math.PI * j / L) * g; }
+            }
+          }
+        }
+        const mk = (buf: AudioBuffer, lp: number) => { const s = c.createBufferSource(), fl = c.createBiquadFilter(), g = c.createGain(); s.buffer = buf; s.loop = true; fl.type = "lowpass"; fl.frequency.value = lp; g.gain.value = 0; s.connect(fl); fl.connect(g); g.connect(sfxBus); s.start(); return g; };
+        amb = { fire: mk(fire, 5200), crickets: mk(cr, 9000) };
+      }
+      const t = ctx.currentTime, lv = mode === "hut" ? [0.55, 0.18] : mode === "outside" ? [0.06, 0.32] : [0, 0];
+      amb.fire.gain.setTargetAtTime(lv[0], t, 0.8); amb.crickets.gain.setTargetAtTime(lv[1], t, 1.2);
     },
     /** The page's mute (OpenGame): silence everything, and back. */
     setMuted(m: boolean) { hostMuted = m; if (ctx) master.gain.value = m ? 0 : 1; },
@@ -250,5 +287,6 @@ export function createAudio() {
     /** An obelisk rises. */
     rumble() { hiss("lowpass", 140, 1, 3.0, 0.7, 0, 60); tone("sine", 40, 32, 3.0, 0.3); },
   };
+  return api;
 }
 export type GameAudio = ReturnType<typeof createAudio>;
