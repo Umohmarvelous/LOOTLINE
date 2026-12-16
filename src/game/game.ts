@@ -245,6 +245,8 @@ export async function start(p: URLSearchParams): Promise<void> {
     renderer, world, camera, player, H, light: flashLight,
     radio: (d) => audio.radio(d), subtitles: () => settings.subtitles,
     keys: { skip: () => input.down("jump"), read: () => input.hit("interact") },
+    cue: (id, o = {}) => audio.cue(id, { ...o, fallback: o.fallback ?? (() => audio.synth(id)) }),
+    voice: (id) => audio.voice(id), voiceLen: (id) => audio.voiceLen(id),
   });
   film?.prewarm();
   const FILM_SEEN = "lootline.filmSeen";
@@ -936,6 +938,7 @@ export async function start(p: URLSearchParams): Promise<void> {
   stage = "Ready";
   if (!p.has("autoplay")) await screens.ready(); else { const b = document.getElementById("s-boot"); b?.classList.remove("on"); }
   audio.unlock();
+  if (film) void audio.preload(film.assets()); // the film's lines and cues (missing files are skipped)
   state = "menu"; screens.menu(true); audio.music("menu");
   ogReady(); // OpenGame: the first frame the player can act in
   hostControls({ pause: (pz) => { if (pz && state === "play") pause(); }, mute: (m) => audio.setMuted(m) });

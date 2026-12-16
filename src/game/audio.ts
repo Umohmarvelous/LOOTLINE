@@ -26,7 +26,14 @@ export function createAudio() {
   const init = () => {
     if (ctx) { if (ctx.state === "suspended") void ctx.resume(); return; }
     ctx = new AudioContext();
-    master = ctx.createGain(); master.gain.value = hostMuted ? 0 : 1; master.connect(ctx.destination);
+    master = ctx.createGain(); master.gain.value = hostMuted ? 0 : 1;
+    // Mastering (Phase 4, owner: "perfectly equalized, compressed"): a gentle bus compressor, then a fast limiter
+    // with its ceiling just under full scale, so loud moments never clip and quiet ones are not lost.
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -20; comp.knee.value = 12; comp.ratio.value = 3; comp.attack.value = 0.01; comp.release.value = 0.25;
+    const lim = ctx.createDynamicsCompressor();
+    lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.08;
+    master.connect(comp); comp.connect(lim); lim.connect(ctx.destination);
     lowpass = ctx.createBiquadFilter(); lowpass.type = "lowpass"; lowpass.frequency.value = 20000; lowpass.connect(master);
     musicBus = ctx.createGain(); musicBus.gain.value = vol.music; musicBus.connect(lowpass);
     sfxBus = ctx.createGain(); sfxBus.gain.value = vol.sfx; sfxBus.connect(lowpass);
@@ -61,6 +68,29 @@ export function createAudio() {
     void out;
   };
 
+  // ---- files: film sound cues (./assets/sfx/film/<id>.m4a) and spoken lines (./assets/vo/<id>.m4a) ----
+  const bufs = new Map<string, AudioBuffer | null>(), loading = new Map<string, Promise<AudioBuffer | null>>();
+  const load = (url: string): Promise<AudioBuffer | null> => {
+    if (bufs.has(url)) return Promise.resolve(bufs.get(url)!);
+    if (!ctx) return Promise.resolve(null);
+    let pr = loading.get(url);
+    if (!pr) {
+      const c = ctx;
+      pr = fetch(url).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))).then((b) => c.decodeAudioData(b)).catch(() => null)
+        .then((b) => { bufs.set(url, b); loading.delete(url); return b; });
+      loading.set(url, pr);
+    }
+    return pr;
+  };
+  let duck: GainNode | null = null;
+  const playBuf = (b: AudioBuffer, bus: GainNode, gain = 1, pan = 0, rate = 1) => {
+    if (!ctx) return null;
+    const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = b; src.playbackRate.value = rate; g.gain.value = gain;
+    let out: AudioNode = g;
+    if (pan) { const pn = ctx.createStereoPanner(); pn.pan.value = pan; g.connect(pn); out = pn; }
+    src.connect(g); out.connect(bus); src.start(); return src;
+  };
+
   const play = (t: Track) => {
     wanted = t;
     if (!ctx || t === current) return;
@@ -86,6 +116,54 @@ export function createAudio() {
     unlock: init,
     music: play,
     get track() { return current; },
+    /** Fetch and decode sound files ahead of use (the film's cues and lines). */
+    preload(urls: string[]) { return Promise.all(urls.map(load)); },
+    /**
+     * A film or game sound cue by id: ./assets/sfx/film/<id>.m4a when it exists (ElevenLabs sound effects), else the
+     * synthesized stand-in given. gain and pan place it in the mix.
+     */
+    cue(id: string, o: { gain?: number; pan?: number; rate?: number; fallback?: () => void } = {}) {
+      const url = `./assets/sfx/film/${id}.m4a`;
+      const b = bufs.get(url);
+      if (b) { playBuf(b, sfxBus, o.gain ?? 1, o.pan ?? 0, o.rate ?? 1); return; }
+      if (b === undefined) void load(url).then((nb) => { if (!nb) o.fallback?.(); else playBuf(nb, sfxBus, o.gain ?? 1, o.pan ?? 0, o.rate ?? 1); });
+      else o.fallback?.();
+    },
+    /** A spoken line (./assets/vo/<id>.m4a): returns its length in seconds, 0 if there is no file yet. Music ducks under it. */
+    voice(id: string): number {
+      const url = `./assets/vo/${id}.m4a`, b = bufs.get(url);
+      if (!b || !ctx) { if (b === undefined) void load(url); return 0; }
+      playBuf(b, voiceBus, 1);
+      const now = ctx.currentTime;
+      musicBus.gain.cancelScheduledValues(now); musicBus.gain.setTargetAtTime(vol.music * 0.35, now, 0.08); musicBus.gain.setTargetAtTime(vol.music, now + b.duration, 0.6);
+      void duck;
+      return b.duration;
+    },
+    /** A loaded line's length in seconds (0 if it has no file). */
+    voiceLen(id: string): number { return bufs.get(`./assets/vo/${id}.m4a`)?.duration ?? 0; },
+    /** Synthesized stand-ins for the film's cues until their recorded files exist. */
+    synth(id: string) {
+      switch (id) {
+        case "step": case "_tap": hiss("lowpass", 380, 0.9, 0.09, 0.35); tone("sine", 95, 60, 0.07, 0.25); break;
+        case "breath": hiss("bandpass", 900, 0.8, 1.6, 0.05, 0, 500); hiss("bandpass", 700, 0.8, 2.0, 0.04, 2.0, 420); break;
+        case "heartbeat": tone("sine", 60, 38, 0.12, 0.5); tone("sine", 55, 36, 0.11, 0.38, 0.17); tone("sine", 60, 38, 0.12, 0.4, 1.1); tone("sine", 55, 36, 0.11, 0.3, 1.27); break;
+        case "gasp": hiss("bandpass", 1300, 1.2, 0.55, 0.22, 0, 2600); break;
+        case "cloth": hiss("bandpass", 2200, 0.7, 0.6, 0.06, 0, 1100); break;
+        case "_click": case "gun": case "sheath": tone("square", 1400, 900, 0.03, 0.08); tone("square", 900, 600, 0.04, 0.07, 0.07); break;
+        case "_paper": case "paper": case "unfold": hiss("highpass", 3500, 0.7, 0.35, 0.08); hiss("bandpass", 2400, 1.5, 0.25, 0.06, 0.3); break;
+        case "_ring": case "ring": [1760, 2640, 3520].forEach((f, i) => tone("sine", f, f * 0.995, 1.8 - i * 0.4, 0.06 / (i + 1))); break;
+        case "scrape": hiss("bandpass", 600, 2.5, 1.4, 0.12, 0, 380); break;
+        case "creak": tone("sawtooth", 180, 120, 1.5, 0.05); hiss("bandpass", 900, 6, 1.5, 0.04); break;
+        case "thud": tone("sine", 90, 45, 0.25, 0.5); hiss("lowpass", 400, 1, 0.2, 0.3); break;
+        case "shimmer": [1320, 1760, 2200, 2640].forEach((f, i) => tone("sine", f, f * 1.01, 2.0, 0.025, i * 0.15)); break;
+        case "rise": tone("sine", 110, 440, 2.6, 0.15); tone("triangle", 220, 880, 2.6, 0.08); hiss("highpass", 3000, 0.7, 2.6, 0.08, 0, 9000); break;
+        case "flash": tone("sine", 70, 30, 1.6, 0.6); hiss("lowpass", 2600, 0.7, 1.2, 0.5, 0, 300); [660, 990, 1320].forEach((f, i) => tone("sine", f, f, 1.4, 0.06, i * 0.05)); break;
+        case "wings": for (let i = 0; i < 5; i++) hiss("bandpass", 500, 1.2, 0.12, 0.18 - i * 0.025, i * 0.16, 250); break;
+        case "curtain": hiss("bandpass", 1800, 0.6, 0.8, 0.12, 0, 600); break;
+        case "wind": hiss("lowpass", 700, 0.7, 4.0, 0.12, 0, 300); break;
+        case "room": hiss("lowpass", 500, 0.7, 12, 0.03); break;
+      }
+    },
     /** The page's mute (OpenGame): silence everything, and back. */
     setMuted(m: boolean) { hostMuted = m; if (ctx) master.gain.value = m ? 0 : 1; },
     setVolumes(v: { music: number; sfx: number; voice: number }) {

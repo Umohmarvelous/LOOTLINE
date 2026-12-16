@@ -3,18 +3,28 @@
 // fire; Ajire answers sometimes, in short inner lines. Until the ElevenLabs voice is picked and the lines generated
 // offline, every line shows as a subtitle with a soft radio tone (src/game/audio.ts radio()). Ids with a per-house or
 // per-event suffix (e.g. "elder-E1") use the line of their base id ("elder").
-export interface Line { id: string; who: "Griot" | "Ajire"; trigger: string; text: string }
+export interface Line { id: string; who: "Griot" | "Ajire" | "Valin"; trigger: string; text: string }
 
 export const SCRIPT: Line[] = [
-  // ---- the opening film (src/game/film.ts) ----
-  { id: "film-alive", who: "Griot", trigger: "film: his eyes open", text: "He's alive." },
-  { id: "film-where", who: "Ajire", trigger: "film: he wakes", text: "Cold stone. Old smoke. Where am I?" },
-  { id: "film-home", who: "Griot", trigger: "film: she kneels by him", text: "Home, Ajire. In your mother's house. You've slept since the night the Eleni came." },
-  { id: "film-broken", who: "Griot", trigger: "film: he sits up", text: "They broke Valin's Line and scattered it through the village. The families are hiding in the dark." },
-  { id: "film-gun", who: "Griot", trigger: "film: he takes his gun", text: "Take your gun. The village needs its Keeper now, not tomorrow." },
-  { id: "film-wait", who: "Griot", trigger: "film: at the door", text: "Wait. Your mother left you this. She made me promise." },
+  // ---- the opening film (src/game/film.ts), re-cut 16 Dec (owner: slower, Griot tells everything in the hut, Ajire
+  // answers, Valin reads her letter): about twenty seconds of it teach the game. ----
+  { id: "film-gasp", who: "Ajire", trigger: "film: his eyes open", text: "(a sharp breath)" },
+  { id: "film-alive", who: "Griot", trigger: "film: she leans over him", text: "He breathes. Ajire... you came back to us." },
+  { id: "film-where", who: "Ajire", trigger: "film: his eyes clear", text: "Where... where am I?" },
+  { id: "film-home", who: "Griot", trigger: "film: she answers", text: "In your mother's house. I am Griot. I kept Valin's oath, and I kept you." },
+  { id: "film-howlong", who: "Ajire", trigger: "film: he turns to her", text: "Kept me? How long did I sleep?" },
+  { id: "film-twenty", who: "Griot", trigger: "film: he sits up, slowly", text: "Twenty years, child. I fed you, I watched over you, and I waited." },
+  { id: "film-valin", who: "Griot", trigger: "film: he stands", text: "Your mother, Valin, was the last Line-Keeper. Her Line kept the Eleni out of this village." },
+  { id: "film-broken", who: "Griot", trigger: "film: the two of them", text: "When she died, Majan's Eleni broke it. They killed our men and took the mothers. The village sleeps, waiting for a Keeper." },
+  { id: "film-me", who: "Ajire", trigger: "film: close on him", text: "And the Keeper... is me." },
+  { id: "film-teach", who: "Griot", trigger: "film: she tells him what to do", text: "Drag the Line back onto its scar. Tie a knot at every door, and the souls inside are safe. Set guards on your knots. Shoot anything that cuts the rope." },
+  { id: "film-hands", who: "Ajire", trigger: "film: he looks at his hands", text: "Then I'll need more than my hands." },
+  { id: "film-gear", who: "Griot", trigger: "film: she points to the bench", text: "Your mother kept your things. Take them." },
+  { id: "film-wait", who: "Griot", trigger: "film: at the door", text: "Wait. She left you this. She made me promise." },
+  { id: "film-letter", who: "Valin", trigger: "film: the letter opens", text: "My son, I was a Line-Keeper. I fought my whole life to protect the Line. Now it is yours. Under the cabinet in this room is my box. Open it. Take what is inside. When you hold it, you become a Keeper." },
   { id: "film-blade", who: "Griot", trigger: "film: the box opens", text: "Valin's blade. Only a Keeper's hand can bind the Line." },
-  { id: "film-go", who: "Griot", trigger: "film: he pulls the curtain", text: "Go. I'll be at your side the whole way." },
+  { id: "film-eyes", who: "Griot", trigger: "film: she steps back", text: "Now go. I will be your eyes above the village." },
+  { id: "film-close", who: "Ajire", trigger: "film: the bird on his shoulder", text: "Stay close, Griot." },
   // ---- the first minutes ----
   { id: "start", who: "Griot", trigger: "play begins", text: "Ajire. Your mother laid this Line. The attack shifted it. Find the tangle by the gold scar and hold E. Pull it back." },
   { id: "bind1", who: "Griot", trigger: "first stretch bound", text: "There. The glyphs know your hand. The next stretch lies on toward the Acacia. Follow the gold arrow." },

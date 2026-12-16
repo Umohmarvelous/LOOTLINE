@@ -34,6 +34,12 @@ export interface FilmDeps {
   subtitles: () => boolean;
   /** Space held (skip) and a press that closes the letter. */
   keys: { skip(): boolean; read(): boolean };
+  /** A sound cue (file if it exists, else the synthesized stand-in). */
+  cue(id: string, o?: { gain?: number; pan?: number; rate?: number; fallback?: () => void }): void;
+  /** A spoken line: plays its file and returns its length (0 if none yet). */
+  voice(id: string): number;
+  /** The length of a spoken line's file if it is loaded (0 if none). */
+  voiceLen(id: string): number;
 }
 
 type V3 = THREE.Vector3;
@@ -226,32 +232,76 @@ export async function createFilm(d: FilmDeps) {
   day.rotation.y = yawOf(f) + Math.PI;
   group.add(day);
 
-  // ---- Griot: the mannequin stand-in in her painted wrapper and head-tie, from the library's clips ----
+  // ---- Griot: the mannequin in her painted wrapper and head-tie, from the library's clips ----
   const [man, u1] = await Promise.all([loadGlb(d.renderer, "./assets/chars/mannequin.glb"), loadGlb(d.renderer, "./assets/anim/ual1.glb")]);
   const rtG = createRetargeter(u1.scene, "rigify", u1.animations, man.scene, "ue");
   const gClips = new Map<string, THREE.AnimationClip>();
-  for (const n of ["Fixing_Kneeling", "Sitting_Talking_Loop", "Idle_Talking_Loop", "Interact", "Walk_Loop"]) { const c = rtG.clip(n); if (c) gClips.set(n, c); }
-  const own = man.animations.find((c) => c.name === "Idle_A"); if (own) gClips.set("Idle_A", own);
+  for (const n of ["Fixing_Kneeling", "Idle_Talking_Loop", "Idle_Loop", "Interact", "Walk_Loop"]) { const c = rtG.clip(n); if (c) gClips.set(n, c); }
   const griot = await createFigure(d.renderer, gClips, "griot");
   griot.root.visible = true;
   group.add(griot.root);
+  const gMats: THREE.MeshStandardMaterial[] = [];
+  griot.root.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial; if (m?.isMeshStandardMaterial && !gMats.includes(m)) gMats.push(m); });
   let gAct: THREE.AnimationAction | null = null;
-  const gPlay = (n: string, fade = 0.4, once = false) => {
+  const gPlay = (n: string, fade = 0.4, once = false, speed = 1) => {
     const c = gClips.get(n); if (!c) return;
     const a = griot.mixer.clipAction(c);
-    a.reset(); a.enabled = true; a.setEffectiveWeight(1);
+    a.reset(); a.enabled = true; a.setEffectiveWeight(1); a.timeScale = speed;
     if (once) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; } else a.setLoop(THREE.LoopRepeat, Infinity);
     a.play();
     if (gAct && gAct !== a) { if (fade > 0) gAct.crossFadeTo(a, fade, false); else gAct.stop(); }
     gAct = a;
   };
 
-  // ---- Ajire's clips: his own (Arise, Idle, Walking) and the library's hands (pick up, interact, kneel) ----
+  // ---- Ajire's clips: his own Arise (off the mat); the library's relaxed idles and walk (owner, 16 Dec: no alert
+  // stance in the hut), his hands (pick up, take, kneel at the box) ----
   const { rt } = await loadPlayerAssets(d.renderer);
   const A = {
-    arise: player.ownClip("Arise"), idle: player.ownClip("Idle"), walk: player.ownClip("Walking"),
-    pickup: rt.clip("PickUp_Table"), interact: rt.clip("Interact"), kneel: rt.clip("Fixing_Kneeling"),
+    arise: player.ownClip("Arise"), idle: rt.clip("Idle_Loop") ?? player.ownClip("Idle"), talk: rt.clip("Idle_Talking_Loop"),
+    walk: rt.clip("Walk_Loop") ?? player.ownClip("Walking"), pickup: rt.clip("PickUp_Table"), interact: rt.clip("Interact"), kneel: rt.clip("Fixing_Kneeling"),
   };
+
+  // ---- Griot's change (owner: "a very cool VFX transformation with some lights, like cinematic superhero films"):
+  // a gold shell of light swells round her, glyph sparks spiral up, a flash, and she is a bird of light that settles
+  // on his right shoulder. (The bird's model, from Meshy, replaces the light-bird in the character pass.) Effects only. ----
+  const shellU = { uK: { value: 0 }, uT: { value: 0 } };
+  const shell = new THREE.Mesh(new THREE.SphereGeometry(0.62, 32, 18), new THREE.ShaderMaterial({
+    uniforms: shellU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    vertexShader: "varying vec3 vN; varying vec3 vV; varying vec3 vP; void main(){ vP = position; vec4 w = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-w.xyz); gl_Position = projectionMatrix * w; }",
+    fragmentShader: `uniform float uK, uT; varying vec3 vN; varying vec3 vV; varying vec3 vP;
+      void main(){ float fr = pow(1.0 - abs(dot(vN, vV)), 2.2);
+        float bands = 0.5 + 0.5 * sin(vP.y * 22.0 - uT * 9.0);
+        float glyph = step(0.86, fract(atan(vP.z, vP.x) * 3.8197 + vP.y * 2.0 + uT * 0.6)) * step(0.4, bands);
+        vec3 c = mix(vec3(1.0, 0.55, 0.15), vec3(1.0, 0.9, 0.6), fr) * (fr * 1.6 + glyph * 0.9) * uK;
+        gl_FragColor = vec4(c, 1.0); }`,
+  }));
+  shell.visible = false; group.add(shell);
+  const SPARKS = 90;
+  const spGeo = new THREE.BufferGeometry();
+  const spSeed = new Float32Array(SPARKS * 3);
+  for (let i = 0; i < SPARKS; i++) { spSeed[i * 3] = Math.random() * 6.283; spSeed[i * 3 + 1] = Math.random(); spSeed[i * 3 + 2] = 0.35 + Math.random() * 0.5; }
+  spGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(SPARKS * 3), 3));
+  spGeo.setAttribute("seed", new THREE.BufferAttribute(spSeed, 3));
+  const spU = { uK: { value: 0 }, uT: { value: 0 }, uPx: { value: 600 } };
+  const sparks = new THREE.Points(spGeo, new THREE.ShaderMaterial({
+    uniforms: spU, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `attribute vec3 seed; uniform float uK, uT, uPx; varying float vA;
+      void main(){ float h = fract(seed.y + uT * (0.25 + seed.z * 0.35)); float a = seed.x + uT * (1.4 + seed.z) + h * 4.0;
+        float r = seed.z * (1.0 - h * 0.6);
+        vec3 p = vec3(cos(a) * r, h * 2.1, sin(a) * r);
+        vec4 w = modelViewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * w;
+        vA = uK * (1.0 - h) * smoothstep(0.0, 0.1, h); gl_PointSize = uPx * 0.018 * (0.6 + seed.z) / -w.z; }`,
+    fragmentShader: "varying float vA; void main(){ vec2 q = gl_PointCoord - 0.5; float m = smoothstep(0.5, 0.0, length(q)); gl_FragColor = vec4(vec3(1.0, 0.72, 0.3) * m * vA * 2.2, 1.0); }",
+  }));
+  sparks.frustumCulled = false; sparks.visible = false; group.add(sparks);
+  const birdTex = (() => {
+    const cv = document.createElement("canvas"); cv.width = cv.height = 64;
+    const g = cv.getContext("2d")!, gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, "rgba(255,248,220,1)"); gr.addColorStop(0.25, "rgba(255,200,110,.75)"); gr.addColorStop(1, "rgba(255,150,40,0)");
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(cv);
+  })();
+  const bird = new THREE.Sprite(new THREE.SpriteMaterial({ map: birdTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  bird.scale.setScalar(0.32); bird.visible = false; group.add(bird);
 
   // ---- the screen: eyelids, letterbox, subtitles, the letter, white, skip ----
   const ui = document.createElement("div");
@@ -260,30 +310,36 @@ export async function createFilm(d: FilmDeps) {
     #film{position:fixed;inset:0;z-index:40;pointer-events:none;font-family:Georgia,"Times New Roman",serif;display:none}
     #film.on{display:block}
     #film .lid{position:absolute;inset:0;background:#000}
-    #film .bar{position:absolute;left:0;right:0;height:11.5vh;background:#000}
+    #film .bar{position:absolute;left:0;right:0;height:7vh;background:#000}
     #film .bar.t{top:0} #film .bar.b{bottom:0}
-    #film .sub{position:absolute;left:0;right:0;bottom:2.4vh;text-align:center;color:#efe4cf;font-size:clamp(15px,1.55vw,21px);line-height:1.35;text-shadow:0 1px 3px #000;padding:0 14vw;opacity:0;transition:opacity .35s}
-    #film .sub small{display:block;font:600 11px/1.6 ui-sans-serif,system-ui,sans-serif;letter-spacing:.22em;text-transform:uppercase;color:#d3a35a}
+    #film .sub{position:absolute;left:0;right:0;bottom:8.6vh;text-align:center;color:#f3ead8;font-size:clamp(16px,1.6vw,22px);line-height:1.4;text-shadow:0 1px 3px #000,0 0 12px #000;padding:0 14vw;opacity:0;transition:opacity .35s}
+    #film .sub small{display:block;font:600 11px/1.7 ui-sans-serif,system-ui,sans-serif;letter-spacing:.24em;text-transform:uppercase;color:#e2b366}
+    #film .sub.valin small{color:#9fd0ff}
     #film .white{position:absolute;inset:0;background:#fffaf0;opacity:0}
-    #film .skip{position:absolute;right:2.2vw;bottom:3.6vh;font:600 11px ui-sans-serif,system-ui,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:#9b8f7c;opacity:0;transition:opacity .4s}
-    #film .skip i{display:inline-block;height:2px;width:0;background:#d3a35a;vertical-align:middle;margin-left:8px}
-    #film .letter{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.97);width:min(560px,80vw);padding:38px 44px 30px;
+    #film .skip{position:absolute;right:2.2vw;top:9vh;pointer-events:auto;cursor:pointer;font:600 12px ui-sans-serif,system-ui,sans-serif;letter-spacing:.18em;text-transform:uppercase;
+      color:#efe4cf;background:rgba(0,0,0,.45);border:1px solid rgba(226,179,102,.6);padding:9px 14px;opacity:.85}
+    #film .skip:hover{opacity:1;border-color:#e2b366}
+    #film .skip i{display:inline-block;height:2px;width:0;background:#e2b366;vertical-align:middle;margin-left:8px}
+    #film .letter{position:absolute;left:50%;top:47%;width:min(580px,82vw);padding:38px 46px 30px;transform-origin:50% 0%;
       background:radial-gradient(120% 90% at 50% 40%,#efe0bf 0%,#e2cca0 60%,#c9ad7c 100%);color:#3a2614;box-shadow:0 18px 60px #000c,inset 0 0 60px #8a5a2a55;
-      border-radius:3px;opacity:0;transition:opacity .6s,transform .6s;pointer-events:auto}
-    #film .letter.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+      border-radius:3px;opacity:0;transform:translate(-50%,-50%) perspective(900px) rotateX(78deg) scaleY(.2);transition:opacity .5s,transform 1.4s cubic-bezier(.2,.8,.2,1);pointer-events:auto}
+    #film .letter.on{opacity:1;transform:translate(-50%,-50%) perspective(900px) rotateX(0) scaleY(1)}
+    #film .letter:before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:linear-gradient(90deg,transparent,#8a5a2a55,transparent)}
     #film .letter h3{margin:0 0 14px;font:600 12px ui-sans-serif,system-ui,sans-serif;letter-spacing:.26em;text-transform:uppercase;color:#7a4a1c}
     #film .letter p{margin:0;font-size:clamp(17px,1.6vw,21px);line-height:1.6;font-style:italic}
     #film .letter .sig{margin-top:16px;text-align:right;font-style:normal;font-size:15px;color:#6a3d16}
-    #film .letter .close{margin-top:22px;font:600 11px ui-sans-serif,system-ui,sans-serif;letter-spacing:.18em;text-transform:uppercase;color:#7a5a3a;text-align:center}
+    #film .letter .close{margin-top:22px;font:600 11px ui-sans-serif,system-ui,sans-serif;letter-spacing:.18em;text-transform:uppercase;color:#7a5a3a;text-align:center;opacity:0;transition:opacity .6s}
+    #film .letter .close.on{opacity:1}
   </style>
   <div class="lid"></div><div class="bar t"></div><div class="bar b"></div><div class="sub"><small></small><span></span></div>
   <div class="letter"><h3>Valin's letter</h3><p>${LETTER}</p><div class="sig">Valin</div><div class="close">Press E or click when you have read it</div></div>
-  <div class="white"></div><div class="skip">Hold Space to skip<i></i></div>`;
+  <div class="white"></div><div class="skip">Skip ▸ <span style="opacity:.7">(hold Space)</span><i></i></div>`;
   document.body.appendChild(ui);
   const $ = (c: string) => ui.querySelector(c) as HTMLElement;
-  const lid = $(".lid"), sub = $(".sub"), white = $(".white"), letter = $(".letter"), skipEl = $(".skip"), skipBar = $(".skip i");
-  let letterRead = false;
-  letter.addEventListener("click", () => { letterRead = true; });
+  const lid = $(".lid"), sub = $(".sub"), white = $(".white"), letter = $(".letter"), letterClose = $(".letter .close"), skipEl = $(".skip"), skipBar = $(".skip i");
+  let letterRead = false, skipClicked = false;
+  letter.addEventListener("click", () => { if (letterClose.classList.contains("on")) letterRead = true; });
+  skipEl.addEventListener("click", () => { skipClicked = true; });
   const eyes = (open: number, blur: number) => {
     // Two lids: an ellipse that opens from a slit, its edge soft; the blur clears as he focuses.
     if (open >= 0.999 && blur < 0.05) { lid.style.display = "none"; return; }
@@ -294,139 +350,226 @@ export async function createFilm(d: FilmDeps) {
     lid.style.backdropFilter = b; (lid.style as unknown as Record<string, string>).webkitBackdropFilter = b;
   };
   let subT = 0;
+  /** How long a line holds the screen: its voice file, else a calm reading pace. */
+  const lineDur = (id: string) => { const v = d.voiceLen(id); const l = lineOf(id); return v > 0 ? v + 0.5 : l ? Math.max(1.8, 1.0 + l.text.length * 0.07) : 0; };
   const say = (id: string) => {
     const l = lineOf(id); if (!l) return;
-    subT = Math.max(3, 1.4 + l.text.length * 0.062);
-    if (d.subtitles()) { sub.querySelector("small")!.textContent = l.who; sub.querySelector("span")!.textContent = l.text; sub.style.opacity = "1"; }
-    d.radio(l.who === "Griot" ? subT * 0.9 : 0.25);
+    const v = d.voice(id);
+    subT = v > 0 ? v + 0.4 : lineDur(id);
+    if (d.subtitles()) { sub.querySelector("small")!.textContent = l.who; sub.querySelector("span")!.textContent = l.text; sub.classList.toggle("valin", l.who === "Valin"); sub.style.opacity = "1"; }
+    if (v <= 0 && l.who === "Griot") d.radio(subT * 0.85);
   };
 
-  // ---- the shots: camera from → to (eased), with a lens; times in seconds of film time ----
+  // ---- places ----
   const eyeH = 0.2;
   const ajLie = matAt.clone(); // where his body lies (hips over the mat's middle)
   const head = matAt.clone().addScaledVector(matAxis, 0.78).setY(floor + eyeH);
   const besideMat = new THREE.Vector3(C.x - matAt.x, 0, C.z - matAt.z).normalize(); // from the mat toward the room
   const griotKneel = matAt.clone().addScaledVector(matAxis, 0.42).addScaledVector(besideMat, 0.62);
+  const griotStand = griotKneel.clone().addScaledVector(besideMat, 0.75); // she rises and steps back to face him
   const benchFront = benchAt.clone().addScaledVector(bIn, benchDepth / 2 + 0.42).addScaledVector(bAx, 0.4); // before the plate
   const kneelAt = chestOut.clone().addScaledVector(bIn, 0.62); // the box between him and the bench
   const headOf = new THREE.Vector3();
   const ajHead = () => { const b = player.bones.mixamorigHead; if (b) b.getWorldPosition(headOf); else headOf.copy(player.root.position).setY(floor + 1.6); return headOf; };
-  const griotAside = W(-58, 0.66); // where Griot stands after the letter: by the wall, left of the door
+  const shoulderOf = new THREE.Vector3();
+  const ajShoulder = () => { const b = player.bones.mixamorigRightShoulder; if (b) b.getWorldPosition(shoulderOf); else shoulderOf.copy(player.root.position).setY(floor + 1.45); return shoulderOf; };
   const doorStop = home.door.pos.clone().addScaledVector(f, -1.25).setY(floor);
   const curtainFront = home.door.pos.clone().addScaledVector(f, -0.62).setY(floor);
-  type Shot = { t: number; d: number; p0: V3; l0: V3; p1: V3; l1: V3; fov: number; look?: () => V3 };
-  const up = (p: V3, y: number) => p.clone().setY(floor + y);
-  const shots: Shot[] = [];
-  const shot = (t: number, dur: number, p0: V3, l0: V3, p1: V3, l1: V3, fov = 40, look?: () => V3) => shots.push({ t, d: dur, p0, l0, p1, l1, fov, look });
   const gHead = new THREE.Vector3();
-  const griotHead = () => { const b = griot.bones.head ?? griot.bones.Head; if (b) b.getWorldPosition(gHead); else gHead.copy(griot.root.position).setY(floor + 1.0); return gHead; };
+  const griotHead = () => { const b = griot.bones.head ?? griot.bones.Head; if (b) b.getWorldPosition(gHead); else gHead.copy(griot.root.position).setY(floor + 1.55); return gHead; };
+  const up = (p: V3, y: number) => p.clone().setY(floor + y);
+  /** Keep a camera spot inside the hut's walls. */
+  const inside = (p: V3, k = 0.86) => { const v = p.clone().sub(C).setY(0); const L2 = v.length(); if (L2 > R * k) v.multiplyScalar((R * k) / L2); return C.clone().add(v).setY(p.y); };
 
-  // Beats: [film time, action]. The letter holds the clock until it is read.
+  // ---- the timeline: built at start, step after step, each as long as its line (voice file or reading pace) ----
+  type Shot = { t: number; d: number; p0: V3; l0: V3; p1: V3; l1: V3; fov: number; look?: () => V3 };
+  const shots: Shot[] = [];
   const beats: Array<[number, () => void]> = [];
-  const at = (t: number, fn: () => void) => beats.push([t, fn]);
+  let LETTER_T = 0, END = 0;
   let walkFrom: V3 | null = null, walkTo: V3 | null = null, walkT0 = 0, walkDur = 1, faceTo: number | null = null;
-  const walk = (t: number, from: () => V3, to: V3, dur: number) => at(t, () => { walkFrom = from().clone(); walkTo = to.clone(); walkT0 = t; walkDur = dur; if (A.walk) player.cine(A.walk, { fade: 0.3, speed: 0.95 }); });
-  const turn = (t: number, yaw: () => number) => at(t, () => { faceTo = yaw(); });
-
-  // 1 · the eye (0–8 s): his eyes from the mat, up into Griot's face; the lamp behind her shoulder.
-  shot(0, 8.2, head.clone().setY(floor + eyeH), up(griotKneel, 1.05), head.clone().setY(floor + eyeH + 0.03), up(griotKneel, 1.12), 30, griotHead);
-  at(0.0, () => { griot.root.position.copy(griotKneel); griot.root.rotation.y = yawOf(head.clone().sub(griotKneel)); gPlay("Fixing_Kneeling", 0); });
-  at(2.4, () => say("film-alive"));
-  at(5.6, () => say("film-where"));
-  // 2 · the hut (8.2–19 s): wide and low across the room: he rises, she stands and sits on her stool and tells him.
-  const wideCam = W(30, 0.7, 0.55), wideLook = up(matAt, 0.5);
-  shot(8.2, 6.0, wideCam, wideLook, W(24, 0.62, 0.6), up(matAt.clone().addScaledVector(besideMat, 0.3), 0.75), 38);
-  at(8.6, () => say("film-home"));
-  at(9.4, () => { if (A.arise) player.cine(A.arise, { fade: 0, loop: false, speed: 0.62 }); });
-  at(12.6, () => { if (A.idle) player.cine(A.idle, { fade: 0.5 }); faceTo = yawOf(stoolAt.clone().sub(ajLie)); });
-  // a two-shot from behind his shoulder onto Griot, now on her stool (she moves there on the cut)
-  at(14.2, () => { griot.root.position.copy(stoolAt); griot.root.rotation.y = yawOf(ajLie.clone().sub(stoolAt)); gPlay("Sitting_Talking_Loop", 0); });
-  const toG = stoolAt.clone().sub(ajLie).setY(0).normalize(), sideG = new THREE.Vector3(-toG.z, 0, toG.x);
-  const ots = ajLie.clone().addScaledVector(toG, -0.85).addScaledVector(sideG, 0.38);
-  shot(14.2, 5.0, up(ots, 1.62), up(stoolAt, 0.95), up(ots.clone().addScaledVector(toG, 0.15), 1.58), up(stoolAt, 0.95), 36);
-  at(14.4, () => say("film-broken"));
-  // 3 · the gun (19.2–25 s): he walks to the bench and takes it; close on the plate.
-  walk(19.4, () => player.root.position, benchFront, 2.2);
-  shot(19.2, 2.6, up(ajLie.clone().lerp(benchFront, -0.25), 1.6), up(benchFront, 0.9), up(ajLie.clone().lerp(benchFront, -0.15), 1.6), up(benchFront, 1.0), 40, ajHead);
-  at(19.6, () => say("film-gun"));
-  at(21.6, () => { faceTo = yawOf(benchAt.clone().sub(benchFront)); if (A.pickup) player.cine(A.pickup, { fade: 0.25, loop: false }); });
-  const pickCam = benchAt.clone().addScaledVector(bIn, benchDepth / 2 + 0.55).addScaledVector(bAx, 1.75);
-  shot(21.8, 2.8, up(pickCam, 1.25), up(plateAt.clone().addScaledVector(bIn, 0.25), 0.95), up(pickCam.clone().addScaledVector(bAx, -0.2), 1.2), up(plateAt.clone().addScaledVector(bIn, 0.25), 1.0), 32);
-  at(22.25, () => { gun.visible = false; player.carry({ pistol: true }); });
-  at(23.4, () => { if (A.idle) player.cine(A.idle, { fade: 0.4 }); });
-  // 4 · to the door (24.6–29 s): behind him; light leaks round the curtain. Griot: "Wait."
-  walk(24.6, () => player.root.position, doorStop, 2.6);
-  const dDir = doorStop.clone().sub(benchFront).setY(0).normalize(), dSide = new THREE.Vector3(-dDir.z, 0, dDir.x);
-  const awayG = dSide.dot(stoolAt.clone().sub(benchFront)) > 0 ? -1 : 1;
-  shot(24.6, 4.6, up(benchFront.clone().addScaledVector(dDir, -1.2).addScaledVector(dSide, 0.5 * awayG), 1.7), up(doorStop, 1.2), up(doorStop.clone().addScaledVector(dDir, -2.0).addScaledVector(dSide, 0.55 * awayG), 1.65), up(home.door.pos, 1.3), 42, ajHead);
-  at(25.6, () => { walkG = { from: griot.root.position.clone(), to: stoolAt.clone().addScaledVector(besideMat, 0.45), t0: 25.6, dur: 1.0 }; });
-  at(27.0, () => say("film-wait"));
-  turn(27.6, () => yawOf(griot.root.position.clone().sub(doorStop)));
-  // 5 · the letter (29 s): two-shot across them; she hands it over; the letter opens and holds the film.
-  const mid = doorStop.clone().lerp(stoolAt, 0.5);
-  const side2 = new THREE.Vector3().subVectors(stoolAt, doorStop).normalize();
-  const perp = new THREE.Vector3(-side2.z, 0, side2.x);
-  shot(29.0, 4.0, up(mid.clone().addScaledVector(perp, 2.0), 1.45), up(mid, 1.2), up(mid.clone().addScaledVector(perp, 1.75), 1.42), up(mid, 1.25), 34);
-  at(29.0, () => { const g = griot.root.position; const to = doorStop.clone().addScaledVector(side2, 0.85); walkG = { from: g.clone(), to, t0: 29.0, dur: 1.4 }; });
-  at(30.6, () => { gPlay("Interact", 0.3, true); if (A.interact) player.cine(A.interact, { fade: 0.3, loop: false }); });
-  const LETTER_T = 31.8;
-  at(LETTER_T, () => { letter.classList.add("on"); holding = true; letterOpenedAt = clock; });
-  at(LETTER_T + 0.01, () => { if (A.idle) player.cine(A.idle, { fade: 0.5 }); gPlay("Idle_Talking_Loop", 0.5); });
-  // 6 · the box (32–41 s): back to the bench; he kneels; the box slides out; the lid opens on the glowing blade.
-  at(32.0, () => { walkG = { from: griot.root.position.clone(), to: griotAside.clone(), t0: 32.0, dur: 2.2 }; });
-  walk(32.2, () => player.root.position, kneelAt, 2.4);
-  shot(32.0, 2.8, up(mid.clone().addScaledVector(perp, 1.75), 1.42), up(benchAt, 0.8), up(C.clone().addScaledVector(bIn, -0.3), 1.5), up(benchAt, 0.6), 38);
-  at(34.7, () => { faceTo = yawOf(bIn.clone().negate()); if (A.kneel) player.cine(A.kneel, { fade: 0.4 }); });
-  const boxCam0 = chestOut.clone().addScaledVector(bAx, 1.05).addScaledVector(bIn, 0.45);
-  shot(34.8, 6.4, up(boxCam0, 1.0), up(chestOut, 0.3), up(boxCam0.clone().lerp(chestOut, 0.2), 0.92), up(chestOut, 0.28), 36);
-  void along;
-  at(35.2, () => { boxSlide = { t0: 35.2, dur: 1.1 }; });
-  at(36.6, () => { lidOpen = { t0: 36.6, dur: 1.2, from: 0, to: 1 }; });
-  at(37.4, () => say("film-blade"));
-  at(39.2, () => { vd.root.visible = false; player.carry({ blade: true, sheath: false }); });
-  at(40.2, () => { lidOpen = { t0: 40.2, dur: 0.8, from: 1, to: 0 }; });
-  at(40.6, () => { if (A.idle) player.cine(A.idle, { fade: 0.5 }); });
-  at(41.2, () => { player.carry({ blade: false, sheath: true }); });
-  // 7 · the white cut (41.4–47 s): to the curtain; "Go."; he pulls it aside; white fills the screen.
-  walk(41.6, () => player.root.position, curtainFront, 3.0);
-  const doorCam = curtainFront.clone().addScaledVector(r, 1.05).addScaledVector(f, -0.15);
-  shot(41.4, 3.6, up(doorCam, 1.55), up(C, 1.2), up(doorCam.clone().addScaledVector(f, -0.25), 1.55), up(C, 1.3), 44, ajHead);
-  at(41.8, () => say("film-go"));
-  at(44.6, () => { faceTo = yawOf(f); if (A.interact) player.cine(A.interact, { fade: 0.25, loop: false }); });
-  shot(45.0, 2.5, up(curtainFront.clone().addScaledVector(f, -1.6).addScaledVector(r, 0.5), 1.45), up(home.door.pos, 1.3), up(curtainFront.clone().addScaledVector(f, -1.3).addScaledVector(r, 0.45), 1.45), up(home.door.pos, 1.3), 40);
-  at(45.3, () => { pull = { t0: 45.3, dur: 1.0 }; });
-  const END = 47.4;
-
-  // ---- the clock ----
-  let clock = 0, T = 0, next = 0, holding = false, letterOpenedAt = 0, playing = false, skippable = false, skipHold = 0, ended = false;
   let walkG: { from: V3; to: V3; t0: number; dur: number } | null = null;
-  let boxSlide: { t0: number; dur: number } | null = null;
+  let boxSlide: { t0: number; dur: number; from: number; to: number } | null = null;
   let lidOpen: { t0: number; dur: number; from: number; to: number } | null = null;
   let pull: { t0: number; dur: number } | null = null;
+  let change: { t0: number } | null = null;
+  const build = () => {
+    shots.length = 0; beats.length = 0;
+    const at = (t: number, fn: () => void) => beats.push([t, fn]);
+    const shot = (t: number, dur: number, p0: V3, l0: V3, p1: V3, l1: V3, fov = 40, look?: () => V3) => shots.push({ t, d: dur, p0, l0, p1, l1, fov, look });
+    const walk = (t: number, from: () => V3, to: V3, dur: number) => at(t, () => { walkFrom = from().clone(); walkTo = to.clone(); walkT0 = t; walkDur = dur; if (A.walk) player.cine(A.walk, { fade: 0.35, speed: 0.9 }); });
+    const steps = (t: number, n: number, every: number) => { for (let i = 0; i < n; i++) at(t + i * every, () => d.cue("step", { gain: 0.55 + Math.random() * 0.2, rate: 0.92 + Math.random() * 0.16, fallback: () => d.cue("_tap") })); };
+    let tc = 0;
+    const line = (id: string, gap = 0.35) => { const t = tc; at(t, () => say(id)); tc += lineDur(id) + gap; return t; };
+
+    // 1 · the eye (0–12 s): black; the room's sound first; a breath; his eyes open on Griot kneeling over him.
+    shot(0, 13, head.clone(), up(griotKneel, 1.05), head.clone().setY(floor + eyeH + 0.03), up(griotKneel, 1.12), 30, griotHead);
+    at(0, () => { griot.root.position.copy(griotKneel); griot.root.rotation.y = yawOf(head.clone().sub(griotKneel)); gPlay("Fixing_Kneeling", 0); d.cue("room", { gain: 0.8 }); });
+    at(0.6, () => d.cue("breath", { gain: 0.7 }));
+    at(2.2, () => d.cue("heartbeat", { gain: 0.8 }));
+    at(4.4, () => { say("film-gasp"); d.cue("gasp", { gain: 1 }); });
+    tc = 6.0; line("film-alive", 1.0);
+    tc = Math.max(tc, 11.0); line("film-where", 0.6);
+    // 2 · she answers; he sits up slowly; she rises and stands back (she never kneels again). Side-on to the two
+    // of them, from the side of the room that has space, so neither hides the other.
+    const pairDir = griotStand.clone().sub(ajLie).setY(0).normalize(), pairSide = new THREE.Vector3(-pairDir.z, 0, pairDir.x);
+    const pairMid = ajLie.clone().lerp(griotStand, 0.45);
+    const sideA = pairMid.clone().addScaledVector(pairSide, 2.3), sideB = pairMid.clone().addScaledVector(pairSide, -2.3);
+    const wideAt = inside(sideA.distanceTo(C) < sideB.distanceTo(C) ? sideA : sideB);
+    shot(tc, 9, up(wideAt, 1.05), up(pairMid, 0.55), up(inside(wideAt.clone().lerp(pairMid, 0.12)), 1.15), up(pairMid, 0.85), 40);
+    line("film-home", 0.5);
+    const riseT = tc;
+    at(riseT, () => { if (A.arise) player.cine(A.arise, { fade: 0, loop: false, speed: 0.4 }); d.cue("cloth", { gain: 0.7 }); });
+    at(riseT + 0.8, () => { gPlay("Idle_Loop", 1.4); walkG = { from: griotKneel.clone(), to: griotStand.clone(), t0: riseT + 0.8, dur: 2.2 }; d.cue("cloth", { gain: 0.5, rate: 1.1 }); });
+    line("film-howlong", 0.4);
+    at(riseT + 4.6, () => { if (A.idle) player.cine(A.idle, { fade: 0.8 }); faceTo = yawOf(griotStand.clone().sub(ajLie)); });
+    // standing now: the same side, at eye level, a little wider
+    const standAt = inside(wideAt.clone().addScaledVector(pairSide.clone().multiplyScalar(wideAt.distanceTo(sideA) < 0.01 ? 1 : -1), 0.4));
+    shot(riseT + 4.2, 30, up(standAt, 1.5), up(pairMid, 1.35), up(inside(standAt.clone().lerp(pairMid, 0.1)), 1.5), up(pairMid, 1.38), 46);
+    line("film-twenty", 0.6);
+    // 3 · eye to eye: she tells him everything (over his shoulder onto her; onto him; the two of them).
+    const toG = griotStand.clone().sub(ajLie).setY(0).normalize(), sideG = new THREE.Vector3(-toG.z, 0, toG.x);
+    const otsOnG = ajLie.clone().addScaledVector(toG, -0.8).addScaledVector(sideG, 0.42);
+    const otsOnA = griotStand.clone().addScaledVector(toG, 0.8).addScaledVector(sideG, -0.42);
+    const mid = ajLie.clone().lerp(griotStand, 0.5);
+    at(tc, () => gPlay("Idle_Talking_Loop", 0.6));
+    shot(tc, lineDur("film-valin") + 0.6, up(otsOnG, 1.62), up(griotStand, 1.4), up(otsOnG.clone().addScaledVector(toG, 0.25), 1.6), up(griotStand, 1.45), 34, griotHead);
+    line("film-valin", 0.5);
+    shot(tc, lineDur("film-broken") + 0.5, up(otsOnA, 1.6), up(ajLie, 1.5), up(otsOnA.clone().addScaledVector(toG, -0.2), 1.6), up(ajLie, 1.55), 32, ajHead);
+    line("film-broken", 0.5);
+    shot(tc, lineDur("film-me") + 0.4, up(ajLie.clone().addScaledVector(toG, 1.05).addScaledVector(sideG, 0.2), 1.6), up(ajLie, 1.55), up(ajLie.clone().addScaledVector(toG, 0.95).addScaledVector(sideG, 0.18), 1.6), up(ajLie, 1.58), 28, ajHead);
+    at(tc, () => { if (A.talk) player.cine(A.talk, { fade: 0.5 }); });
+    line("film-me", 0.6);
+    at(tc, () => { if (A.idle) player.cine(A.idle, { fade: 0.6 }); });
+    shot(tc, lineDur("film-teach") + 0.8, up(mid.clone().addScaledVector(sideG, 2.3), 1.5), up(mid, 1.3), up(mid.clone().addScaledVector(sideG, 1.9), 1.48), up(mid, 1.35), 36);
+    line("film-teach", 0.7);
+    at(tc, () => { if (A.talk) player.cine(A.talk, { fade: 0.5 }); });
+    line("film-hands", 0.4);
+    at(tc, () => { gPlay("Interact", 0.4, true); if (A.idle) player.cine(A.idle, { fade: 0.6 }); });
+    line("film-gear", 0.3);
+    // 4 · his things: to the bench; he picks up his gun. (His cap goes on here once the bald head and cap exist.)
+    const gearT = tc;
+    walk(gearT, () => player.root.position, benchFront, 3.2);
+    steps(gearT + 0.35, 5, 0.6);
+    at(gearT + 0.5, () => gPlay("Idle_Loop", 0.6));
+    shot(gearT, 3.4, up(ajLie.clone().lerp(benchFront, -0.25), 1.6), up(benchFront, 0.9), up(ajLie.clone().lerp(benchFront, -0.1), 1.6), up(benchFront, 1.0), 40, ajHead);
+    const pickT = gearT + 3.4;
+    at(pickT, () => { faceTo = yawOf(benchAt.clone().sub(benchFront)); if (A.pickup) player.cine(A.pickup, { fade: 0.3, loop: false, speed: 0.6 }); });
+    const pickCam = benchAt.clone().addScaledVector(bIn, benchDepth / 2 + 0.55).addScaledVector(bAx, 1.75);
+    shot(pickT, 3.0, up(pickCam, 1.25), up(plateAt.clone().addScaledVector(bIn, 0.25), 0.95), up(pickCam.clone().addScaledVector(bAx, -0.2), 1.2), up(plateAt.clone().addScaledVector(bIn, 0.25), 1.0), 32);
+    at(pickT + 0.75, () => { gun.visible = false; player.carry({ pistol: true }); d.cue("gun", { gain: 0.9, fallback: () => d.cue("_click") }); });
+    at(pickT + 2.2, () => { if (A.idle) player.cine(A.idle, { fade: 0.5 }); });
+    // 5 · toward the door; "Wait." She brings the letter; he takes it and unfolds it; Valin's voice reads it.
+    const doorT = pickT + 2.8;
+    walk(doorT, () => player.root.position, doorStop, 3.0);
+    steps(doorT + 0.3, 5, 0.6);
+    const dDir = doorStop.clone().sub(benchFront).setY(0).normalize(), dSide = new THREE.Vector3(-dDir.z, 0, dDir.x);
+    const awayG = dSide.dot(griotStand.clone().sub(benchFront)) > 0 ? -1 : 1;
+    shot(doorT, 3.6, up(benchFront.clone().addScaledVector(dDir, -1.2).addScaledVector(dSide, 0.5 * awayG), 1.7), up(doorStop, 1.2), up(doorStop.clone().addScaledVector(dDir, -2.0).addScaledVector(dSide, 0.55 * awayG), 1.65), up(home.door.pos, 1.3), 42, ajHead);
+    tc = doorT + 2.4; line("film-wait", 0.2);
+    at(doorT + 3.0, () => { faceTo = yawOf(griot.root.position.clone().sub(doorStop)); });
+    const handT = tc;
+    const side2 = new THREE.Vector3().subVectors(griotStand, doorStop).normalize(), perp = new THREE.Vector3(-side2.z, 0, side2.x);
+    const mid2 = doorStop.clone().lerp(griotStand, 0.35);
+    shot(handT, 4.6, up(mid2.clone().addScaledVector(perp, 2.0), 1.45), up(mid2, 1.2), up(mid2.clone().addScaledVector(perp, 1.7), 1.42), up(mid2, 1.25), 34);
+    at(handT, () => { walkG = { from: griot.root.position.clone(), to: doorStop.clone().addScaledVector(side2, 0.85), t0: handT, dur: 1.8 }; });
+    steps(handT + 0.2, 3, 0.6);
+    at(handT + 2.0, () => { gPlay("Interact", 0.3, true); if (A.interact) player.cine(A.interact, { fade: 0.3, loop: false, speed: 0.8 }); d.cue("paper", { gain: 0.8 }); });
+    LETTER_T = handT + 3.6;
+    at(LETTER_T, () => { letter.classList.add("on"); d.cue("unfold", { gain: 0.9, fallback: () => d.cue("_paper") }); holding = true; letterOpenedAt = clock; letterVoice = 0; });
+    at(LETTER_T + 0.01, () => { if (A.idle) player.cine(A.idle, { fade: 0.5 }); gPlay("Idle_Loop", 0.5); });
+    // 6 · the box (after the letter): he kneels, slides it out, the lid rises on the glowing blade lying flat; his
+    // hand reaches in and takes it; the lid closes, the box goes back; he stands.
+    tc = LETTER_T + 0.5;
+    const boxT = tc;
+    at(boxT, () => { walkG = { from: griot.root.position.clone(), to: griotStand.clone().addScaledVector(toG, 0.4), t0: boxT, dur: 2.2 }; });
+    walk(boxT + 0.2, () => player.root.position, kneelAt, 2.8);
+    steps(boxT + 0.5, 4, 0.6);
+    shot(boxT, 3.0, up(mid2.clone().addScaledVector(perp, 1.7), 1.42), up(benchAt, 0.8), up(C.clone().addScaledVector(bIn, -0.3), 1.5), up(benchAt, 0.6), 38);
+    const kneelT = boxT + 3.1;
+    at(kneelT, () => { faceTo = yawOf(bIn.clone().negate()); if (A.kneel) player.cine(A.kneel, { fade: 0.9, speed: 0.55 }); d.cue("cloth", { gain: 0.6 }); });
+    const boxCam0 = chestOut.clone().addScaledVector(bAx, 1.05).addScaledVector(bIn, 0.45);
+    shot(kneelT + 0.6, 4.2, up(boxCam0, 1.0), up(chestOut, 0.3), up(boxCam0.clone().lerp(chestOut, 0.15), 0.95), up(chestOut, 0.3), 36);
+    at(kneelT + 1.4, () => { boxSlide = { t0: kneelT + 1.4, dur: 1.8, from: 0, to: 1 }; d.cue("scrape", { gain: 0.8 }); });
+    at(kneelT + 3.4, () => { lidOpen = { t0: kneelT + 3.4, dur: 2.0, from: 0, to: 1 }; d.cue("creak", { gain: 0.8 }); });
+    at(kneelT + 4.2, () => d.cue("shimmer", { gain: 0.6 }));
+    // close on the blade, flat in the box; the hand comes in
+    const inBox = chestOut.clone().setY(floor + 0.3);
+    shot(kneelT + 4.8, 5.4, up(chestOut.clone().addScaledVector(bAx, 0.55).addScaledVector(bIn, 0.25), 0.78), inBox, up(chestOut.clone().addScaledVector(bAx, 0.42).addScaledVector(bIn, 0.2), 0.7), inBox, 30);
+    tc = kneelT + 4.9; line("film-blade", 0.4);
+    const grabT = Math.max(tc, kneelT + 8.6);
+    at(grabT, () => { vd.root.visible = false; player.carry({ blade: true, sheath: false }); d.cue("ring", { gain: 0.9, fallback: () => d.cue("_ring") }); });
+    at(grabT + 1.2, () => { lidOpen = { t0: grabT + 1.2, dur: 0.9, from: 1, to: 0 }; d.cue("thud", { gain: 0.8 }); });
+    at(grabT + 2.2, () => { boxSlide = { t0: grabT + 2.2, dur: 1.3, from: 1, to: 0 }; d.cue("scrape", { gain: 0.6, rate: 1.1 }); });
+    shot(grabT + 1.0, 4.2, up(C.clone().addScaledVector(bIn, -0.6).addScaledVector(bAx, 0.8), 1.45), up(kneelAt, 0.9), up(C.clone().addScaledVector(bIn, -0.5).addScaledVector(bAx, 0.7), 1.5), up(kneelAt, 1.2), 38);
+    at(grabT + 3.0, () => { if (A.idle) player.cine(A.idle, { fade: 1.3 }); d.cue("cloth", { gain: 0.6 }); });
+    at(grabT + 4.0, () => { player.carry({ blade: false, sheath: true }); d.cue("sheath", { gain: 0.8, fallback: () => d.cue("_click") }); });
+    // 7 · Griot's change: she steps back, speaks; light swells round her; a flash; a bird of light on his shoulder.
+    tc = grabT + 4.6;
+    at(tc, () => { faceTo = yawOf(griot.root.position.clone().sub(kneelAt)); });
+    const gNow = griotStand.clone().addScaledVector(toG, 0.4);
+    const chCam = kneelAt.clone().lerp(gNow, 0.5).addScaledVector(new THREE.Vector3(-(gNow.z - kneelAt.z), 0, gNow.x - kneelAt.x).normalize(), 2.4);
+    shot(tc, lineDur("film-eyes") + 5.6, up(chCam, 1.4), up(gNow, 1.2), up(chCam.clone().lerp(gNow, 0.15), 1.35), up(gNow, 1.3), 38);
+    at(tc, () => gPlay("Idle_Talking_Loop", 0.4));
+    line("film-eyes", 0.3);
+    const chT = tc;
+    at(chT, () => { change = { t0: chT }; d.cue("rise", { gain: 0.9 }); });
+    at(chT + 2.6, () => d.cue("flash", { gain: 1 }));
+    at(chT + 3.4, () => d.cue("wings", { gain: 0.8 }));
+    tc = chT + 5.2;
+    shot(tc, 3.4, up(kneelAt.clone().addScaledVector(toG, 1.0).addScaledVector(sideG, 0.6), 1.6), up(kneelAt, 1.45), up(kneelAt.clone().addScaledVector(toG, 0.9).addScaledVector(sideG, 0.5), 1.6), up(kneelAt, 1.5), 32, ajShoulder);
+    line("film-close", 0.6);
+    // 8 · the white cut: to the curtain; he pulls it aside; white fills the screen.
+    const curT = tc;
+    walk(curT, () => player.root.position, curtainFront, 3.0);
+    steps(curT + 0.3, 5, 0.6);
+    const doorCam = curtainFront.clone().addScaledVector(r, 1.05).addScaledVector(f, -0.15);
+    shot(curT, 3.4, up(doorCam, 1.55), up(C, 1.2), up(doorCam.clone().addScaledVector(f, -0.25), 1.55), up(C, 1.3), 44, ajHead);
+    at(curT + 3.2, () => { faceTo = yawOf(f); if (A.interact) player.cine(A.interact, { fade: 0.25, loop: false }); });
+    shot(curT + 3.4, 3.0, up(curtainFront.clone().addScaledVector(f, -1.6).addScaledVector(r, 0.5), 1.45), up(home.door.pos, 1.3), up(curtainFront.clone().addScaledVector(f, -1.3).addScaledVector(r, 0.45), 1.45), up(home.door.pos, 1.3), 40);
+    at(curT + 3.8, () => { pull = { t0: curT + 3.8, dur: 1.0 }; d.cue("curtain", { gain: 0.8 }); d.cue("wind", { gain: 0.7 }); });
+    END = curT + 6.4;
+    beats.sort((a, b) => a[0] - b[0]);
+    shots.sort((a, b) => a.t - b.t);
+  };
+
+  // ---- the clock ----
+  let clock = 0, T = 0, next = 0, holding = false, letterOpenedAt = 0, letterVoice = 0, playing = false, skipHold = 0, ended = false;
   const ease = (x: number) => x * x * (3 - 2 * x);
   const k01 = (t: number, t0: number, dur: number) => THREE.MathUtils.clamp((t - t0) / dur, 0, 1);
 
   // Scene state saved at start, put back at the end.
   const hidden: THREE.Object3D[] = [];
   const saved = { sun: 0, hemi: 0, env: 1, exp: 1, light: { i: 0, c: new THREE.Color(), d: 0, p: new THREE.Vector3() }, fov: 50 };
+  const birdAt = new THREE.Vector3();
 
   const reset = () => {
-    clock = 0; T = 0; next = 0; holding = false; ended = false; skipHold = 0; letterRead = false;
-    walkFrom = walkTo = null; faceTo = null; walkG = null; boxSlide = null; lidOpen = null; pull = null;
+    clock = 0; T = 0; next = 0; holding = false; ended = false; skipHold = 0; letterRead = false; skipClicked = false; letterVoice = 0;
+    walkFrom = walkTo = null; faceTo = null; walkG = null; boxSlide = null; lidOpen = null; pull = null; change = null;
     gun.visible = true; vd.root.visible = true; vd.setGlow(1.6);
+    // Valin's dagger lies flat in its box (owner: "in a falling position, horizontally").
+    vd.root.rotation.set(Math.PI / 2, 0, Math.PI / 2);
     chest.position.copy(chestRest); hinge.rotation.x = 0; curU.uOpen.value = 0; dayU.uK.value = 0.3; curU.uDay.value = 0.25;
     player.root.position.copy(ajLie).setY(floor); player.root.rotation.y = yawOf(matAxis.clone().negate());
     player.carry({ pistol: false, sheath: false, blade: false });
     if (A.arise) { player.cine(A.arise, { fade: 0, loop: false, speed: 0 }); }
-    letter.classList.remove("on"); white.style.transition = "none"; white.style.opacity = "0"; sub.style.opacity = "0";
-    beats.sort((a, b) => a[0] - b[0]);
+    griot.root.visible = true; griot.root.scale.setScalar(1);
+    for (const m of gMats) { m.emissive.set("#ffb24a"); m.emissiveIntensity = 0; }
+    shell.visible = false; sparks.visible = false; bird.visible = false; shellU.uK.value = 0; spU.uK.value = 0;
+    letter.classList.remove("on"); letterClose.classList.remove("on"); white.style.transition = "none"; white.style.opacity = "0"; sub.style.opacity = "0";
+    build();
   };
 
   const film = {
     get playing() { return playing; },
-    /** Start the film (skippable after the first view). */
-    start(canSkip: boolean) {
-      playing = true; skippable = canSkip; reset();
+    /** The sound files the film uses (fetched at boot so the timeline can be built from their real lengths). */
+    assets(): string[] {
+      const vo = ["film-gasp", "film-alive", "film-where", "film-home", "film-howlong", "film-twenty", "film-valin", "film-broken", "film-me", "film-teach", "film-hands", "film-gear", "film-wait", "film-letter", "film-blade", "film-eyes", "film-close"];
+      const fx = ["room", "breath", "heartbeat", "gasp", "cloth", "step", "gun", "paper", "unfold", "scrape", "creak", "shimmer", "ring", "thud", "sheath", "rise", "flash", "wings", "curtain", "wind"];
+      return [...vo.map((v) => `./assets/vo/${v}.m4a`), ...fx.map((x) => `./assets/sfx/film/${x}.m4a`)];
+    },
+    /** Start the film. Owner, 16 Dec: it plays every time; Skip (click, or hold Space) ends it. */
+    start(_canSkip: boolean) {
+      playing = true; reset();
       group.visible = true;
       // Inside the hut nothing outside is seen (the curtain is drawn): hide the world but the ground and the sky.
       hidden.length = 0;
@@ -435,30 +578,36 @@ export async function createFilm(d: FilmDeps) {
         if (c.name === "sky" || c.userData.keepInFilm) continue;
         c.visible = false; hidden.push(c);
       }
-      // A lamp-lit room: the sun and sky light down to a breath, the oil lamp the key.
+      // A lamp-lit room, but readable (owner, 16 Dec: "the black is too much"): a soft fill from the sky through the
+      // thatch and the door's cloth, lifted shadows; the oil lamp stays the warm key.
       saved.sun = world.sky.sun.intensity; saved.hemi = world.sky.hemi.intensity; saved.env = world.scene.environmentIntensity;
       saved.exp = world.post.final.uniforms.uExposure.value as number; saved.fov = camera.fov;
       saved.light = { i: d.light.intensity, c: d.light.color.clone(), d: d.light.distance, p: d.light.position.clone() };
-      world.sky.sun.intensity = 0.04; world.sky.hemi.intensity = 0.05; world.scene.environmentIntensity = 0.05;
-      d.light.color.set("#ff9a48"); d.light.distance = 7.5; d.light.position.copy(flameAt).setY(flameAt.y + 0.18);
-      world.post.setGrade({ crush: 0.06, contrast: 1.16, saturation: 0.9, shadowTint: new THREE.Color(0.6, 0.72, 0.82), highlightTint: new THREE.Color(1.0, 0.8, 0.56), split: 0.08, vignette: 0.55, grain: 0.07 });
-      world.post.setExposure(1.25);
+      world.sky.sun.intensity = 0.12; world.sky.hemi.intensity = 0.34; world.scene.environmentIntensity = 0.3;
+      d.light.color.set("#ff9a48"); d.light.distance = 9; d.light.position.copy(flameAt).setY(flameAt.y + 0.18);
+      world.post.setGrade({ crush: 0.0, contrast: 1.04, saturation: 0.95, shadowTint: new THREE.Color(0.72, 0.8, 0.88), highlightTint: new THREE.Color(1.0, 0.84, 0.62), split: 0.06, vignette: 0.3, grain: 0.06, lift: 0.025 });
+      world.post.setExposure(1.55);
       ui.classList.add("on");
-      skipEl.style.opacity = canSkip ? "1" : "0";
+      skipEl.style.display = "block";
       eyes(0, 14);
     },
     /** Step the film; "cut" once (the screen is white: put him outside and start play), then "done". */
     update(dt: number): "run" | "cut" | "done" {
       if (!playing) return "done";
       clock += dt;
-      // Skip: hold Space (after the first view).
-      if (skippable && !ended) {
+      // Skip: click Skip, or hold Space.
+      if (!ended) {
         skipHold = d.keys.skip() ? skipHold + dt : Math.max(0, skipHold - dt * 2);
         skipBar.style.width = `${Math.min(1, skipHold / 0.7) * 46}px`;
-        if (skipHold > 0.7) { T = END; next = beats.length; white.style.transition = "none"; white.style.opacity = "1"; }
+        if (skipHold > 0.7 || skipClicked) { T = END; next = beats.length; holding = false; letter.classList.remove("on"); white.style.transition = "none"; white.style.opacity = "1"; }
       }
       if (holding) {
-        if (d.keys.read() || letterRead || (navigator.webdriver && clock - letterOpenedAt > 3)) { holding = false; letter.classList.remove("on"); }
+        // Valin's voice reads it once the paper has opened; "Press E" shows when she has finished (or after a while
+        // without a voice file); E or a click goes on.
+        if (letterVoice === 0 && clock - letterOpenedAt > 1.2) { letterVoice = 1; say("film-letter"); }
+        const readFor = Math.max(4, lineDur("film-letter") * (d.voiceLen("film-letter") > 0 ? 1 : 0.5));
+        if (clock - letterOpenedAt > 1.2 + readFor) letterClose.classList.add("on");
+        if (letterClose.classList.contains("on") && (d.keys.read() || letterRead) || (navigator.webdriver && clock - letterOpenedAt > 3)) { holding = false; letter.classList.remove("on"); d.cue("paper", { gain: 0.6 }); }
       } else T += dt;
       while (next < beats.length && beats[next][0] <= T) beats[next++][1]();
       if (holding) T = LETTER_T + 0.02;
@@ -469,29 +618,66 @@ export async function createFilm(d: FilmDeps) {
         player.root.position.lerpVectors(walkFrom, walkTo, ease(k)).setY(floor);
         const dir = walkTo.clone().sub(walkFrom);
         if (dir.lengthSq() > 1e-4 && k < 1) faceTo = yawOf(dir);
-        if (k >= 1) { walkFrom = walkTo = null; if (A.idle) player.cine(A.idle, { fade: 0.35 }); }
+        if (k >= 1) { walkFrom = walkTo = null; if (A.idle) player.cine(A.idle, { fade: 0.45 }); }
       }
       if (faceTo !== null) {
         const cur = player.root.rotation.y, dlt = Math.atan2(Math.sin(faceTo - cur), Math.cos(faceTo - cur));
-        player.root.rotation.y = cur + dlt * Math.min(1, dt * 5);
+        player.root.rotation.y = cur + dlt * Math.min(1, dt * 3.5);
         if (Math.abs(dlt) < 0.01) faceTo = null;
       }
       if (walkG) {
         const k = k01(T, walkG.t0, walkG.dur);
-        // Griot walks while she moves, then stands and talks.
-        if (k < 1 && gAct?.getClip().name !== gClips.get("Walk_Loop")?.name) gPlay("Walk_Loop", 0.25);
-        if (k >= 1 && gAct?.getClip() === gClips.get("Walk_Loop")) gPlay("Idle_Talking_Loop", 0.35);
+        const moving = walkG.from.distanceTo(walkG.to) > 0.3;
+        if (moving && k < 1 && gAct?.getClip() !== gClips.get("Walk_Loop")) gPlay("Walk_Loop", 0.3);
+        if (moving && k >= 1 && gAct?.getClip() === gClips.get("Walk_Loop")) gPlay("Idle_Talking_Loop", 0.4);
         griot.root.position.lerpVectors(walkG.from, walkG.to, ease(k));
-        if (k < 1) griot.root.rotation.y = yawOf(walkG.to.clone().sub(walkG.from));
-        else griot.root.rotation.y = yawOf(player.root.position.clone().sub(griot.root.position));
+        if (k < 1 && moving) griot.root.rotation.y = yawOf(walkG.to.clone().sub(walkG.from));
+      }
+      // She keeps her eyes on him whenever she is not walking.
+      if (!walkG || k01(T, walkG.t0, walkG.dur) >= 1) {
+        const want = yawOf(player.root.position.clone().sub(griot.root.position)), cur = griot.root.rotation.y;
+        griot.root.rotation.y = cur + Math.atan2(Math.sin(want - cur), Math.cos(want - cur)) * Math.min(1, dt * 3);
       }
       player.cineUpdate(dt);
       griot.mixer.update(dt);
 
       // The box, the lid, the blade's light.
-      if (boxSlide) chest.position.lerpVectors(chestRest, chestOut, ease(k01(T, boxSlide.t0, boxSlide.dur)));
+      if (boxSlide) { const k = ease(k01(T, boxSlide.t0, boxSlide.dur)); chest.position.lerpVectors(chestRest, chestOut, THREE.MathUtils.lerp(boxSlide.from, boxSlide.to, k)); }
       if (lidOpen) hinge.rotation.x = -1.85 * THREE.MathUtils.lerp(lidOpen.from, lidOpen.to, ease(k01(T, lidOpen.t0, lidOpen.dur)));
       vd.setGlow(1.2 + 0.5 * Math.sin(clock * 2.2));
+
+      // Griot's change: 0–2.6 s she glows and the shell swells, sparks spiral up; 2.6 s the flash (she is gone);
+      // then the bird of light rises and arcs to his right shoulder (by 4.6 s) and stays there.
+      let flashK = 0;
+      if (change) {
+        const c = T - change.t0, gp = griot.root.position;
+        spU.uT.value = clock; shellU.uT.value = clock; spU.uPx.value = d.renderer.domElement.height;
+        if (c < 2.6) {
+          const k = c / 2.6;
+          for (const m of gMats) m.emissiveIntensity = 3.5 * ease(k);
+          shell.visible = sparks.visible = true;
+          shell.position.copy(gp).setY(floor + 0.95); shell.scale.set(0.8 + k * 0.7, 1.25 + k * 0.9, 0.8 + k * 0.7); shellU.uK.value = ease(k) * 1.4;
+          sparks.position.copy(gp).setY(floor); spU.uK.value = Math.min(1, k * 2);
+          griot.root.position.y = floor + Math.sin(k * Math.PI * 0.5) * 0.12;
+        } else {
+          griot.root.visible = false;
+          const k2 = k01(c, 2.6, 0.5);
+          shellU.uK.value = 1.4 * (1 - k2) * 2.0; shell.scale.multiplyScalar(0.985);
+          spU.uK.value = Math.max(0, 1 - k01(c, 2.6, 1.6));
+          if (spU.uK.value <= 0) sparks.visible = false;
+          if (k2 >= 1) shell.visible = false;
+          flashK = Math.max(0, 1 - k01(c, 2.6, 0.7));
+          // the bird of light: rises from where she stood, arcs over and settles on his right shoulder
+          bird.visible = true;
+          const kb = ease(k01(c, 2.9, 1.7));
+          const from = new THREE.Vector3(gp.x, floor + 1.2, gp.z), to = ajShoulder().clone().add(new THREE.Vector3(0, 0.12, 0));
+          birdAt.lerpVectors(from, to, kb); birdAt.y += Math.sin(kb * Math.PI) * 0.7;
+          bird.position.copy(birdAt);
+          bird.scale.setScalar(0.22 + 0.08 * Math.sin(clock * 9) * (1 - kb) + 0.04 * Math.sin(clock * 2.3));
+        }
+      } else if (bird.visible) bird.position.copy(ajShoulder()).add(new THREE.Vector3(0, 0.12, 0));
+      if (change && T - change.t0 > 4.6) bird.position.copy(ajShoulder()).add(new THREE.Vector3(0, 0.12 + Math.sin(clock * 2) * 0.01, 0));
+
       // The curtain, the day behind it, the white.
       curU.uT.value = clock;
       if (pull) {
@@ -502,17 +688,20 @@ export async function createFilm(d: FilmDeps) {
         d.light.color.lerpColors(new THREE.Color("#ff9a48"), new THREE.Color("#fff3e0"), k);
         white.style.transition = "none";
         white.style.opacity = `${ease(k01(T, pull.t0 + 0.55, 1.5))}`;
-      }
-      // The lamp breathes: a slow flicker, never a strobe.
+      } else if (flashK > 0) { white.style.transition = "none"; white.style.opacity = `${(flashK * 0.75).toFixed(3)}`; }
+      else if (change && white.style.opacity !== "0") white.style.opacity = "0";
+      // The lamp breathes: a slow flicker, never a strobe; the change floods the room with gold.
       const fl = 0.9 + 0.06 * Math.sin(clock * 7.3) + 0.04 * Math.sin(clock * 12.1 + 1.3);
-      d.light.intensity = (pull ? 7 + 30 * k01(T, pull.t0, 1.5) : 7) * fl;
+      const glow = change ? Math.max(0, Math.min(1, (T - change.t0) / 2.6)) * (T - change.t0 < 2.6 ? 1 : flashK) : 0;
+      d.light.intensity = (pull ? 7 + 30 * k01(T, pull.t0, 1.5) : 8) * fl + glow * 26;
+      if (change && !pull) d.light.color.lerpColors(new THREE.Color("#ff9a48"), new THREE.Color("#ffd27a"), glow);
       flames.update(clock);
 
-      // The eye: a slit, closing, half open, a blink, open; the blur clears as he focuses.
-      if (T < 8.2) {
-        const o = T < 1.4 ? 0 : T < 2.0 ? 0.25 * ease(k01(T, 1.4, 0.6)) : T < 2.6 ? 0.25 * (1 - ease(k01(T, 2.0, 0.6))) : T < 3.6 ? 0.6 * ease(k01(T, 2.6, 1.0))
-          : T < 3.9 ? 0.6 * (1 - ease(k01(T, 3.6, 0.3))) : ease(k01(T, 3.9, 1.6));
-        eyes(o, 14 * (1 - ease(k01(T, 2.4, 4.8))));
+      // The eye: black; a slit; it closes; half open; a slow blink; open. The blur clears as he focuses (0–12 s).
+      if (T < 12) {
+        const o = T < 3.0 ? 0 : T < 4.0 ? 0.22 * ease(k01(T, 3.0, 1.0)) : T < 4.8 ? 0.22 * (1 - ease(k01(T, 4.0, 0.8))) : T < 6.6 ? 0.62 * ease(k01(T, 4.8, 1.8))
+          : T < 7.1 ? 0.62 * (1 - 0.7 * ease(k01(T, 6.6, 0.5))) : 0.19 + 0.81 * ease(k01(T, 7.1, 3.0));
+        eyes(o, 14 * (1 - ease(k01(T, 4.4, 7.0))));
       } else eyes(1, 0);
 
       // The camera: the shot whose window holds T, eased from its first frame to its last.
@@ -543,21 +732,25 @@ export async function createFilm(d: FilmDeps) {
       world.shadows.invalidate();
       player.cine(null);
       player.carry({ pistol: true, sheath: true, blade: false });
-      sub.style.opacity = "0"; letter.classList.remove("on"); skipEl.style.opacity = "0";
+      sub.style.opacity = "0"; letter.classList.remove("on"); skipEl.style.display = "none";
       eyes(1, 0);
       white.style.transition = "opacity 1.3s ease-out";
       requestAnimationFrame(() => { white.style.opacity = "0"; });
       setTimeout(() => { if (!playing) ui.classList.remove("on"); }, 1500);
     },
-    /** Compile everything once at boot (the film's programs are new: the double-sided hut, the cloth cards). */
+    /** Compile everything once at boot, into the post chain's target (the programs play uses). */
     prewarm() {
-      group.visible = true;
+      group.visible = true; shell.visible = sparks.visible = bird.visible = true;
+      const rtWas = d.renderer.getRenderTarget();
+      d.renderer.setRenderTarget(world.post.composer.readBuffer);
       d.renderer.compile(group, camera, world.scene);
-      group.visible = false;
+      d.renderer.setRenderTarget(rtWas);
+      group.visible = false; shell.visible = sparks.visible = bird.visible = false;
     },
     /** Tests: run the film to time t without drawing (the letter closes by itself). */
-    seek(t: number) { while (T < t && playing) { if (holding) letterRead = true; film.update(1 / 30); } },
+    seek(t: number) { while (T < t && playing) { if (holding) { letterRead = true; letterClose.classList.add("on"); } film.update(1 / 30); } },
     get time() { return T; },
+    get end_t() { return END; },
   };
   return film;
 }
