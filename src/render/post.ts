@@ -29,16 +29,30 @@ class AtmospherePass extends Pass {
         uProjInv: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() }, uCamPos: { value: new THREE.Vector3() },
         uDensity: { value: 0.0016 }, uFalloff: { value: 0.012 }, uAway: { value: new THREE.Color() }, uToward: { value: new THREE.Color() },
         uGlow: { value: 1 }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSkyBlend: { value: 0.35 },
+        uInk: { value: 0.82 },
       },
       vertexShader: quadVS,
       fragmentShader: /* glsl */ `
         uniform sampler2D tDiffuse, tDepth; uniform mat4 uProjInv, uCamWorld; uniform vec3 uCamPos;
-        uniform float uDensity, uFalloff, uGlow, uSkyBlend; uniform vec3 uAway, uToward, uSunDir; varying vec2 vUv;
+        uniform float uDensity, uFalloff, uGlow, uSkyBlend, uInk; uniform vec3 uAway, uToward, uSunDir; varying vec2 vUv;
+        float viewZ(vec2 uv){ float d = texture2D(tDepth, uv).x; vec4 v = uProjInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); return -v.z / v.w; }
         void main(){
           vec4 c = texture2D(tDiffuse, vUv);
           if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0); // NaN guard (was its own pass)
           c = min(c, vec4(512.0));
           float d = texture2D(tDepth, vUv).x;
+          // Ink (owner, 16 Dec: "more black outlines"; the locked look's references include Borderlands): a dark line
+          // where the depth breaks — silhouettes and the edges of things in front of others. About a pixel at 1080p,
+          // wider on bigger screens; strongest near, gone by 120 m; a jump of at least half a metre and 7% of the
+          // distance, so grass and bumps in the ground stay clean.
+          {
+            vec2 px = max(1.0, float(textureSize(tDepth, 0).y) / 1080.0) / vec2(textureSize(tDepth, 0));
+            float zc = viewZ(vUv);
+            float zn = min(min(viewZ(vUv + vec2(px.x, 0.0)), viewZ(vUv - vec2(px.x, 0.0))), min(viewZ(vUv + vec2(0.0, px.y)), viewZ(vUv - vec2(0.0, px.y))));
+            float jump = zc - zn; // something nearer beside this pixel: this pixel is the far side of an edge
+            float edge = smoothstep(0.07, 0.14, jump / max(zn, 0.1)) * step(0.5, jump) * (1.0 - smoothstep(60.0, 120.0, zn));
+            c.rgb *= 1.0 - edge * uInk;
+          }
           vec4 vp = uProjInv * vec4(vUv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); vp /= vp.w;
           vec3 wp = (uCamWorld * vec4(vp.xyz, 1.0)).xyz;
           vec3 ray = wp - uCamPos; float dist = length(ray); vec3 rd = ray / max(dist, 1e-4);

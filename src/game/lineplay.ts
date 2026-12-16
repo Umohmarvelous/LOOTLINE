@@ -77,7 +77,8 @@ export function createLinePlay(scene: THREE.Scene, H: (x: number, z: number) => 
   for (let i = 0; i < nodes.length - 1; i++) if (!legShown(route, i)) hiddenU.push([legU[i], legU[i + 1]]);
   // 1.6 rings per metre (was 2.2); Low: 0.9 and four sides (read at start; a tier change takes effect on the next load).
   const low = loadSettings().quality === "low";
-  const rope = createLine(pts, { perMetre: low ? 0.9 : 1.6, radial: low ? 4 : 6, texels: 4096, hide: hiddenU });
+  // The spokes run straight: 0.8 rings a metre (0.5 on Low) keeps the Line under 40k triangles.
+  const rope = createLine(pts, { perMetre: low ? 0.4 : 0.8, radial: low ? 4 : 6, texels: 4096, hide: hiddenU });
   scene.add(rope.mesh);
   const L = rope.length, N = rope.texels, D = rope.data;
   const k3 = L / cumL;
@@ -96,16 +97,16 @@ export function createLinePlay(scene: THREE.Scene, H: (x: number, z: number) => 
   for (let i = 0; i < nodes.length - 1; i++) {
     if (!legShown(route, i)) continue;
     const [ax, az] = route[i] === "acacia" ? nodes[i] : nodes[i + 1];
-    helix(TX, TZ, trunkR + 0.06, Math.atan2(az - TZ, ax - TX), 1.6, 0.8 + (i % 4) * 0.09, 1.0 + (i % 4) * 0.09);
+    helix(TX, TZ, trunkR + 0.06, Math.atan2(az - TZ, ax - TX), 1.15, 0.8 + (i % 4) * 0.09, 0.95 + (i % 4) * 0.09);
     const hut = route[i] === "acacia" ? i + 1 : route[i] !== "acacia" && route[i] !== "well" ? i : -1;
     if (hut >= 0 && route[hut] !== "well") { const [lx, lz] = nodes[hut]; helix(lx, lz, 0.12, 0, 2.2, 0.72, 0.92); }
   }
   let ties: Line | null = null;
-  if (coilPts.length > 2) {
+  if (coilPts.length > 2 && !low) { // Low: no coil mesh (the ropes still climb to the trunk); its triangle cap is half
     const cc: number[] = [0];
     for (let i = 1; i < coilPts.length; i++) cc.push(cc[i - 1] + coilPts[i].distanceTo(coilPts[i - 1]));
     const tl = cc[cc.length - 1];
-    ties = createLine(coilPts, { perMetre: 9, radial: low ? 4 : 6, texels: 64, hide: coilHide.map((j) => [cc[j] / tl + 1e-4, cc[j + 1] / tl - 1e-4] as [number, number]) });
+    ties = createLine(coilPts, { perMetre: low ? 2.5 : 4, radial: 4, texels: 64, hide: coilHide.map((j) => [cc[j] / tl + 1e-4, cc[j + 1] / tl - 1e-4] as [number, number]) });
     ties.setHealth(() => 1);
     scene.add(ties.mesh);
   }
@@ -148,7 +149,7 @@ export function createLinePlay(scene: THREE.Scene, H: (x: number, z: number) => 
     const shifted = sh.map(([x, z, l]) => new THREE.Vector3(x, H(x, z) + l, z));
     // The true points resampled to the shifted count (for the slide back).
     for (let i = 0; i < shifted.length; i++) { const s = s0 + (i / (shifted.length - 1)) * w; truePts.push(P(s).clone()); }
-    const mesh = createLine(shifted, { perMetre: 5, radial: 6 });
+    const mesh = createLine(shifted, { perMetre: low ? 2.5 : 3.5, radial: low ? 4 : 5 });
     mesh.setHealth((s) => 0.42 + 0.2 * Math.sin(s * 0.9 + leg));
     scene.add(mesh.mesh);
     for (let i = ti(s0); i <= ti(s1); i++) shown[i] = 0;

@@ -5,6 +5,7 @@
 // Budget: a pool of 9 figures on the mannequin's middle level, no shadows: at most 9 draws while shown, none when not.
 // Bodies: the mannequin operator painted in the zone shader (owner: no code-built models); clips: the libraries'.
 import * as THREE from "three";
+import { loadSettings } from "./settings";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { loadGlb } from "../fx/skingear";
@@ -35,6 +36,7 @@ export async function createFamilies(renderer: THREE.WebGLRenderer, scene: THREE
   for (const n of ["Yes", ...CHORES]) { if (clips.has(n)) continue; const c = rt2.clip(n); if (c) clips.set(n, c); }
   const ownIdle = man.animations.find((c) => c.name === "Idle_A"); if (ownIdle) clips.set("Idle_A", ownIdle);
 
+  const lowTier = loadSettings().quality === "low";
   const group = new THREE.Group();
   group.name = "families";
   scene.add(group);
@@ -48,7 +50,8 @@ export async function createFamilies(renderer: THREE.WebGLRenderer, scene: THREE
     const meshes: THREE.SkinnedMesh[] = [];
     root.traverse((o) => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh) meshes.push(m); });
     // The middle level (the full mesh where the file has no levels).
-    picked = meshes.find((m) => m.name === "lod1") ?? meshes.find((m) => !m.name.startsWith("lod")) ?? meshes[0] ?? null;
+    // Low: the mannequin's lightest level (lod0, 1.5k); otherwise its middle one (lod1, 3k).
+    picked = meshes.find((m) => m.name === (lowTier ? "lod0" : "lod1")) ?? meshes.find((m) => !m.name.startsWith("lod")) ?? meshes[0] ?? null;
     for (const m of meshes) { m.visible = m === picked; m.material = mat; m.castShadow = false; m.receiveShadow = true; m.frustumCulled = false; }
     const scale = i % 3 === 2 ? 0.72 : i % 3 === 1 ? 0.96 : 1.02; // a child in each family
     root.scale.setScalar(scale);

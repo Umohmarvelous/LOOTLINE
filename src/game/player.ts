@@ -134,7 +134,9 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
   // His own clips (owner, 15 Dec: "my character (Ajire) must use its original rig and animations plus your fighting
   // pose"): idle, walk, run, sprint and death come from his file, layered like the rest; the pistol, the roll, the
   // dagger strike, kneeling and hauling stay the library's fighting poses.
-  const OWN: Record<string, string> = { Idle_Loop: "Idle", Walk_Loop: "Walking", Jog_Fwd_Loop: "Running", Sprint_Loop: "Run_03", Death01: "Dead" };
+  // Idle (owner, 16 Dec: "create an idle pose for ajire, he must not be holding a gun everytime"; his own "Idle" is an
+  // alert stance): the library's relaxed idle; his own walk, run and sprint.
+  const OWN: Record<string, string> = { Walk_Loop: "Walking", Jog_Fwd_Loop: "Running", Sprint_Loop: "Run_03", Death01: "Dead" };
   const joints = findJoints(gltf.scene, "mixamo");
   const own = (name: string, which: "full" | "upper" | "lower"): THREE.AnimationClip | null => OWN[name] ? ownBy(OWN[name], which) : null;
   const ownBy = (srcName: string, which: "full" | "upper" | "lower"): THREE.AnimationClip | null => {
@@ -162,8 +164,17 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
   FULL.forEach((n) => add(n, "full"));
   LOWER.forEach((n) => add(n, "lower"));
   UPPER.forEach((n) => add(n, "upper"));
+  // Unarmed upper body (out of a fight the gun rides on his hip): arms easy at rest, swinging as he walks and runs.
+  const addUpper = (key: string, clip: THREE.AnimationClip | null) => {
+    if (!clip) { console.warn("missing clip", key); return; }
+    const a = mixer.clipAction(clip); a.enabled = true; a.setEffectiveWeight(0); a.play();
+    slots.set(key, { a, w: 0, want: 0 });
+  };
+  addUpper("relax:Idle", rt.layer("Idle_Loop", "upper"));
+  addUpper("relax:Walk", ownBy("Walking", "upper"));
+  addUpper("relax:Jog", ownBy("Running", "upper"));
   slots.get("Idle_Loop")!.w = 1;
-  slots.get("Pistol_Idle_Loop")!.w = 1;
+  { const ri = slots.get("relax:Idle"); if (ri) ri.w = 1; }
 
   // ---- the pistol in the right hand, the dagger on the hip ----
   const pistol = new THREE.Group();
@@ -208,6 +219,12 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
     for (const k of Object.keys(bones)) void k;
   };
   holdAt(pistol, handR, "Pistol_Aim_Neutral", new THREE.Vector3(-0.01, -0.02, 0.07), new THREE.Euler(0, 0, 0));
+  // The holstered pistol: on his right hip, barrel down, while he is not fighting.
+  const holster = new THREE.Group();
+  holster.add(pg.clone());
+  holdAt(holster, hips, "Idle_Loop", new THREE.Vector3(-0.2, -0.06, 0.02), new THREE.Euler(Math.PI / 2 + 0.15, 0, 0));
+  holster.visible = false;
+  let armed = 0; // 0 relaxed (gun holstered) .. 1 fighting (gun in hand)
 
   let dagger = createDagger(daggerKind);
   const sheath = new THREE.Group(), inHand = new THREE.Group();
@@ -267,7 +284,7 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
     reset() {
       action = "none"; actT = 0; actLen = 0; kick = 0; hipYaw = 0;
       for (const [n, sl] of slots) { if (ONCE.has(n)) sl.a.stop(); sl.w = 0; sl.a.setEffectiveWeight(0); sl.a.play(); }
-      slots.get("Idle_Loop")!.w = 1; slots.get("Pistol_Idle_Loop")!.w = 1;
+      slots.get("Idle_Loop")!.w = 1; const ri = slots.get("relax:Idle"); if (ri) ri.w = 1; armed = 0;
     },
     cine(clip, o = {}) {
       if (!clip) {
@@ -297,7 +314,7 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
       return ownCache.get(name) ?? null;
     },
     carry(o) {
-      if (o.pistol !== undefined) pistol.visible = o.pistol;
+      if (o.pistol !== undefined) { pistol.visible = o.pistol; holster.visible = false; }
       if (o.sheath !== undefined) sheath.visible = o.sheath;
       if (o.blade !== undefined) { inHand.visible = o.blade; dagger.setGlow(o.blade ? 1.4 : 0.35); }
     },
@@ -323,12 +340,21 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
         slots.get("Walk_Loop")!.a.timeScale = dir * THREE.MathUtils.clamp(v / 1.6, 0.6, 1.8);
         slots.get("Jog_Fwd_Loop")!.a.timeScale = dir * THREE.MathUtils.clamp(v / 4.2, 0.8, 1.5);
         slots.get("Crouch_Fwd_Loop")!.a.timeScale = dir * THREE.MathUtils.clamp(v / 1.4, 0.6, 1.6);
-        // Upper body: the gun.
-        if (action === "reload") set("Pistol_Reload", 1);
+        // Upper body: relaxed (gun on the hip) until he aims, shoots or reloads; then the gun.
+        const fight = action === "reload" || s.aim > 0.05;
+        armed += ((fight ? 1 : 0) - armed) * Math.min(1, dt * (fight ? 12 : 2.5));
+        const relax = 1 - armed;
+        if (relax > 0.001) {
+          const kj = THREE.MathUtils.smoothstep(v, 2.2, 4.5);
+          if (v < 0.25) set("relax:Idle", relax); else { set("relax:Walk", relax * (1 - kj)); set("relax:Jog", relax * kj); }
+          const rw = slots.get("relax:Walk"), rj = slots.get("relax:Jog");
+          if (rw) rw.a.timeScale = slots.get("Walk_Loop")!.a.timeScale; if (rj) rj.a.timeScale = slots.get("Jog_Fwd_Loop")!.a.timeScale;
+        }
+        if (action === "reload") set("Pistol_Reload", armed);
         else {
           const up = THREE.MathUtils.clamp(-s.pitch / 0.75, 0, 1), down = THREE.MathUtils.clamp(s.pitch / 0.75, 0, 1);
-          set("Pistol_Idle_Loop", 1 - s.aim);
-          set("Pistol_Aim_Up", s.aim * up); set("Pistol_Aim_Down", s.aim * down); set("Pistol_Aim_Neutral", s.aim * (1 - up - down));
+          set("Pistol_Idle_Loop", armed * (1 - s.aim));
+          set("Pistol_Aim_Up", armed * s.aim * up); set("Pistol_Aim_Down", armed * s.aim * down); set("Pistol_Aim_Neutral", armed * s.aim * (1 - up - down));
         }
       }
       // Ease weights (fast in, a little slower out).
@@ -354,7 +380,8 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
       // Dagger: in the hand for the strike and the Line, on the hip otherwise; the pistol hides meanwhile.
       const blade = action === "melee" || action === "repair" || action === "drag" || action === "knot";
       inHand.visible = blade; sheath.visible = !blade;
-      pistol.visible = !blade && action !== "dead";
+      pistol.visible = !blade && action !== "dead" && armed > 0.35;
+      holster.visible = !pistol.visible && action !== "dead";
       dagger.setGlow(blade ? 1.4 : 0.35);
     },
   };

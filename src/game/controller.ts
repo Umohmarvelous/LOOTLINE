@@ -14,9 +14,11 @@ import * as THREE from "three";
 import type { Action } from "./input";
 
 export const MOVE = {
-  run: 6, sprint: 9, back: 0.6, backAt: 1.95, crouch: 1.5, prone: 0.5, accel: 18, decel: 28, airAccel: 4,
-  gravity: 36, jumpHeight: 2.0, sprintFor: 4.5, sprintRefill: 3.2, refillDelay: 0.8, sprintMin: 0.2,
-  slideTime: 0.95, slideBoost: 1.08, proneHold: 0.35, rollTime: 0.62, rollDist: 4.2, combatRun: 4.6,
+  // Owner, 16 Dec: "the up arrow key … walks, but they have to press the shift keys together with the up arrow key
+  // to run". A push walks (2.5 m/s); Shift runs (6.5 m/s) for 25 s of breath, back in 6 s.
+  run: 2.5, sprint: 6.5, back: 0.6, backAt: 1.95, crouch: 1.5, prone: 0.5, accel: 18, decel: 28, airAccel: 4,
+  gravity: 36, jumpHeight: 2.0, sprintFor: 25, sprintRefill: 6, refillDelay: 0.8, sprintMin: 0.05,
+  slideTime: 0.95, slideBoost: 1.08, proneHold: 0.35, rollTime: 0.62, rollDist: 4.2, combatRun: 2.4,
   eye: [1.6, 1.05, 0.45], shoulder: 0.5, lift: 0.35, dist: 2.5, adsDist: 1.45, adsShoulder: 0.68, pitchMax: (60 * Math.PI) / 180,
 };
 
@@ -89,7 +91,7 @@ export class Controller {
     const back = push > 0 && away > MOVE.backAt;
 
     // Stance: tap C crouch / stand; hold C → prone. C while sprinting → slide.
-    const sprintWanted = this.free && io.down("sprint") && !this.combat;
+    const sprintWanted = this.free && io.down("sprint") && this.ads < 0.3; // runs while shooting; not down the sights
     const speedNow = Math.hypot(this.vel.x, this.vel.z);
     if (this.free && io.hit("crouch")) {
       if (this.grounded && sprintWanted && speedNow > MOVE.run && this.slideT < 0) {
