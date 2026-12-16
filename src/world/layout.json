@@ -415,5 +415,130 @@
   "R2",
   "R3",
   "well"
- ]
+ ],
+ "street": {
+  "_note": "The Waking Street (Phase 4, owner 16 Dec): a side street at Ajire's hut A0 where he wakes and the mission starts. Its huts are neighbours' homes, not houses of the Line.",
+  "from": [
+   38.5,
+   123.3
+  ],
+  "to": [
+   98.5,
+   83.5
+  ],
+  "huts": [
+   {
+    "id": "S1",
+    "type": "street",
+    "model": "hut2",
+    "pos": [
+     65.1,
+     120.0
+    ],
+    "size": 7,
+    "face": [
+     58.5,
+     110.0
+    ]
+   },
+   {
+    "id": "S2",
+    "type": "street",
+    "model": "hut4",
+    "pos": [
+     53.7,
+     126.3
+    ],
+    "size": 7,
+    "face": [
+     47.7,
+     117.2
+    ]
+   },
+   {
+    "id": "S3",
+    "type": "street",
+    "model": "hut3",
+    "pos": [
+     89.0,
+     103.6
+    ],
+    "size": 7,
+    "face": [
+     82.7,
+     94.0
+    ]
+   },
+   {
+    "id": "S4",
+    "type": "street",
+    "model": "hut2",
+    "pos": [
+     98.2,
+     95.7
+    ],
+    "size": 7,
+    "face": [
+     92.7,
+     87.3
+    ]
+   },
+   {
+    "id": "S5",
+    "type": "street",
+    "model": "hut3",
+    "pos": [
+     49.6,
+     102.1
+    ],
+    "size": 7,
+    "face": [
+     56.0,
+     111.7
+    ]
+   },
+   {
+    "id": "S6",
+    "type": "street",
+    "model": "hut2",
+    "pos": [
+     39.9,
+     109.1
+    ],
+    "size": 7,
+    "face": [
+     46.0,
+     118.3
+    ]
+   },
+   {
+    "id": "S7",
+    "type": "street",
+    "model": "hut4",
+    "pos": [
+     73.8,
+     86.0
+    ],
+    "size": 7,
+    "face": [
+     80.2,
+     95.6
+    ]
+   },
+   {
+    "id": "S8",
+    "type": "street",
+    "model": "hut3",
+    "pos": [
+     84.4,
+     80.3
+    ],
+    "size": 7,
+    "face": [
+     90.2,
+     89.0
+    ]
+   }
+  ]
+ }
 }

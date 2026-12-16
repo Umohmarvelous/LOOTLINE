@@ -10,6 +10,8 @@ import { SHADOW_LAYER } from "./lodset";
 import { LodBatch, type BatchSet } from "./lodbatch";
 import type { Terrain } from "./terrain";
 import layout from "./layout.json";
+import { ALL_HUTS, streetDistance } from "./streets";
+import { createFlames } from "../game/lamps";
 
 /**
  * Door direction of each house model in its own space (degrees from +Z toward +X): the centre of the opening found by
@@ -66,11 +68,11 @@ function buildCompounds(terrain: Terrain, paint: THREE.Material, rnd: () => numb
   const streetDist = (x: number, z: number) => {
     let d = Math.abs(Math.hypot(x, z) - S.ring);
     for (const [dx, dz] of S.radials as number[][]) { const n = Math.hypot(dx, dz), ux = dx / n, uz = dz / n, t = Math.max(0, x * ux + z * uz); d = Math.min(d, Math.hypot(x - ux * t, z - uz * t)); }
-    return d;
+    return Math.min(d, streetDistance(x, z));
   };
   const blocked = (x: number, z: number, self: { pos: number[] }) => {
     if (streetDist(x, z) < S.width / 2 + 1.2) return true;
-    for (const b of layout.buildings) if (b !== self && Math.hypot(x - b.pos[0], z - b.pos[1]) < b.size * 0.6 + 2) return true;
+    for (const b of ALL_HUTS) if (b !== self && Math.hypot(x - b.pos[0], z - b.pos[1]) < b.size * 0.6 + 2) return true;
     if (Math.hypot(x - layout.deepWell[0], z - layout.deepWell[1]) < 6 || Math.hypot(x, z) < 12) return true;
     return false;
   };
@@ -233,7 +235,9 @@ function measureDoor(geo: THREE.BufferGeometry, local: THREE.Matrix4, yawDeg: nu
 export interface Collider { x: number; z: number; r: number }
 /** Ajire's own hut (A0) for the opening film: its near level, where it stands, its doorway and wall radius. */
 export interface Home { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4; door: Door; wallR: number; material: THREE.Material }
-export interface Village { group: THREE.Group; doors: Door[]; colliders: Collider[]; home: Home | null; update(camera: THREE.Camera): void; stats(): Record<string, unknown>;
+export interface Village { group: THREE.Group; doors: Door[]; colliders: Collider[]; home: Home | null; update(camera: THREE.Camera, t?: number): void; stats(): Record<string, unknown>;
+  /** The bushcraft torches' fire tops (the firelight's point lights visit the nearest). */
+  torches: THREE.Vector3[];
   /** Repaint a house's rank (0 common, 1 elder, 2 priest): the Daily Seed swaps some. */
   setRank(id: string, rank: number): void }
 
@@ -265,7 +269,7 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
   const local = (m: THREE.Mesh) => { m.updateWorldMatrix(true, false); return m.matrixWorld.clone(); };
 
   const huts = ["hut1", "hut2", "hut3", "hut4"];
-  const [g1, g2, g3, g4, royal, acacia, baobab, well, shrine, bigtree] = await Promise.all([...huts.map(load), load("royal_house"), load("acacia"), load("baobab"), load("well"), load("shrine"),
+  const [g1, g2, g3, g4, royal, baobab, well, shrine, bigtree] = await Promise.all([...huts.map(load), load("royal_house"), load("baobab"), load("well"), load("shrine"),
     loader.loadAsync("./assets/props/bigtree.glb")]);
   const hutGltf: Record<string, THREE.Object3D> = { hut1: g1.scene, hut2: g2.scene, hut3: g3.scene, hut4: g4.scene };
 
@@ -288,12 +292,14 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
   const at = (m: THREE.Matrix4) => { const p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(); m.decompose(p, q, sc); return { x: p.x, z: p.z, s: sc.x }; };
   const rnd = rng(7);
   for (const model of [...huts, "stylized_desert_house"]) {
-    const bs = layout.buildings.filter((b) => b.model === model);
+    const bs = ALL_HUTS.filter((b) => b.model === model);
     if (!bs.length) continue;
     counts[model] = bs.length;
     const mats = bs.map((b) => {
       const s = model === "stylized_desert_house" ? Math.min(b.size / FOOT[model], 1.45) * (opts.royalScale ?? 1) : b.size / FOOT[model];
-      return place(b.pos[0], b.pos[1], faceCentre(b.pos[0], b.pos[1], model), s, 0.05);
+      // The Waking Street's huts face their street; every other house faces the Acacia.
+      const f = (b as { face?: number[] }).face;
+      return place(b.pos[0], b.pos[1], f ? THREE.MathUtils.radToDeg(Math.atan2(f[0] - b.pos[0], f[1] - b.pos[1])) - DOOR[model] : faceCentre(b.pos[0], b.pos[1], model), s, 0.05);
     });
     const royalHouse = model === "stylized_desert_house";
     const src = royalHouse ? [firstMesh(royal.scene)] : ["lod0", "lod1", "lod2", "lod3"].map((n) => firstMesh(hutGltf[model], n) ?? firstMesh(hutGltf[model], "lod1"));
@@ -353,26 +359,113 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
   }
   const propSets = await loadProps(loader, paint, comp.props, batchFor);
   for (const [k, v] of Object.entries(propSets)) sets[k] = v;
-  // ---- gates: posts from a dead quiver-tree trunk, the lintel a dead log (Poly Haven, CC0; tools/import_polyhaven.mjs) ----
-  {
-    const [tr, lg] = await Promise.all([loader.loadAsync("./assets/props/trunk.glb"), loader.loadAsync("./assets/props/log.glb")]);
-    const lv = (g: THREE.Object3D, bands: number[]) => ["lod0", "lod1", "lod2"].map((l, k) => { const m = firstMesh(g, l); return { geometry: m.geometry, local: local(m), maxDist: bands[k] }; });
-    const posts: THREE.Matrix4[] = [], beams: THREE.Matrix4[] = [];
-    const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-    for (const g of comp.gates) {
-      const tx = Math.cos(-g.yaw), tz = Math.sin(-g.yaw); // along the frame (the wall's tangent)
-      for (const sd of [-1, 1]) {
-        const x = g.x + tx * sd * g.width / 2, z = g.z + tz * sd * g.width / 2, ps = g.height / 3.2;
-        posts.push(new THREE.Matrix4().compose(new THREE.Vector3(x, terrain.heightAt(x, z) - 0.25, z), q.setFromAxisAngle(up, rnd() * 6.28), new THREE.Vector3(ps, ps, ps)));
-        colliders.push({ x, z, r: 0.28 });
-      }
-      const len = g.width + 0.9, y = Math.max(terrain.heightAt(g.x + tx * g.width / 2, g.z + tz * g.width / 2), terrain.heightAt(g.x - tx * g.width / 2, g.z - tz * g.width / 2)) - 0.25 + g.height - 0.18;
-      beams.push(new THREE.Matrix4().compose(new THREE.Vector3(g.x, y, g.z), q.setFromAxisAngle(up, g.yaw), new THREE.Vector3(len / 3.6, 0.32, 0.32)));
+  // ---- the owner's wood (Phase 4, 16 Dec): "Free Pack – Wood Logs" by PolyOne Studio (CC BY 4.0), one material, so
+  // every gate, fence, torch shaft, log pile, stump and seat below is ONE batched draw (tools/import_pack.mjs). ----
+  const [logsGl, acaciaGl] = await Promise.all([loader.loadAsync("./assets/props/logs.glb"), loader.loadAsync("./assets/props/acacia2.glb")]);
+  const piece = (gl: THREE.Object3D, name: string, bands: number[]) => [0, 1, 2].map((k) => { const m = firstMesh(gl, `${name}_lod${k}`); return { geometry: m.geometry, local: local(m), maxDist: bands[k] }; });
+  const logMat = firstMesh(logsGl.scene, "log_lod0").material as THREE.Material;
+  const woodBatch = batchFor(logMat, "wood");
+  const Z = new THREE.Vector3(0, 0, 1), Yup = new THREE.Vector3(0, 1, 0);
+  const logs: THREE.Matrix4[] = [];
+  /** A round log from a to b, `thick` metres across (the source log: 0.16 m across, 0.48 m long, lying along z). */
+  const logAB = (a: THREE.Vector3, b: THREE.Vector3, thick: number, roll = rnd() * 6.28) => {
+    const d = b.clone().sub(a), len = d.length();
+    const q = new THREE.Quaternion().setFromUnitVectors(Z, d.normalize()).multiply(new THREE.Quaternion().setFromAxisAngle(Z, roll));
+    const m = new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), q, new THREE.Vector3(thick / 0.16, thick / 0.15, len / 0.48));
+    logs.push(m.multiply(new THREE.Matrix4().makeTranslation(0, -0.075, 0)));
+  };
+  const ground = (x: number, z: number, dy = 0) => new THREE.Vector3(x, terrain.heightAt(x, z) + dy, z);
+  // Compound gates: two log posts and a log lintel (they were a quiver-tree trunk and a Poly Haven log).
+  for (const g of comp.gates) {
+    const tx = Math.cos(-g.yaw), tz = Math.sin(-g.yaw); // along the frame (the wall's tangent)
+    const yTop = Math.max(terrain.heightAt(g.x + tx * g.width / 2, g.z + tz * g.width / 2), terrain.heightAt(g.x - tx * g.width / 2, g.z - tz * g.width / 2)) - 0.25 + g.height;
+    for (const sd of [-1, 1]) {
+      const x = g.x + tx * sd * g.width / 2, z = g.z + tz * sd * g.width / 2;
+      logAB(ground(x, z, -0.3), new THREE.Vector3(x, yTop + 0.12, z), 0.26);
+      colliders.push({ x, z, r: 0.24 });
     }
-    const trm = firstMesh(tr.scene, "lod0").material as THREE.Material, lgm = firstMesh(lg.scene, "lod0").material as THREE.Material;
-    sets.gatePosts = batchFor(trm, "gates").add(lv(tr.scene, [25, 90, 260]), posts, undefined, { geometry: firstMesh(tr.scene, "lod2").geometry, local: local(firstMesh(tr.scene, "lod2")) });
-    sets.gateBeams = batchFor(lgm, "gates").add(lv(lg.scene, [25, 90, 260]), beams, undefined, { geometry: firstMesh(lg.scene, "lod2").geometry, local: local(firstMesh(lg.scene, "lod2")) });
+    const hw = g.width / 2 + 0.45;
+    logAB(new THREE.Vector3(g.x - tx * hw, yTop - 0.05, g.z - tz * hw), new THREE.Vector3(g.x + tx * hw, yTop - 0.05, g.z + tz * hw), 0.24);
   }
+  // Village gates (owner: "wooden gates placed all over the entrance of the village", Return of Ife's mood): where each
+  // street leaves the village, a frame of two tall posts and a double lintel, a palisade of stakes either side.
+  const torches: THREE.Vector3[] = [];
+  const entrances: Array<{ x: number; z: number; ux: number; uz: number }> = [];
+  for (const [dx, dz] of layout.streets.radials as number[][]) { const n = Math.hypot(dx, dz); entrances.push({ x: dx / n * 141, z: dz / n * 141, ux: dx / n, uz: dz / n }); }
+  { const W = layout.street, vx = W.to[0] - W.from[0], vz = W.to[1] - W.from[1], n = Math.hypot(vx, vz);
+    entrances.push({ x: W.from[0] - vx / n * 2, z: W.from[1] - vz / n * 2, ux: -vx / n, uz: -vz / n }, { x: W.to[0] + vx / n * 2, z: W.to[1] + vz / n * 2, ux: vx / n, uz: vz / n }); }
+  for (const e of entrances) {
+    if (terrain.heightAt(e.x, e.z) < terrain.meta.water + 0.8) continue;
+    if (ALL_HUTS.some((b) => Math.hypot(b.pos[0] - e.x, b.pos[1] - e.z) < b.size * 0.6 + 6)) continue; // a house stands there (A0 ends its street)
+    const tx = -e.uz, tz = e.ux, half = 3.1, H = 4.1;
+    const base = Math.max(terrain.heightAt(e.x + tx * half, e.z + tz * half), terrain.heightAt(e.x - tx * half, e.z - tz * half));
+    for (const sd of [-1, 1]) {
+      const x = e.x + tx * sd * half, z = e.z + tz * sd * half;
+      logAB(ground(x, z, -0.4), new THREE.Vector3(x + e.ux * 0.05, base + H, z + e.uz * 0.05), 0.42);
+      colliders.push({ x, z, r: 0.34 });
+      // A torch at each post, on the outside.
+      const fx = x + tx * sd * 0.9 + e.ux * 0.9, fz = z + tz * sd * 0.9 + e.uz * 0.9;
+      torches.push(ground(fx, fz));
+      // The palisade: sharpened stakes leaning out a little, uneven heights, running off from the post.
+      for (let k = 1; k <= 7; k++) {
+        const o = half + k * 0.62, sx = e.x + tx * sd * o, sz = e.z + tz * sd * o, h = 2.1 + rnd() * 0.7 - k * 0.06;
+        logAB(ground(sx, sz, -0.35), ground(sx + e.ux * 0.18 + (rnd() - 0.5) * 0.12, sz + e.uz * 0.18 + (rnd() - 0.5) * 0.12, h), 0.26 + rnd() * 0.06);
+        colliders.push({ x: sx, z: sz, r: 0.3 });
+      }
+    }
+    const l1 = (dy: number, over: number, sag: number) => logAB(new THREE.Vector3(e.x - tx * (half + over), base + dy, e.z - tz * (half + over)), new THREE.Vector3(e.x + tx * (half + over), base + dy - sag, e.z + tz * (half + over)), 0.36);
+    l1(H - 0.35, 0.9, 0.08); l1(H - 1.05, 0.55, -0.05);
+  }
+  // Bushcraft torches (owner, 16 Dec: "an upright burning wooden log … in the dark areas of the village and in front of
+  // huts"): along the streets between the houses, and by every street hut's door.
+  for (const [dx, dz] of layout.streets.radials as number[][]) {
+    const n = Math.hypot(dx, dz), ux = dx / n, uz = dz / n;
+    for (let d = 72, sd = 1; d < 132; d += 27, sd = -sd) torches.push(ground(ux * d - uz * 3.4 * sd, uz * d + ux * 3.4 * sd));
+  }
+  for (let a = 0; a < 8; a++) { const t = a / 8 * Math.PI * 2 + 0.2, r = layout.streets.ring + 3.4; torches.push(ground(Math.cos(t) * r, Math.sin(t) * r)); }
+  for (const b of layout.street.huts) {
+    const f = b.face, fx = f[0] - b.pos[0], fz = f[1] - b.pos[1], n = Math.hypot(fx, fz);
+    const r = b.size * 0.62 + 1.4, x = b.pos[0] + fx / n * r - fz / n * 2.2, z = b.pos[1] + fz / n * r + fx / n * 2.2;
+    torches.push(ground(x, z));
+  }
+  const torchTops: THREE.Vector3[] = [];
+  for (const p of torches) {
+    const h = 1.25 + rnd() * 0.2;
+    logAB(p.clone().setY(p.y - 0.25), p.clone().add(new THREE.Vector3((rnd() - 0.5) * 0.08, h, (rnd() - 0.5) * 0.08)), 0.3);
+    torchTops.push(p.clone().setY(p.y + h - 0.12));
+    colliders.push({ x: p.x, z: p.z, r: 0.25 });
+  }
+  // Around the huts: a log pile against the wall, a stump with its roots, a log-slice seat by the door.
+  const piles: THREE.Matrix4[] = [], stumps: THREE.Matrix4[] = [], seats: THREE.Matrix4[] = [];
+  for (const b of ALL_HUTS) {
+    if (b.type === "royal") continue;
+    const door = b.face ? Math.atan2(b.face[1] - b.pos[1], b.face[0] - b.pos[0]) : Math.atan2(-b.pos[1], -b.pos[0]);
+    const R = b.size * 0.5 + 0.9;
+    const at = (ang: number, r: number) => [b.pos[0] + Math.cos(ang) * r, b.pos[1] + Math.sin(ang) * r];
+    if (rnd() < 0.7) {
+      const a = door + (rnd() < 0.5 ? 1 : -1) * (1.3 + rnd() * 0.6), [x, z] = at(a, R + 0.4);
+      piles.push(place(x, z, THREE.MathUtils.radToDeg(-a) + 90, 1.9 + rnd() * 0.5, 0.04));
+      colliders.push({ x, z, r: 0.8 });
+    }
+    if (rnd() < 0.45) {
+      const a = door + Math.PI + (rnd() - 0.5) * 1.8, [x, z] = at(a, R + 2.2);
+      stumps.push(place(x, z, rnd() * 360, 1.5 + rnd() * 0.5, 0.06));
+      colliders.push({ x, z, r: 0.5 });
+    }
+    if (rnd() < 0.55) {
+      const a = door + (rnd() - 0.5) * 1.2, [x, z] = at(a, R + 2.6);
+      if (streetDistance(x, z) > layout.streets.width / 2 + 0.8) seats.push(place(x, z, rnd() * 360, 1.6, 0.02));
+    }
+  }
+  // No shadow casters: at this evening light the wood's shadows barely read, and it saves the batch a draw.
+  sets.logs = woodBatch.add(piece(logsGl.scene, "log", [14, 40, 170]), logs);
+  sets.logpiles = woodBatch.add(piece(logsGl.scene, "logpile", [14, 40, 130]), piles);
+  sets.stumps = woodBatch.add(piece(logsGl.scene, "stump", [14, 40, 120]), stumps);
+  sets.seats = woodBatch.add(piece(logsGl.scene, "slice", [12, 30, 80]), seats);
+  // The torches' fire: the knot lamps' flame shader (one program with theirs), one instanced draw.
+  const flames = createFlames(torchTops.length);
+  torchTops.forEach((p, i) => flames.place(i, p, 0.62));
+  group.add(flames.mesh);
   colliders.push(...comp.propColliders);
 
   // ---- landmarks ----
@@ -398,7 +491,7 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
     if (h < terrain.meta.water + 1.2 || h > 26) return false;
     const sl = Math.abs(terrain.heightAt(x + 2, z) - terrain.heightAt(x - 2, z)) + Math.abs(terrain.heightAt(x, z + 2) - terrain.heightAt(x, z - 2));
     if (sl > 1.6) return false;
-    for (const b of layout.buildings) if (Math.hypot(x - b.pos[0], z - b.pos[1]) < b.size * 0.7 + clear) return false;
+    for (const b of ALL_HUTS) if (Math.hypot(x - b.pos[0], z - b.pos[1]) < b.size * 0.7 + clear) return false;
     if (Math.hypot(x - layout.deepWell[0], z - layout.deepWell[1]) < 10 || Math.hypot(x, z) < 14) return false;
     return true;
   };
@@ -414,13 +507,13 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
     const n = Math.hypot(dx, dz), ux = dx / n, uz = dz / n;
     for (let d = 80, side = 1; d < 134; d += 38, side = -side) { // a few Meshy acacias by the streets; the owner's trees fill the rest (src/world/dressing.ts)
       const x = ux * d - uz * 6.5 * side, z = uz * d + ux * 6.5 * side;
-      if (okGround(x, z, 4)) acacias.push(place(x, z, tr() * 360, 0.42 + tr() * 0.2, 0.2));
+      if (okGround(x, z, 4)) acacias.push(place(x, z, tr() * 360, 0.75 + tr() * 0.3, 0.2));
     }
   }
-  for (let i = 0; acacias.length < 22 && i < 2000; i++) {
+  for (let n0 = acacias.length, i = 0; acacias.length < n0 + 16 && i < 2000; i++) {
     const a = tr() * Math.PI * 2, r = 150 + tr() * 110, x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (Math.abs(x) > 250 || Math.abs(z) > 250) continue;
-    if (okGround(x, z, 6)) acacias.push(place(x, z, tr() * 360, 0.45 + tr() * 0.45, 0.2));
+    if (okGround(x, z, 6)) acacias.push(place(x, z, tr() * 360, 0.7 + tr() * 0.6, 0.2));
   }
   const treeSet = (gl: THREE.Object3D, mats: THREE.Matrix4[]) => {
     const src = ["lod0", "lod1", "lod2"].map((n) => firstMesh(gl, n) ?? firstMesh(gl));
@@ -429,20 +522,43 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
     return batchFor(src[0].material as THREE.Material, "tree").add(TREE_LOD.map((maxDist, k) => ({ geometry: src[k].geometry, local: local(src[k]), maxDist })), mats, undefined, { geometry: src[1].geometry, local: local(src[1]) });
   };
   sets.baobab = treeSet(baobab.scene, baobabs);
-  sets.acacia = treeSet(acacia.scene, acacias);
+  // The acacias (owner, 16 Dec): "Acacia tree" by evolveduk (CC BY 4.0): trunk and leaf cards, two batched draws.
+  // Besides the streets' and the savanna's, one behind about a third of the houses and four on the Waking Street.
+  for (const b of ALL_HUTS) {
+    if (b.type === "royal" || tr() > (b.type === "street" ? 0.6 : 0.33)) continue;
+    const back = (b.face ? Math.atan2(b.pos[1] - b.face[1], b.pos[0] - b.face[0]) : Math.atan2(b.pos[1], b.pos[0])) + (tr() - 0.5) * 1.4;
+    const d = b.size * 0.6 + 7 + tr() * 4, x = b.pos[0] + Math.cos(back) * d, z = b.pos[1] + Math.sin(back) * d;
+    if (okGround(x, z, 3) && streetDistance(x, z) > 5) acacias.push(place(x, z, tr() * 360, 0.75 + tr() * 0.3, 0.2));
+  }
+  {
+    const W = layout.street;
+    for (const k of [0.08, 0.36, 0.64, 0.92]) {
+      const x = W.from[0] + (W.to[0] - W.from[0]) * k, z = W.from[1] + (W.to[1] - W.from[1]) * k, vx = W.to[0] - W.from[0], vz = W.to[1] - W.from[1], n = Math.hypot(vx, vz), sd = k < 0.5 ? 1 : -1;
+      const px = x - vz / n * 6.5 * sd, pz = z + vx / n * 6.5 * sd;
+      if (okGround(px, pz, 2)) acacias.push(place(px, pz, tr() * 360, 0.7 + tr() * 0.25, 0.2));
+    }
+  }
+  {
+    const bark = piece(acaciaGl.scene, "bark", TREE_LOD), leaves = piece(acaciaGl.scene, "leaves", TREE_LOD);
+    const trunk = baseRadius(firstMesh(acaciaGl.scene, "bark_lod0"), local(firstMesh(acaciaGl.scene, "bark_lod0")), 1.2, 0.35);
+    acacias.forEach((m) => { const c = at(m); colliders.push({ x: c.x, z: c.z, r: Math.max(0.25, trunk * c.s) }); });
+    sets.acacia = batchFor(firstMesh(acaciaGl.scene, "bark_lod0").material as THREE.Material, "tree").add(bark, acacias, undefined, bark[1]);
+    sets.acaciaLeaves = batchFor(firstMesh(acaciaGl.scene, "leaves_lod0").material as THREE.Material, "leaves").add(leaves, acacias, undefined, leaves[1]);
+  }
   sets.bigtree = treeSet(bigtree.scene, [place(layout.acacia[0], layout.acacia[1], 200, 1.0, 0.15)]);
 
   for (const b of batches.values()) { b.build(); group.add(b.group); }
   const ps = batches.get(paint)?.styleTex; if (ps) PAINT_STYLE.value = ps;
-  const update = (camera: THREE.Camera) => {
+  const update = (camera: THREE.Camera, t = 0) => {
     camera.updateMatrixWorld();
+    flames.update(t);
     for (const b of batches.values()) b.update(camera.position);
   };
   const stats = () => ({
-    houses: layout.buildings.length, acacias: acacias.length, batches: batches.size, baobabs: baobabs.length, ...counts,
+    houses: layout.buildings.length, acacias: acacias.length, torches: torchTops.length, logs: logs.length, batches: batches.size, baobabs: baobabs.length, ...counts,
     lodTris: Object.fromEntries(Object.entries(sets).map(([k, v]) => [k, v.drawn])),
     doors: Object.fromEntries(Object.entries(doorInfo).map(([k, d]) => [k, `r ${d.r.toFixed(2)} yaw ${THREE.MathUtils.radToDeg(d.yaw).toFixed(0)} w ${d.width.toFixed(2)} ${d.bottom.toFixed(2)}–${d.top.toFixed(2)}${d.found ? "" : " NOT FOUND"}`])),
   });
   const setRank = (id: string, rank: number) => { const r = rankAt.get(id); r?.batch.setStyle(r.set, r.i, 3, rank / 2); };
-  return { group, doors, colliders, home, update, stats, setRank };
+  return { group, doors, colliders, home, update, stats, setRank, torches: torchTops };
 }

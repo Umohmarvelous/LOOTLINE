@@ -137,7 +137,7 @@ log("macro normal + AO baked");
 if (MAPS) {
 const radials = L.streets.radials.map(([dx, dz]) => { const n = Math.hypot(dx, dz); return [dx / n, dz / n]; });
 const segDist = (px, pz, ax, az, bx, bz) => { const vx = bx - ax, vz = bz - az, t = Math.max(0, Math.min(1, ((px - ax) * vx + (pz - az) * vz) / (vx * vx + vz * vz))); return Math.hypot(px - ax - vx * t, pz - az - vz * t); };
-const homes = L.buildings.map((b) => ({ x: b.pos[0], z: b.pos[1], r: b.size * 0.75 + 2.5 }));
+const homes = [...L.buildings, ...(L.street?.huts ?? [])].map((b) => ({ x: b.pos[0], z: b.pos[1], r: b.size * 0.75 + 2.5 }));
 const splat = Buffer.alloc(M * M * 4);
 for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) {
   const x = -half + (i + 0.5) * ms, z = -half + (j + 0.5) * ms, r = Math.hypot(x, z), h = Hs(x, z);
@@ -160,6 +160,8 @@ for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) {
     for (const [dx, dz] of radials) road = Math.max(road, 1 - smooth(w - 0.7, w + 0.9, segDist(x, z, 0, 0, dx * 138, dz * 138)));
     road *= 1 - smooth(128, 145, r);
   }
+  // The Waking Street (Phase 4): the side street at Ajire's hut, a little wider where the mission starts.
+  if (L.street) road = Math.max(road, 1 - smooth(L.streets.width / 2 + 0.2, L.streets.width / 2 + 1.9, segDist(x, z, ...L.street.from, ...L.street.to) + n2 * 0.6));
   for (const hm of homes) road = Math.max(road, (1 - smooth(hm.r * 0.75, hm.r + 1.5, Math.hypot(x - hm.x, z - hm.z) + n2 * 1.2)) * 0.55);
   road = Math.max(road, (1 - smooth(6, 10, Math.hypot(x - L.acacia[0], z - L.acacia[1]) + n2)) * 0.5);
   // Layer order: base → savanna → mud → road → rock (later layers cover earlier ones).

@@ -146,6 +146,21 @@ vec4 alb = vec4(0.0); vec4 nrm = vec4(0.0); vec3 dsum = vec3(0.0);
 for (int i = 0; i < 5; i++) { float k = b[i] / max(bsum, 1e-4); alb += A[i] * k; nrm += Nm[i] * k; dsum += D[i] * k; }
 float blotch = texture(uAlb, vec3(vWPos.xz / 113.0, 1.0)).g;
 alb.rgb *= 0.84 + 0.32 * blotch;
+#ifndef MOUNTAIN
+// Streets (owner, Phase 4: "the walk paths that look like roads should be enhanced"): packed, dusty laterite lighter
+// than the yards, a worn darker verge where the road meets the ground, and stones scattered along that verge.
+{
+  float road = sp.a;
+  float centre = smoothstep(0.55, 0.92, road);
+  float verge = smoothstep(0.12, 0.4, road) * (1.0 - smoothstep(0.5, 0.8, road));
+  float stone = smoothstep(0.62, 0.7, texture(uAlb, vec3(vWPos.xz / 2.3 + 0.13, 3.0)).r) * verge * (1.0 - farK);
+  // The street texture is a dark wet clay; packed dry laterite is the lightest ground in a savanna village.
+  vec3 dust = vec3(0.5, 0.38, 0.28) * (0.82 + 0.36 * blotch);
+  alb.rgb = mix(alb.rgb, mix(dust, alb.rgb * 1.3, 0.3), centre * 0.8);
+  alb.rgb *= 1.0 - 0.2 * verge;
+  alb.rgb = mix(alb.rgb, vec3(0.42, 0.38, 0.34), stone * 0.75);
+}
+#endif
 diffuseColor.rgb = alb.rgb * 1.12 * mix(1.0, mAO, 0.5) * mix(1.0, nrm.b, 0.22) * uTint;
 gRough = mix(0.8, 1.0, alb.a);
 #ifdef MOUNTAIN
@@ -154,6 +169,9 @@ gN = normalize(mN + dsum * 1.1);
 gN = normalize(mN + dsum * 0.9 * (1.0 - farK * 0.6));
 #endif
 gAO = mAO * mix(1.0, nrm.b, 0.6);
+#ifndef MOUNTAIN
+gAO = mix(gAO, 1.0, smoothstep(0.55, 0.92, sp.a) * 0.6); // open, trodden ground: little to occlude
+#endif
 `;
 
 const GROUND_AO = /* glsl */ `

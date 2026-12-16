@@ -44,7 +44,7 @@ export function makeTerrain(L) {
   };
   const R = L.river;
   const riverX = (z) => R.x + Math.sin((z / R.wavelength) * Math.PI * 2) * R.meander;
-  const pads = L.buildings.map((b) => ({ x: b.pos[0], z: b.pos[1], r: b.size * 0.75 + 3 }));
+  const pads = [...L.buildings, ...(L.street?.huts ?? [])].map((b) => ({ x: b.pos[0], z: b.pos[1], r: b.size * 0.75 + 3 }));
   pads.push({ x: L.deepWell[0], z: L.deepWell[1], r: 6 }, { x: L.acacia[0], z: L.acacia[1], r: 9 });
   for (const p of L.props) if (p.kind === "shrine") pads.push({ x: p.pos[0], z: p.pos[1], r: 6 });
 
@@ -57,12 +57,14 @@ export function makeTerrain(L) {
   const mirror = (t) => { const f = ((t % 2) + 2) % 2; return f > 1 ? 2 - f : f; };
   const soil = (x, z, tile) => UH ? bilinear(UH, U.N, U.N, mirror(x / tile) * (U.N - 1), mirror(z / tile) * (U.N - 1)) : 0;
   const ST = L.streets;
+  const segDist = (px, pz, ax, az, bx, bz) => { const vx = bx - ax, vz = bz - az, t = Math.max(0, Math.min(1, ((px - ax) * vx + (pz - az) * vz) / (vx * vx + vz * vz))); return Math.hypot(px - ax - vx * t, pz - az - vz * t); };
   const streetDist = (x, z) => {
     let d = Math.abs(Math.hypot(x, z) - ST.ring);
     for (const [dx, dz] of ST.radials) {
       const n = Math.hypot(dx, dz), ux = dx / n, uz = dz / n, t = Math.max(0, x * ux + z * uz);
       d = Math.min(d, Math.hypot(x - ux * t, z - uz * t));
     }
+    if (L.street) d = Math.min(d, segDist(x, z, ...L.street.from, ...L.street.to)); // the Waking Street
     return d;
   };
   const knolls = [];
@@ -72,7 +74,7 @@ export function makeTerrain(L) {
       const r = Math.hypot(x, z);
       if (r < 40 || r > 150) continue;
       let clear = Infinity;
-      for (const b of L.buildings) clear = Math.min(clear, Math.hypot(x - b.pos[0], z - b.pos[1]) - b.size);
+      for (const b of [...L.buildings, ...(L.street?.huts ?? [])]) clear = Math.min(clear, Math.hypot(x - b.pos[0], z - b.pos[1]) - b.size);
       clear = Math.min(clear, Math.hypot(x - L.deepWell[0], z - L.deepWell[1]) - 12, streetDist(x, z) - 6, Math.abs(x - riverX(z)) - 40);
       const e = Math.hypot((x - RP.center[0]) / RP.radii[0], (z - RP.center[1]) / RP.radii[1]);
       if (e < 1.3) continue; // not on the royal plateau

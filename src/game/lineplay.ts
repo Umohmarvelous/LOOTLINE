@@ -332,8 +332,9 @@ export function createLinePlay(scene: THREE.Scene, H: (x: number, z: number) => 
             dirty = true;
           }
         } else if (st.state === "shifted") {
-          const near = Math.hypot(st.shifted[0].x - ajire.x, st.shifted[0].z - ajire.z) < 80;
-          st.mesh.mesh.visible = near; scars.setGain(st.scar, near ? 1.2 : 0);
+          // The tangled coils draw within 50 m of Ajire (each is a draw); its gold scar shows out to 80 m.
+          const d = Math.hypot(st.shifted[0].x - ajire.x, st.shifted[0].z - ajire.z), near = d < 50;
+          st.mesh.mesh.visible = near; scars.setGain(st.scar, d < 80 ? 1.2 : 0);
           if (near) st.mesh.update(t);
         }
       }

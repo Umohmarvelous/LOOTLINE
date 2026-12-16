@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import type { Door } from "./village";
 
-export function createFirelight(doors: Door[], poolSize = 6) {
+export function createFirelight(doors: Door[], poolSize = 6, torches: THREE.Vector3[] = []) {
   const group = new THREE.Group();
   group.name = "firelight";
 
@@ -60,9 +60,10 @@ export function createFirelight(doors: Door[], poolSize = 6) {
     group.add(l);
   }
   // Light sits just outside the doorway, low, where the hearth glow spills out.
-  const spots = doors.map((d) => d.pos.clone().addScaledVector(d.normal, 0.9).setY(d.pos.y - d.height / 2 + 0.8));
+  // The bushcraft torches join the pool (Phase 4): their light sits just above the flame.
+  const spots = [...doors.map((d) => d.pos.clone().addScaledVector(d.normal, 0.9).setY(d.pos.y - d.height / 2 + 0.8)), ...torches.map((p) => p.clone().setY(p.y + 0.5))];
   let fire = 1;
-  const order = doors.map((_, i) => i);
+  const order = spots.map((_, i) => i);
   return {
     group,
     set(o: { fire: number; colour?: string }) {

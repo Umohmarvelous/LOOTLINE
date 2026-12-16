@@ -34,7 +34,7 @@ export async function createWorld(renderer: THREE.WebGLRenderer, camera: THREE.P
   if (grass) scene.add(grass.mesh);
   const motes = o.motes === false ? null : createMotes();
   if (motes) scene.add(motes.points);
-  const fire = village && o.fire === true ? createFirelight(village.doors) : null;
+  const fire = village && o.fire === true ? createFirelight(village.doors, 6, village.torches) : null;
   if (fire) scene.add(fire.group);
   // The owner's High-Contrast Painted Surfaces on every lit material of the world (src/render/painted.ts).
   paintObject(scene);
@@ -122,7 +122,7 @@ export async function createWorld(renderer: THREE.WebGLRenderer, camera: THREE.P
       camera.getWorldDirection(fwd);
       fwd.y = 0;
       fwd.normalize();
-      village?.update(camera);
+      village?.update(camera, t);
       dressing?.update(camera);
       if (grass) { grass.place(camera.position.clone().addScaledVector(fwd, 40)); grass.setTime(t); }
       motes?.update(t, camera);

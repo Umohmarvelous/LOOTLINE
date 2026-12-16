@@ -92,6 +92,8 @@ levels of detail with KTX2 textures. Credit given as thanks to the Poly Haven te
 | Game file | Source | Author | Licence | Changes |
 |---|---|---|---|---|
 | `public/assets/props/bigtree.glb` (the great tree at the village centre, every house's rope tied to it) | "Low poly big old tree 3d model free", https://sketchfab.com/3d-models/low-poly-big-old-tree-3d-model-free-0fa336169ce544cd9125cb8103cc228c | iGauravRajput | **CC BY 4.0** (Creative Commons Attribution; commercial use allowed) | Leaves removed (trunk only), three levels of detail, textures 1K KTX2 (`tools/import_rocks.mjs bigtree`) |
+| `public/assets/props/acacia2.glb` (the acacias of the streets, the yards, the Waking Street and the savanna) | "Acacia tree", https://sketchfab.com/3d-models/acacia-tree-bb14c2bb679b4d0bb1c578a27e2ddabf | evolveduk | **CC BY 4.0** | Trunk simplified to 3.4k triangles plus two lighter levels, branch cards kept (fewer far away), colour 1K and normal 512 KTX2 (`tools/import_pack.mjs acacia2`) |
+| `public/assets/props/logs.glb` (village gates, palisades, compound gate frames, bushcraft torch shafts, log piles, stumps, log-slice seats) | "Free Pack - Wood Logs", https://sketchfab.com/3d-models/free-pack-wood-logs-0d4e1fca88e9470f81041901c5f16683 | PolyOne Studio | **CC BY 4.0** | Four of its pieces (a round log, the log pile, the stump with roots, a log slice), each with two lighter levels, texture 1K KTX2 (`tools/import_pack.mjs logs`) |
 
 ## Sound (added 15 Dec 2026)
 

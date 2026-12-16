@@ -9,22 +9,14 @@ import { gltfLoader, ktx2Loader } from "../render/renderer";
 import { LodBatch, type BatchSet } from "./lodbatch";
 import type { Terrain } from "./terrain";
 import type { Collider } from "./village";
+import { ALL_HUTS, streetDistance } from "./streets";
 import layout from "./layout.json";
 
 export interface Dressing { group: THREE.Group; colliders: Collider[]; update(camera: THREE.Camera): void; stats(): Record<string, number> }
 
 function rng(seed: number) { return () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }; }
 
-/** Distance from (x, z) to the nearest street (ring road and the radial streets of layout.json). */
-export function streetDistance(x: number, z: number): number {
-  const S = layout.streets;
-  let d = Math.abs(Math.hypot(x, z) - S.ring);
-  for (const [dx, dz] of S.radials as number[][]) {
-    const n = Math.hypot(dx, dz), ux = dx / n, uz = dz / n, t = Math.max(0, x * ux + z * uz);
-    d = Math.min(d, Math.hypot(x - ux * t, z - uz * t));
-  }
-  return d;
-}
+export { streetDistance } from "./streets";
 
 export async function buildDressing(renderer: THREE.WebGLRenderer, terrain: Terrain): Promise<Dressing> {
   const group = new THREE.Group();
@@ -74,7 +66,7 @@ export async function buildDressing(renderer: THREE.WebGLRenderer, terrain: Terr
     const sl = Math.hypot(h(x + 2, z) - h(x - 2, z), h(x, z + 2) - h(x, z - 2)) / 4;
     if (sl > 0.45) return false;
     if (Math.hypot(x, z) < 150 && streetDistance(x, z) < street + r) return false;
-    for (const b of layout.buildings) if (Math.hypot(x - b.pos[0], z - b.pos[1]) < b.size * 0.6 + 2 + r) return false;
+    for (const b of ALL_HUTS) if (Math.hypot(x - b.pos[0], z - b.pos[1]) < b.size * 0.6 + 2 + r) return false;
     if (Math.hypot(x - layout.deepWell[0], z - layout.deepWell[1]) < 8 + r || Math.hypot(x, z) < 16 + r) return false;
     for (const p of layout.props) if (p.kind === "shrine" && Math.hypot(x - p.pos[0], z - p.pos[1]) < 9 + r) return false;
     for (const q of placed) if ((x - q.x) ** 2 + (z - q.z) ** 2 < (r + q.r) ** 2) return false;
@@ -97,7 +89,7 @@ export async function buildDressing(renderer: THREE.WebGLRenderer, terrain: Terr
   const tree = () => ["tree1", "tree2", "tree3"][Math.floor(rnd() * 3)];
 
   // 1. Compound shade trees: about half the compounds have one, 7–10 m from the house, away from the street side.
-  for (const b of layout.buildings) {
+  for (const b of ALL_HUTS) {
     if (rnd() > 0.55) continue;
     const away = Math.atan2(b.pos[1], b.pos[0]) + (rnd() - 0.5) * 1.6; // outward from the Acacia = back of the compound
     const d = b.size * 0.6 + 6 + rnd() * 4, x = b.pos[0] + Math.cos(away) * d, z = b.pos[1] + Math.sin(away) * d;
@@ -183,7 +175,7 @@ export async function buildDressing(renderer: THREE.WebGLRenderer, terrain: Terr
   const batches = new Map<THREE.Material, LodBatch>();
   const batchFor = (m: THREE.Material, name: string) => { let b = batches.get(m); if (!b) { b = new LodBatch(m, name); batches.set(m, b); } return b; };
   const BANDS: Record<string, number[]> = { tree: [28, 90, Infinity], pine: [25, 320], bush: [20, 150] };
-  const ROCK_BANDS: Record<string, number[]> = { boulder: [25, 110, Infinity], cracked: [20, 90, Infinity], cliff: [50, 200, Infinity], stone: [12, 40, 80], stone2: [12, 40, 80], stump: [18, 60, 140], deadtree: [45, 160, Infinity] };
+  const ROCK_BANDS: Record<string, number[]> = { boulder: [25, 72, 260], cracked: [20, 60, 200], cliff: [50, 200, Infinity], stone: [12, 40, 80], stone2: [12, 40, 80], stump: [18, 60, 140], deadtree: [45, 160, Infinity] };
   for (const [kind, list] of Object.entries(mats)) {
     const ri = (ROCKS as readonly string[]).indexOf(kind);
     if (ri >= 0) {
