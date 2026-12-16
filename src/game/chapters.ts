@@ -170,7 +170,7 @@ export function createChapters() {
       card.style.opacity = "1";
       const h = cleared ? "" : s.hint(ctx);
       cur = { title: `Chapter ${ch.numeral} · ${ch.title} · ${s.name}`, goal: s.goal(ctx), hint: h };
-      if (h !== lastHint) { hint.textContent = h; lastHint = h; }
+      if (h !== lastHint) { hint.textContent = h; lastHint = h; if (h) hint.animate([{ clipPath: "inset(-14px calc(50% - 12px) -14px calc(50% - 12px))", opacity: 0.4 }, { clipPath: "inset(-14px -14px -14px -14px)", opacity: 1 }], { duration: 460, easing: "cubic-bezier(.3,1.2,.4,1)" }); }
       hint.style.opacity = h ? "1" : "0";
       return ev;
     },

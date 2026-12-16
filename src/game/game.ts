@@ -9,7 +9,7 @@ import { createWorld } from "../world/world";
 import type { Collider } from "../world/village";
 import layout from "../world/layout.json";
 import { createInput } from "./input";
-import { Controller } from "./controller";
+import { Controller, MOVE } from "./controller";
 import { createPlayer, type Player } from "./player";
 import { createLens } from "./lens";
 import { createHealthOverlay } from "../fx/health";
@@ -41,6 +41,8 @@ import { loadGlb } from "../fx/skingear";
 import { MYTHIC, KINDS } from "../fx/mythic";
 import { createMothers } from "./mothers";
 import credits from "../../CREDITS.md?raw";
+import { createCrow } from "../fx/crow";
+import { createHitArc } from "./hitarc";
 
 const BODY_R = 0.34;
 const RIM = 205;
@@ -84,20 +86,33 @@ export async function start(p: URLSearchParams): Promise<void> {
   // Griot as a crow (Meshy, CREDITS.md): she keeps beside his left shoulder (the camera rides over his right), a hand's breadth out and a little up,
   // always in the camera's view (owner, 16 Dec: "some centimetres apart… still seen on the camera"). She lags a
   // touch when he runs and banks into his turns.
-  const crow = new THREE.Group(); crow.visible = false; crow.name = "griot-crow";
-  void loadGlb(renderer, "./assets/models/crow.glb").then((g) => { g.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = false; const mt = m.material as THREE.MeshStandardMaterial; if (mt.isMeshStandardMaterial) { mt.emissive.set("#3a3550"); mt.emissiveMap = mt.map; mt.emissiveIntensity = 0.9; } } }); g.scene.scale.setScalar(0.62); g.scene.position.y = -0.12; crow.add(g.scene); }).catch(() => {});
+  // Owner, 16 Dec: her wings beat all the time; she changes sides (left or right of him) now and then, and keeps
+  // further off while he fights or is hit.
+  const crowF = createCrow(renderer, 0.62), crow = crowF.root; crow.visible = false;
   const crowAt = new THREE.Vector3(), crowWant = new THREE.Vector3(), crowShoulder = new THREE.Vector3();
-  let crowYaw = 0, crowInit = false;
+  let crowYaw = 0, crowInit = false, crowSide = -1, crowSideK = -1, crowSwapT = 9, crowFar = 0;
   const updateCrow = (dt: number, t: number) => {
     const on = state === "play" || state === "paused" || state === "tip" || state === "brief";
-    crow.visible = on && crow.children.length > 0; if (!crow.visible) { crowInit = false; return; }
-    const yaw = player.root.rotation.y, sh = player.bones.mixamorigLeftShoulder;
+    crow.visible = on && crowF.ready; if (!crow.visible) { crowInit = false; return; }
+    if (state === "play") {
+      crowSwapT -= dt;
+      if (crowSwapT <= 0) { crowSide = -crowSide; crowSwapT = 8 + Math.random() * 7; }
+      const fight = run.sinceShot < 1.2 || run.t - run.lastHurt < 2.5;
+      crowFar += ((fight ? 1 : 0) - crowFar) * Math.min(1, dt * 2.2);
+    }
+    crowSideK += (crowSide - crowSideK) * Math.min(1, dt * 1.6);
+    const yaw = player.root.rotation.y;
+    const sh = crowSideK < 0 ? player.bones.mixamorigLeftShoulder : player.bones.mixamorigRightShoulder;
     if (sh) sh.getWorldPosition(crowShoulder); else crowShoulder.copy(player.root.position).setY(player.root.position.y + 1.45);
-    crowWant.copy(crowShoulder).add(new THREE.Vector3(Math.cos(yaw) * 0.55, 0.3 + Math.sin(t * 2.2) * 0.04, -Math.sin(yaw) * 0.55)).addScaledVector(new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), -0.12);
+    // Crossing behind his head (a swap) she rises a little so she never passes through him.
+    const across = 1 - Math.abs(crowSideK), out = 0.55 + crowFar * 0.9, back = -0.12 - crowFar * 0.6 - across * 0.35;
+    const sx = Math.cos(yaw) * -crowSideK, sz = -Math.sin(yaw) * -crowSideK;
+    crowWant.copy(crowShoulder).add(new THREE.Vector3(sx * out, 0.3 + crowFar * 0.45 + across * 0.25 + Math.sin(t * 2.2) * 0.05, sz * out)).addScaledVector(new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), back);
     if (!crowInit) { crowAt.copy(crowWant); crowYaw = yaw; crowInit = true; }
-    crowAt.lerp(crowWant, Math.min(1, dt * 7));
+    crowAt.lerp(crowWant, Math.min(1, dt * 6));
     const dy = Math.atan2(Math.sin(yaw - crowYaw), Math.cos(yaw - crowYaw)); crowYaw += dy * Math.min(1, dt * 5);
-    crow.position.copy(crowAt); crow.rotation.set(Math.sin(t * 2.2 + 1) * 0.06, crowYaw, -dy * 0.6);
+    crow.position.copy(crowAt); crow.rotation.set(0.12 + Math.sin(t * 2.2 + 1) * 0.06, crowYaw, -dy * 0.6 + (crowSide - crowSideK) * 0.4);
+    crowF.update(dt, 4.4 + crowFar * 1.5, 0.75);
   };
   world.scene.add(player.root); world.scene.add(crow);
   stage = "Laying the Line";
@@ -294,7 +309,7 @@ export async function start(p: URLSearchParams): Promise<void> {
   let freeCam: { p: THREE.Vector3; t: THREE.Vector3 } | null = null; // test shots only (__game.freeCam)
 
   const newRun = () => {
-    eleni.clear();
+    eleni.clear(); hitArc.clear();
     // Daily Seed (src/game/seed.ts): today's village; any other mode, the layout's. Ranks repainted to match.
     depth.plan(null);
     if (screens.mode === "daily") depth.plan(dailyPlan(depth.houses.list, dayKey()));
@@ -465,12 +480,33 @@ export async function start(p: URLSearchParams): Promise<void> {
     return -1;
   };
   const project = (v: THREE.Vector3) => { const q = v.clone().project(camera); return { x: (q.x * 0.5 + 0.5) * innerWidth, y: (-q.y * 0.5 + 0.5) * innerHeight, on: q.z < 1 && Math.abs(q.x) < 1.1 && Math.abs(q.y) < 1.1 }; };
+  // Owner, 16 Dec: "lock onto the enemy automatically when shooting". The nearest Eleni inside a cone round the
+  // crosshair (wider from the hip) with a clear line: shots go to its chest and the view is drawn onto it.
+  const lockP = new THREE.Vector3();
+  const lockOn = (o: THREE.Vector3, f: THREE.Vector3): THREE.Vector3 | null => {
+    const cone = Math.cos(THREE.MathUtils.degToRad(14 - 8 * aimK));
+    let best = -1, bestE: (typeof eleni.list)[number] | null = null;
+    for (const e of eleni.list) {
+      if (e.state === "dead" || e.state === "rise") continue;
+      const c = lockP.set(e.pos.x, e.pos.y + 1.2 * e.fig.root.scale.x, e.pos.z);
+      const dist = c.distanceTo(o); if (dist > 70) continue;
+      const dot = c.clone().sub(o).divideScalar(dist).dot(f); if (dot < cone) continue;
+      const score = dot * 2 - dist / 70; if (score <= best) continue;
+      const dir = c.clone().sub(o).divideScalar(dist), tg = rayGround(o, dir, dist);
+      if (tg > 0 && tg < dist - 0.5) continue;
+      best = score; bestE = e;
+    }
+    if (!bestE) return null;
+    return lockP.set(bestE.pos.x, bestE.pos.y + 1.2 * bestE.fig.root.scale.x, bestE.pos.z).clone();
+  };
   const fire = () => {
     run.mag--; run.fireCd = 1 / RATE; run.sinceShot = 0;
     player.recoil(); audio.shot();
     run.shake = Math.max(run.shake, 0.16);
     ctl.pitch -= RECOIL * (0.55 - 0.3 * aimK); ctl.yaw += (Math.random() - 0.5) * RECOIL * 0.35;
     camera.getWorldDirection(camFwd);
+    const lock = lockOn(camera.position, camFwd);
+    if (lock) camFwd.copy(lock).sub(camera.position).normalize();
     bloom = Math.min(BLOOM * 8, bloom + BLOOM);
     const spread = HIP * (1 - aimK) + ADS * aimK + (pose.speed > 0.5 ? MOVE_SPREAD * (1 - aimK * 0.6) : 0) + bloom;
     const dir = camFwd.clone().add(new THREE.Vector3((Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread)).normalize();
@@ -517,6 +553,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     run.reserve = Math.min(RESERVE, run.reserve + 15);
   };
   let lastCry = -9;
+  const hitArc = createHitArc(camera);
   const hurt = (dmg: number, from: THREE.Vector3, cry = false) => {
     if (state !== "play") return;
     // His voice: always on an orb (owner, 15 Dec), on other heavy blows too; never more than one cry in 0.7 s.
@@ -528,6 +565,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     camera.getWorldDirection(camFwd); camFwd.y = 0; camFwd.normalize();
     camRight.set(-camFwd.z, 0, camFwd.x);
     overlay.takeDamage(dmg / 100, { x: d.dot(camRight), y: d.dot(camFwd) * 0.6 });
+    hitArc.add(from, dmg / 100);
     audio.hurt(THREE.MathUtils.clamp(d.dot(camRight), -1, 1));
     run.shake = Math.max(run.shake, 0.6);
     hud.setHealth(run.hp, 0);
@@ -598,10 +636,28 @@ export async function start(p: URLSearchParams): Promise<void> {
       want.lerp(mendCam, mendBlend); look.lerp(mendLook, mendBlend);
     }
     if (run.shake > 0 && !settings.reducedMotion) want.add(new THREE.Vector3((Math.random() - 0.5) * 0.05, (Math.random() - 0.5) * 0.05, 0).multiplyScalar(run.shake));
+    // The sprint (owner, 16 Dec: "epic, like popular games"): the camera dips on every footfall and leans into the
+    // stride, a puff of dust kicks up behind each step, and the lens widens (lens.setSprint).
+    sprintK += ((pose.sprint && pose.speed > 3 && !pose.air ? 1 : 0) - sprintK) * Math.min(1, dt * 5);
+    if (sprintK > 0.01) {
+      const was = Math.floor(runPh); runPh += dt * pose.speed * 0.43;
+      if (Math.floor(runPh) !== was && sprintK > 0.5) {
+        const side = (Math.floor(runPh) % 2 ? 1 : -1) * 0.14, fw = new THREE.Vector3(Math.sin(ctl.facing), 0, Math.cos(ctl.facing));
+        const at = pos.clone().addScaledVector(fw, -0.25).add(new THREE.Vector3(fw.z * side, 0.08, -fw.x * side));
+        spark(at, "#3c3024", 4, 0.22);
+      }
+      if (!settings.reducedMotion) {
+        const ph = (runPh % 1) * Math.PI;
+        want.y -= Math.pow(Math.sin(ph), 4) * 0.055 * sprintK;
+        look.y -= Math.pow(Math.sin(ph), 4) * 0.03 * sprintK;
+      }
+    }
     camera.position.copy(want);
     camera.lookAt(look);
+    if (sprintK > 0.01 && !settings.reducedMotion) camera.rotateZ(Math.sin((runPh % 2) * Math.PI) * 0.012 * sprintK);
     player.root.visible = !ctl.firstPerson;
   };
+  let sprintK = 0, runPh = 0;
 
   // ---- the command wheel (Phase 4) ----
   const STILL = { move: () => ({ x: 0, y: 0 }), down: () => false, hit: () => false };
@@ -676,7 +732,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     ctl.combat = (aiming || run.sinceShot < 1.5 || run.reloadT >= 0) && !busy;
     ctl.ads = aimK;
     ctl.free = !busy;
-    ctl.speedK = (player.action === "melee" ? 0.5 : 1) * depth.power().speed * GUN_SPEED;
+    ctl.speedK = (player.action === "melee" ? 0.5 : 1) * depth.power().speed * (aiming ? GUN_SPEED : 1);
     bloom = Math.max(0, bloom - dt * BLOOM * 14);
     // While the wheel or a guard card is open, the movement keys browse it instead of walking.
     pose = ctl.update(wheel.open || depth.cardsOpen ? STILL : input, dt);
@@ -685,6 +741,17 @@ export async function start(p: URLSearchParams): Promise<void> {
     // Shoot / reload / melee.
     if (input.down("shoot") && !busy && !wheel.open && !depth.cardsOpen && player.action !== "melee" && player.action !== "roll" && run.reloadT < 0 && run.fireCd <= 0 && state === "play") {
       if (run.mag > 0) fire(); else { audio.dry(); run.fireCd = 0.3; startReload(); }
+    }
+    if (input.down("shoot") && state === "play" && !busy && !wheel.open && !depth.cardsOpen) {
+      camera.getWorldDirection(camFwd);
+      const lk = lockOn(camera.position, camFwd);
+      if (lk) {
+        const dd = lk.sub(camera.position).normalize();
+        const wantYaw = Math.atan2(-dd.x, -dd.z), wantPitch = -Math.asin(THREE.MathUtils.clamp(dd.y, -1, 1));
+        const k = Math.min(1, dt * 9);
+        ctl.yaw += Math.atan2(Math.sin(wantYaw - ctl.yaw), Math.cos(wantYaw - ctl.yaw)) * k;
+        ctl.pitch += (THREE.MathUtils.clamp(wantPitch, -MOVE.pitchMax, MOVE.pitchMax) - ctl.pitch) * k * 0.6;
+      }
     }
     if (run.reloadT >= 0) { run.reloadT += dt; if (run.reloadT > RELOAD_S * depth.mods.reload) { const n = Math.min(MAG - run.mag, run.reserve); run.mag += n; run.reserve -= n; run.reloadT = -1; } }
     if (input.hit("melee") && !busy && player.action !== "melee") { player.act("melee"); run.meleeT = 0; run.meleeHit = false; audio.swish(); }
@@ -869,6 +936,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     player.root.position.copy(pos);
     player.root.rotation.y = ctl.facing;
     updateCrow(dt, run.t);
+    hitArc.update(dt);
     player.update(dt, { speed: pose.speed, stance: pose.stance, air: pose.air, slide: pose.slide, sprint: pose.sprint, moveAngle: pose.moveAngle, aim: Math.max(aimK, run.sinceShot < 1.5 || run.reloadT >= 0 ? 1 : 0.0), pitch: ctl.viewPitch });
     lens.setAim(aiming); lens.setSprint(pose.sprint);
     lens.update(dt);
@@ -1110,6 +1178,8 @@ export async function start(p: URLSearchParams): Promise<void> {
     starve: () => depth.forceStarve(),
     cam: () => ({ p: camera.position.toArray().map((v) => +v.toFixed(2)), d: camera.getWorldDirection(new THREE.Vector3()).toArray().map((v) => +v.toFixed(2)), dist: +camDist.toFixed(2), facing: +ctl.facing.toFixed(2), y: +pos.y.toFixed(2) }),
     giveThread: (n: number) => { run.thread += n; },
+    /** Feet (tests: foot sliding): world positions of both feet. */
+    feet: () => [player.bones.mixamorigLeftFoot, player.bones.mixamorigRightFoot].map((b) => b ? b.getWorldPosition(new THREE.Vector3()).toArray().map((v) => +v.toFixed(3)) : null),
     /** Bind every stretch at once (tests: lights every door). */
     bindAll: () => { for (const st of line.stretches) if (st.state === "shifted") line.bind(st); },
     house: (id: string) => { const h = depth.houses.get(id); return h ? { x: h.spot.x, z: h.spot.z, state: h.state, face: h.face, guard: h.guard?.kind ?? null } : null; },

@@ -28,6 +28,8 @@ export interface AnimIn {
   pitch: number; // camera pitch (positive looks down)
 }
 
+// The sprint clip's own pace: at this ground speed its planted foot stands still (work/footslide.mjs).
+const SPRINT_NAT = 4.6;
 const FULL = ["Sprint_Loop", "Jump_Loop", "Roll", "Death01", "Fixing_Kneeling", "Push_Loop", "Sword_Attack", "Hit_Chest", "Interact"];
 const LOWER = ["Idle_Loop", "Walk_Loop", "Jog_Fwd_Loop", "Crouch_Idle_Loop", "Crouch_Fwd_Loop"];
 const UPPER = ["Pistol_Idle_Loop", "Pistol_Aim_Neutral", "Pistol_Aim_Up", "Pistol_Aim_Down", "Pistol_Reload"];
@@ -59,10 +61,12 @@ export interface Player {
    */
   cine(clip: THREE.AnimationClip | null, o?: { fade?: number; loop?: boolean; speed?: number }): void;
   cineUpdate(dt: number): void;
+  /** The film clip's pace now (0 holds the pose). */
+  cineSpeed(k: number): void;
   /** One of his own clips from his file ("Arise", "Idle", "Walking", ...), every joint, hips moving. */
   ownClip(name: string): THREE.AnimationClip | null;
   /** What he carries (the film): the pistol in his hand, the dagger on his hip, the dagger in his hand. */
-  carry(o: { pistol?: boolean; sheath?: boolean; blade?: boolean }): void;
+  carry(o: { pistol?: boolean; sheath?: boolean; blade?: boolean; slung?: boolean }): void;
 }
 
 let warriorP: Promise<GLTF> | null = null;
@@ -227,7 +231,13 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
   const holster = new THREE.Group();
   holster.add(pg.clone());
   // Slung across his back, barrel up over the right shoulder, while he is not fighting.
-  holdAt(holster, hips, "Idle_Loop", new THREE.Vector3(0.02, 0.32, -0.19), new THREE.Euler(-Math.PI / 2 + 0.2, 0, -0.55));
+  {
+    // Flat against his back: spun onto its side, barrel up, then leaned 40° so the muzzle rides over his left
+    // shoulder and the stock sits at his right hip (built from quaternions: an Euler's roll would only spin it).
+    const Z = new THREE.Vector3(0, 0, 1), X = new THREE.Vector3(1, 0, 0);
+    const q = new THREE.Quaternion().setFromAxisAngle(Z, -0.5).multiply(new THREE.Quaternion().setFromAxisAngle(X, -Math.PI / 2)).multiply(new THREE.Quaternion().setFromAxisAngle(Z, Math.PI / 2));
+    holdAt(holster, hips, "Idle_Loop", new THREE.Vector3(0.06, 0.16, -0.13), new THREE.Euler().setFromQuaternion(q));
+  }
   holster.visible = false;
   let armed = 0; // 0 relaxed (gun holstered) .. 1 fighting (gun in hand)
 
@@ -237,7 +247,7 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
     sheath.clear(); inHand.clear();
     const d1 = dagger.root, d2 = dagger.root.clone();
     // On the left hip, blade down and back.
-    d1.rotation.set(0, 0, -Math.PI / 2 - 0.25);
+    d1.rotation.set(0, Math.PI / 2, -Math.PI / 2 - 0.25);
     sheath.add(d1);
     // In the hand: blade forward along +Z, edge down.
     d2.rotation.set(0, -Math.PI / 2, 0);
@@ -247,34 +257,6 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
   holdAt(sheath, hips, "Idle_Loop", new THREE.Vector3(0.19, -0.02, 0.02), new THREE.Euler(0, 0, 0));
   holdAt(inHand, handR, "Sword_Attack", new THREE.Vector3(-0.01, -0.01, 0.04), new THREE.Euler(-0.2, 0, 0));
   inHand.visible = false;
-
-  // ---- cloth wraps tied round both wrists (owner, 16 Dec), two loose tails each that stream back when he runs ----
-  const wrapU = { uT: { value: 0 }, uRun: { value: 0 } };
-  const wrapMat = new THREE.MeshStandardMaterial({ color: "#7a1f14", roughness: 0.92, side: THREE.DoubleSide });
-  wrapMat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, wrapU);
-    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uT, uRun;\nattribute float aTail;")
-      .replace("#include <begin_vertex>", `#include <begin_vertex>
-        { float d = clamp(-position.y / 0.3, 0.0, 1.0) * aTail; float w = d * d;
-          float sway = sin(uT * (3.0 + uRun * 9.0) - d * 5.0 + aTail * 2.0);
-          transformed.z += (-0.22 * uRun * w) + sway * w * (0.025 + 0.06 * uRun);
-          transformed.y += 0.14 * uRun * w;
-          transformed.x += cos(uT * 5.3 + d * 4.0) * w * 0.02 * (0.3 + uRun); }`);
-  };
-  wrapMat.customProgramCacheKey = () => "ajire-wrap";
-  const wrapGeo = (() => {
-    const band = new THREE.CylinderGeometry(0.046, 0.05, 0.09, 12, 1, true);
-    const tails = [new THREE.PlaneGeometry(0.035, 0.3, 1, 6), new THREE.PlaneGeometry(0.028, 0.24, 1, 6)];
-    tails[0].translate(0.012, -0.15 - 0.03, -0.045); tails[1].translate(-0.014, -0.12 - 0.03, -0.05).rotateY(0.4);
-    const parts = [band, ...tails].map((g, i) => { const n = g.getAttribute("position").count; g.setAttribute("aTail", new THREE.BufferAttribute(new Float32Array(n).fill(i === 0 ? 0 : 1), 1)); return g.toNonIndexed(); });
-    return mergeGeometries(parts)!;
-  })();
-  for (const hb of [bones.mixamorigLeftHand, handR]) {
-    if (!hb) continue;
-    const w = new THREE.Mesh(wrapGeo, wrapMat); w.castShadow = false; w.frustumCulled = false;
-    const g = new THREE.Group(); g.add(w);
-    holdAt(g, hb, "Idle_Loop", new THREE.Vector3(0, 0.07, 0), new THREE.Euler(0, 0, 0));
-  }
 
   // ---- state ----
   let action: Act = "none", actT = 0, actLen = 0, kick = 0, hipYaw = 0;
@@ -336,6 +318,7 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
       else if (cineCur && cineCur !== a) cineCur.stop();
       cineCur = a;
     },
+    cineSpeed(k) { if (cineCur) cineCur.timeScale = k; },
     cineUpdate(dt) {
       glowT.value += dt;
       gripR.pre();
@@ -348,11 +331,11 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
     },
     carry(o) {
       if (o.pistol !== undefined) { pistol.visible = o.pistol; holster.visible = false; }
+      if (o.slung !== undefined) { holster.visible = o.slung; if (o.slung) pistol.visible = false; }
       if (o.sheath !== undefined) sheath.visible = o.sheath;
       if (o.blade !== undefined) { inHand.visible = o.blade; dagger.setGlow(o.blade ? 1.4 : 0.35); }
     },
     update(dt, s) {
-      wrapU.uT.value += dt; wrapU.uRun.value += (Math.min(1, s.speed / 7) - wrapU.uRun.value) * Math.min(1, dt * 4);
       actT += dt; glowT.value += dt;
       if (action !== "none" && action !== "dead" && actT >= actLen) action = "none";
       for (const sl of slots.values()) sl.want = 0;
@@ -361,7 +344,7 @@ export async function createPlayer(renderer: THREE.WebGLRenderer, daggerKind: Da
       const full: string | null = action === "dead" ? "Death01" : action === "roll" ? "Roll" : action === "melee" ? "Sword_Attack"
         : action === "repair" ? "Fixing_Kneeling" : action === "drag" ? "Push_Loop" : action === "hit" ? "Hit_Chest" : action === "knot" ? "Interact"
         : s.air ? "Jump_Loop" : s.slide >= 0 ? "Roll" : s.sprint ? "Sprint_Loop" : null;
-      if (full) set(full, 1);
+      if (full) { set(full, 1); if (full === "Sprint_Loop") slots.get("Sprint_Loop")!.a.timeScale = THREE.MathUtils.clamp(s.speed / SPRINT_NAT, 0.8, 1.9); }
       else {
         // Lower body by ground speed.
         const crouch = s.stance > 0;

@@ -186,6 +186,24 @@ ${[...BTN.split(","), ...SMALLBTN.split(",")].map((s) => `${s}:active`).join(","
 .lu-glint{position:fixed;overflow:hidden}
 .lu-glint i{position:absolute;top:0;bottom:0;left:0;width:45%;background:linear-gradient(100deg,transparent,rgba(255,250,230,.55),transparent);transform:translateX(-120%);animation:lu-glint .36s ease-out forwards}
 @keyframes lu-glint{to{transform:translateX(330%)}}
+/* ---- tooltips and hints unroll sideways: both rollers slide out from the centre (owner, 16 Dec) ---- */
+#tip .b,#ch-hint{animation:lu-unrollx .46s cubic-bezier(.3,1.2,.4,1) both!important}
+#tip .b:before,#tip .b:after{top:-12px!important;bottom:-12px!important;width:10px!important;height:auto!important;
+  background:var(--lu-dia) center top/16px no-repeat,var(--lu-dia) center bottom/16px no-repeat,
+    linear-gradient(180deg,transparent 42%,rgba(255,250,225,.95) 50%,transparent 58%) 0 -160%/100% 60% no-repeat,
+    linear-gradient(90deg,#2a1c0c,#5b4320 22%,var(--lu-hi) 42%,#8d6c30 60%,#3a2a12 85%,#1a1208) center/100% calc(100% - 22px) no-repeat!important}
+#tip .b:before{left:-10px!important;right:auto!important;animation:lu-rl .46s cubic-bezier(.3,1.2,.4,1) both,lu-sweepy .75s ease-out .4s 1 both!important}
+#tip .b:after{right:-10px!important;left:auto!important;animation:lu-rr .46s cubic-bezier(.3,1.2,.4,1) both,lu-sweepy .75s ease-out .4s 1 both!important}
+#tip.closing .b{animation:lu-rollx .22s ease-in both!important}
+#tip.closing .b:before{animation:lu-rl .22s ease-in reverse both!important}
+#tip.closing .b:after{animation:lu-rr .22s ease-in reverse both!important}
+@keyframes lu-unrollx{0%{clip-path:inset(-14px calc(50% - 12px) -14px calc(50% - 12px));opacity:.4}100%{clip-path:inset(-14px -14px -14px -14px);opacity:1}}
+@keyframes lu-rollx{0%{clip-path:inset(-14px -14px -14px -14px);opacity:1}100%{clip-path:inset(-14px calc(50% - 12px) -14px calc(50% - 12px));opacity:0}}
+@keyframes lu-rl{0%{left:calc(50% - 10px)}100%{left:-10px}}
+@keyframes lu-rr{0%{right:calc(50% - 10px)}100%{right:-10px}}
+@keyframes lu-sweepy{0%{background-position:center top,center bottom,0 -160%,center}100%{background-position:center top,center bottom,0 260%,center}}
+/* the film's Skip: only as wide as its words, in its corner */
+#film .skip{position:absolute!important;width:auto!important;display:inline-block!important;left:auto!important;padding:8px 14px!important}
 `;
 
 /** Install the theme (call once, after every UI module has built its DOM). Returns a per-frame hook for the evil tint. */

@@ -77,7 +77,7 @@
   "roughness": 0.6
  },
  "crow": {
-  "raw": "work/src_assets/meshy_crow.glb",
+  "raw": "work/src_assets/meshy_crow_fly.glb",
   "height": 0.32,
   "texSize": 512,
   "grade": [],
