@@ -11,6 +11,12 @@ const FILES: Record<Exclude<Track, null>, string> = {
   victory: "./assets/music/victory.m4a", defeat: "./assets/music/defeat.m4a",
 };
 
+// The explore music is a playlist (owner, Phase 4: "shuffle the music I chose"): the two explore tracks play each to
+// its end, then the other, starting from a random one. The heavy-drum battle track is suspended for now.
+const PLAYLIST = ["./assets/music/explore.m4a", "./assets/music/explore2.m4a"];
+// Music sits under voices and effects (owner: "music too loud and not mixed"): the slider's value times this trim.
+const MUSIC_TRIM = 0.62;
+
 const VOICES = { hurt: [1, 2, 3, 4, 5, 6].map((i) => `./assets/sfx/voice/ajire_hurt_${i}.m4a`) };
 
 export function createAudio() {
@@ -35,7 +41,12 @@ export function createAudio() {
     lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.08;
     master.connect(comp); comp.connect(lim); lim.connect(ctx.destination);
     lowpass = ctx.createBiquadFilter(); lowpass.type = "lowpass"; lowpass.frequency.value = 20000; lowpass.connect(master);
-    musicBus = ctx.createGain(); musicBus.gain.value = vol.music; musicBus.connect(lowpass);
+    // Music EQ: a little less low end (the drums' boom under footsteps and shots) and a dip in the speech band, so a
+    // voice line or a cue sits on top of the music instead of fighting it.
+    const lowCut = ctx.createBiquadFilter(); lowCut.type = "lowshelf"; lowCut.frequency.value = 140; lowCut.gain.value = -3;
+    const vocalDip = ctx.createBiquadFilter(); vocalDip.type = "peaking"; vocalDip.frequency.value = 2400; vocalDip.Q.value = 0.8; vocalDip.gain.value = -3.5;
+    lowCut.connect(vocalDip); vocalDip.connect(lowpass);
+    musicBus = ctx.createGain(); musicBus.gain.value = vol.music * MUSIC_TRIM; musicBus.connect(lowCut);
     sfxBus = ctx.createGain(); sfxBus.gain.value = vol.sfx; sfxBus.connect(lowpass);
     voiceBus = ctx.createGain(); voiceBus.gain.value = vol.voice; voiceBus.connect(lowpass);
     // Voice takes: small files, decoded once at unlock (before any fight can start).
@@ -100,8 +111,11 @@ export function createAudio() {
     if (!t) return;
     let tr = tracks.get(t);
     if (!tr) {
-      const el = new Audio(FILES[t]);
-      el.loop = t !== "victory" && t !== "defeat"; el.preload = "auto"; el.crossOrigin = "anonymous";
+      const list = t === "explore" ? PLAYLIST : null;
+      let at = list ? Math.floor(Math.random() * list.length) : 0;
+      const el = new Audio(list ? list[at] : FILES[t]);
+      el.loop = !list && t !== "victory" && t !== "defeat"; el.preload = "auto"; el.crossOrigin = "anonymous";
+      if (list) el.addEventListener("ended", () => { at = (at + 1) % list.length; el.src = list[at]; if (current === t) void el.play().catch(() => {}); });
       const src = ctx.createMediaElementSource(el), gain = ctx.createGain();
       gain.gain.value = 0; src.connect(gain); gain.connect(musicBus);
       tr = { el, gain }; tracks.set(t, tr);
@@ -135,7 +149,7 @@ export function createAudio() {
       if (!b || !ctx) { if (b === undefined) void load(url); return 0; }
       playBuf(b, voiceBus, 1);
       const now = ctx.currentTime;
-      musicBus.gain.cancelScheduledValues(now); musicBus.gain.setTargetAtTime(vol.music * 0.35, now, 0.08); musicBus.gain.setTargetAtTime(vol.music, now + b.duration, 0.6);
+      musicBus.gain.cancelScheduledValues(now); musicBus.gain.setTargetAtTime(vol.music * MUSIC_TRIM * 0.35, now, 0.08); musicBus.gain.setTargetAtTime(vol.music * MUSIC_TRIM, now + b.duration, 0.6);
       void duck;
       return b.duration;
     },
@@ -168,7 +182,7 @@ export function createAudio() {
     setMuted(m: boolean) { hostMuted = m; if (ctx) master.gain.value = m ? 0 : 1; },
     setVolumes(v: { music: number; sfx: number; voice: number }) {
       Object.assign(vol, v);
-      if (ctx) { musicBus.gain.value = v.music; sfxBus.gain.value = v.sfx; voiceBus.gain.value = v.voice; }
+      if (ctx) { musicBus.gain.value = v.music * MUSIC_TRIM; sfxBus.gain.value = v.sfx; voiceBus.gain.value = v.voice; }
     },
     /** 0 (healthy) .. 1 (near death): the world closes to a muffled 450 Hz. */
     setMuffle(k: number) { if (ctx) lowpass.frequency.setTargetAtTime(20000 * Math.pow(450 / 20000, Math.min(1, Math.max(0, k))), ctx.currentTime, 0.15); },

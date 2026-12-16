@@ -763,9 +763,8 @@ export async function start(p: URLSearchParams): Promise<void> {
     lens.update(dt);
     placeCamera(dt);
     if (depth.camera(dt, input.down("topdown") && state === "play")) player.root.visible = true;
-    // Music: battle when Eleni are close.
-    const closeFoes = eleni.list.some((e) => e.state !== "dead" && e.pos.distanceTo(pos) < 28);
-    audio.music(closeFoes ? "battle" : "explore");
+    // Music: the explore playlist throughout play (owner, Phase 4: the heavy-drum battle track is suspended).
+    audio.music("explore");
   };
 
   const hudFrame = (dt: number) => {
