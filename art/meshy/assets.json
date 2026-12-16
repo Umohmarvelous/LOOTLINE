@@ -1,72 +1,86 @@
 {
-  "acacia": {
-    "raw": "art/meshy/acacia/02_meshy_raw.glb",
-    "height": 11,
-    "texSize": 1024,
-    "fringe": {
-      "maxSat": 0.16,
-      "minVal": 90,
-      "shade": 0.58
-    },
-    "grade": [
-      {
-        "hue": [
-          48,
-          95
-        ],
-        "minSat": 0.25,
-        "shift": 12,
-        "sat": 1.0,
-        "val": 0.74
-      }
+ "acacia": {
+  "raw": "art/meshy/acacia/02_meshy_raw.glb",
+  "height": 11,
+  "texSize": 1024,
+  "fringe": {
+   "maxSat": 0.16,
+   "minVal": 90,
+   "shade": 0.58
+  },
+  "grade": [
+   {
+    "hue": [
+     48,
+     95
     ],
-    "roughness": 0.92
+    "minSat": 0.25,
+    "shift": 12,
+    "sat": 1.0,
+    "val": 0.74
+   }
+  ],
+  "roughness": 0.92
+ },
+ "baobab": {
+  "raw": "art/meshy/baobab/02_meshy_raw.glb",
+  "height": 12,
+  "texSize": 1024,
+  "fringe": {
+   "hue": [
+    178,
+    252
+   ],
+   "minSat": 0.1,
+   "minVal": 70,
+   "shade": 0.62
   },
-  "baobab": {
-    "raw": "art/meshy/baobab/02_meshy_raw.glb",
-    "height": 12,
-    "texSize": 1024,
-    "fringe": {
-      "hue": [
-        178,
-        252
-      ],
-      "minSat": 0.1,
-      "minVal": 70,
-      "shade": 0.62
-    },
-    "roughness": 0.9
+  "roughness": 0.9
+ },
+ "well": {
+  "raw": "art/meshy/well/02_meshy_raw.glb",
+  "height": 3.6,
+  "texSize": 1024,
+  "fringe": {
+   "hue": [
+    178,
+    252
+   ],
+   "minSat": 0.1,
+   "minVal": 70,
+   "shade": 0.62
   },
-  "well": {
-    "raw": "art/meshy/well/02_meshy_raw.glb",
-    "height": 3.6,
-    "texSize": 1024,
-    "fringe": {
-      "hue": [
-        178,
-        252
-      ],
-      "minSat": 0.1,
-      "minVal": 70,
-      "shade": 0.62
-    },
-    "roughness": 0.85
+  "roughness": 0.85
+ },
+ "shrine": {
+  "raw": "art/meshy/shrine/02_meshy_raw.glb",
+  "height": 4.6,
+  "texSize": 1024,
+  "fringe": {
+   "hue": [
+    150,
+    300
+   ],
+   "minSat": 0,
+   "maxSat": 0.35,
+   "minVal": 45,
+   "neutral": true,
+   "shade": 0.62
   },
-  "shrine": {
-    "raw": "art/meshy/shrine/02_meshy_raw.glb",
-    "height": 4.6,
-    "texSize": 1024,
-    "fringe": {
-      "hue": [
-        150,
-        300
-      ],
-      "minSat": 0,
-      "maxSat": 0.35,
-      "minVal": 45,
-      "neutral": true,
-      "shade": 0.62
-    },
-    "roughness": 0.9
-  }
+  "roughness": 0.9
+ },
+ "lmg": {
+  "raw": "work/src_assets/meshy_lmg.glb",
+  "height": 0.3,
+  "texSize": 1024,
+  "grade": [],
+  "roughness": 0.6
+ },
+ "crow": {
+  "raw": "work/src_assets/meshy_crow.glb",
+  "height": 0.32,
+  "texSize": 512,
+  "grade": [],
+  "roughness": 0.5
+ }
 }

@@ -302,7 +302,7 @@ export function createHud(skinId: SkinId = "ori") {
     <div class="hit" id="h-hit"><i></i><i></i><i></i><i></i></div>
     <div class="tr"><div class="mini"><canvas id="h-mini" width="256" height="256"></canvas></div><div class="feed" id="h-feed"></div></div>
     <div class="br"><div class="ammo" id="h-ammo">0<small>/ 0</small></div><div class="rule"></div><div class="weap" id="h-weap"></div>
-      <div class="slots"><div class="on"><kbd>LMB</kbd>Pistol</div><div><kbd id="h-mkey">F</kbd>Dagger</div></div>
+      <div class="slots"><div class="on"><kbd>LMB</kbd>Machine gun</div><div><kbd id="h-mkey">F</kbd>Dagger</div></div>
       <div class="slots"><div class="thr"><b>✦</b><span id="h-thread">0</span>&nbsp;Thread</div><div id="h-threat"><kbd id="h-tkey">T</kbd><span>Threat Sense</span></div></div></div>
     <div class="cards" id="h-cards" hidden></div>
     <div class="car" id="h-car" hidden></div>

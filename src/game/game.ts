@@ -37,6 +37,7 @@ import { createChapters, CHAPTERS, type ChapterId } from "./chapters";
 import { createTips, TIPS } from "./tips";
 import { createWheel, type WheelItem } from "./wheel";
 import { installTheme } from "./theme";
+import { loadGlb } from "../fx/skingear";
 import { MYTHIC, KINDS } from "../fx/mythic";
 import { createMothers } from "./mothers";
 import credits from "../../CREDITS.md?raw";
@@ -44,7 +45,8 @@ import credits from "../../CREDITS.md?raw";
 const BODY_R = 0.34;
 const RIM = 205;
 const SENS = 0.0022;
-const MAG = 12;
+// The machine gun (owner, 16 Dec: "the big machine gun from the old lootline game"): its numbers, rewritten here.
+const MAG = 75, RESERVE = 225, RATE = 11, DMG = 28, HEAD_K = 1.5, RELOAD_S = 3.8, HIP = 0.055, ADS = 0.006, MOVE_SPREAD = 0.04, BLOOM = 0.007, RECOIL = 0.022, GUN_SPEED = 0.82;
 
 type State = "boot" | "menu" | "film" | "play" | "paused" | "dying" | "results" | "brief" | "tip";
 
@@ -79,7 +81,25 @@ export async function start(p: URLSearchParams): Promise<void> {
   const H = world.terrain.heightAt, water = world.terrain.meta.water;
   const colliders: Collider[] = [...(world.village?.colliders ?? []), ...(world.dressing?.colliders ?? [])];
   const player: Player = await createPlayer(renderer, settings.dagger);
-  world.scene.add(player.root);
+  // Griot as a crow (Meshy, CREDITS.md): she keeps beside his left shoulder (the camera rides over his right), a hand's breadth out and a little up,
+  // always in the camera's view (owner, 16 Dec: "some centimetres apart… still seen on the camera"). She lags a
+  // touch when he runs and banks into his turns.
+  const crow = new THREE.Group(); crow.visible = false; crow.name = "griot-crow";
+  void loadGlb(renderer, "./assets/models/crow.glb").then((g) => { g.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = false; const mt = m.material as THREE.MeshStandardMaterial; if (mt.isMeshStandardMaterial) { mt.emissive.set("#3a3550"); mt.emissiveMap = mt.map; mt.emissiveIntensity = 0.9; } } }); g.scene.scale.setScalar(0.62); g.scene.position.y = -0.12; crow.add(g.scene); }).catch(() => {});
+  const crowAt = new THREE.Vector3(), crowWant = new THREE.Vector3(), crowShoulder = new THREE.Vector3();
+  let crowYaw = 0, crowInit = false;
+  const updateCrow = (dt: number, t: number) => {
+    const on = state === "play" || state === "paused" || state === "tip" || state === "brief";
+    crow.visible = on && crow.children.length > 0; if (!crow.visible) { crowInit = false; return; }
+    const yaw = player.root.rotation.y, sh = player.bones.mixamorigLeftShoulder;
+    if (sh) sh.getWorldPosition(crowShoulder); else crowShoulder.copy(player.root.position).setY(player.root.position.y + 1.45);
+    crowWant.copy(crowShoulder).add(new THREE.Vector3(Math.cos(yaw) * 0.55, 0.3 + Math.sin(t * 2.2) * 0.04, -Math.sin(yaw) * 0.55)).addScaledVector(new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw)), -0.12);
+    if (!crowInit) { crowAt.copy(crowWant); crowYaw = yaw; crowInit = true; }
+    crowAt.lerp(crowWant, Math.min(1, dt * 7));
+    const dy = Math.atan2(Math.sin(yaw - crowYaw), Math.cos(yaw - crowYaw)); crowYaw += dy * Math.min(1, dt * 5);
+    crow.position.copy(crowAt); crow.rotation.set(Math.sin(t * 2.2 + 1) * 0.06, crowYaw, -dy * 0.6);
+  };
+  world.scene.add(player.root); world.scene.add(crow);
   stage = "Laying the Line";
   let line: LinePlay = createLinePlay(world.scene, H, world.village?.doors ?? [], colliders);
   stage = "The Eleni stir";
@@ -182,12 +202,12 @@ export async function start(p: URLSearchParams): Promise<void> {
 
   // ---- run state ----
   const run = {
-    t: 0, hp: 100, lastHurt: -99, mag: MAG, reserve: 72, reloadT: -1, fireCd: 0, sinceShot: 99, kills: 0, thread: 0, bound: 0,
+    t: 0, hp: 100, lastHurt: -99, mag: MAG, reserve: RESERVE, reloadT: -1, fireCd: 0, sinceShot: 99, kills: 0, thread: 0, bound: 0,
     hold: 0, binding: null as Stretch | null, bindT: 0, mending: null as Wound | null, mendT: 0, meleeT: -1, meleeHit: false,
     spawnCd: 8, firstKill: false, firstCut: false, firstEnemy: false, untouched: 0, deadT: 0, won: false, said: new Set<string>(), knotT: -1,
     feed: [] as Array<{ text: string; t: number }>, dmgNums: [] as Array<{ el: HTMLElement; t: number; p: THREE.Vector3 }>, hitMarkT: 0, shake: 0, beatPrev: 0,
   };
-  let aimK = 0, lastPrompts = "", lastFeed = "";
+  let aimK = 0, bloom = 0, lastPrompts = "", lastFeed = "";
   // Griot speaks from her script (src/game/griot.ts): each id once a run; lines queue so a reply follows the line it
   // answers; a soft radio tone carries each line until her voice files exist (BRIEF §9). Times run on the game clock.
   const sayQ: Array<{ who: string; text: string; fake: boolean }> = [];
@@ -274,7 +294,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     depth.reset();
     line.dispose();
     line = createLinePlay(world.scene, H, world.village?.doors ?? [], colliders);
-    Object.assign(run, { t: 0, hp: 100, lastHurt: -99, mag: MAG, reserve: 72, reloadT: -1, fireCd: 0, sinceShot: 99, kills: 0, thread: 0, bound: 0, hold: 0, binding: null, bindT: 0,
+    Object.assign(run, { t: 0, hp: 100, lastHurt: -99, mag: MAG, reserve: RESERVE, reloadT: -1, fireCd: 0, sinceShot: 99, kills: 0, thread: 0, bound: 0, hold: 0, binding: null, bindT: 0,
       mending: null, mendT: 0, meleeT: -1, spawnCd: 8, firstKill: false, firstCut: false, firstEnemy: false, untouched: 0, deadT: 0, won: false, said: new Set(), knotT: -1, feed: [], hitMarkT: 0, shake: 0 });
     for (const d of run.dmgNums) d.el.remove(); run.dmgNums = [];
     sayQ.length = 0; sayT = 0; hud.subtitle(null);
@@ -434,12 +454,13 @@ export async function start(p: URLSearchParams): Promise<void> {
   };
   const project = (v: THREE.Vector3) => { const q = v.clone().project(camera); return { x: (q.x * 0.5 + 0.5) * innerWidth, y: (-q.y * 0.5 + 0.5) * innerHeight, on: q.z < 1 && Math.abs(q.x) < 1.1 && Math.abs(q.y) < 1.1 }; };
   const fire = () => {
-    run.mag--; run.fireCd = 0.2; run.sinceShot = 0;
+    run.mag--; run.fireCd = 1 / RATE; run.sinceShot = 0;
     player.recoil(); audio.shot();
-    run.shake = Math.max(run.shake, 0.25);
-    ctl.pitch -= 0.018; ctl.yaw += (Math.random() - 0.5) * 0.006;
+    run.shake = Math.max(run.shake, 0.16);
+    ctl.pitch -= RECOIL * (0.55 - 0.3 * aimK); ctl.yaw += (Math.random() - 0.5) * RECOIL * 0.35;
     camera.getWorldDirection(camFwd);
-    const spread = (1 - aimK) * 0.012 + (ctl.isSprinting ? 0.02 : 0);
+    bloom = Math.min(BLOOM * 8, bloom + BLOOM);
+    const spread = HIP * (1 - aimK) + ADS * aimK + (pose.speed > 0.5 ? MOVE_SPREAD * (1 - aimK * 0.6) : 0) + bloom;
     const dir = camFwd.clone().add(new THREE.Vector3((Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread, (Math.random() - 0.5) * spread)).normalize();
     const o = camera.position.clone();
     const hitE = eleni.raycast(o, dir, 160);
@@ -449,7 +470,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     if (hitE && (tg < 0 || hitE.t < tg)) {
       end = hitE.p;
       const pw = depth.power();
-      const dmg = Math.round((hitE.head ? 85 * depth.mods.head : 34) * pw.damage);
+      const dmg = Math.round((hitE.head ? DMG * HEAD_K * depth.mods.head : DMG) * pw.damage);
       const died = eleni.damage(hitE.e, dmg, dir.clone().setY(0).normalize());
       audio.hitEnemy(hitE.head);
       spark(end, "#b46bff", hitE.head ? 9 : 5, 0.14);
@@ -481,7 +502,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     if (blade) unlock("blade");
     if (e.kind === "whisperer") unlock("silence");
     // A little ammo back from each fallen Eleni.
-    run.reserve = Math.min(120, run.reserve + 4);
+    run.reserve = Math.min(RESERVE, run.reserve + 15);
   };
   let lastCry = -9;
   const hurt = (dmg: number, from: THREE.Vector3, cry = false) => {
@@ -643,7 +664,8 @@ export async function start(p: URLSearchParams): Promise<void> {
     ctl.combat = (aiming || run.sinceShot < 1.5 || run.reloadT >= 0) && !busy;
     ctl.ads = aimK;
     ctl.free = !busy;
-    ctl.speedK = (player.action === "melee" ? 0.5 : 1) * depth.power().speed;
+    ctl.speedK = (player.action === "melee" ? 0.5 : 1) * depth.power().speed * GUN_SPEED;
+    bloom = Math.max(0, bloom - dt * BLOOM * 14);
     // While the wheel or a guard card is open, the movement keys browse it instead of walking.
     pose = ctl.update(wheel.open || depth.cardsOpen ? STILL : input, dt);
     if (pose.roll >= 0 && pose.roll < 0.1 && player.action !== "roll") { player.act("roll"); audio.swish(); }
@@ -652,7 +674,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     if (input.down("shoot") && !busy && !wheel.open && !depth.cardsOpen && player.action !== "melee" && player.action !== "roll" && run.reloadT < 0 && run.fireCd <= 0 && state === "play") {
       if (run.mag > 0) fire(); else { audio.dry(); run.fireCd = 0.3; startReload(); }
     }
-    if (run.reloadT >= 0) { run.reloadT += dt; if (run.reloadT > 1.35 * depth.mods.reload) { const n = Math.min(MAG - run.mag, run.reserve); run.mag += n; run.reserve -= n; run.reloadT = -1; } }
+    if (run.reloadT >= 0) { run.reloadT += dt; if (run.reloadT > RELOAD_S * depth.mods.reload) { const n = Math.min(MAG - run.mag, run.reserve); run.mag += n; run.reserve -= n; run.reloadT = -1; } }
     if (input.hit("melee") && !busy && player.action !== "melee") { player.act("melee"); run.meleeT = 0; run.meleeHit = false; audio.swish(); }
     if (run.meleeT >= 0) {
       run.meleeT += dt;
@@ -834,6 +856,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     // Ajire.
     player.root.position.copy(pos);
     player.root.rotation.y = ctl.facing;
+    updateCrow(dt, run.t);
     player.update(dt, { speed: pose.speed, stance: pose.stance, air: pose.air, slide: pose.slide, sprint: pose.sprint, moveAngle: pose.moveAngle, aim: Math.max(aimK, run.sinceShot < 1.5 || run.reloadT >= 0 ? 1 : 0.0), pitch: ctl.viewPitch });
     lens.setAim(aiming); lens.setSprint(pose.sprint);
     lens.update(dt);
@@ -847,7 +870,7 @@ export async function start(p: URLSearchParams): Promise<void> {
   const hudFrame = (dt: number) => {
     hud.setStamina(ctl.stamina / 4.5);
     depth.hud();
-    hud.setAmmo(run.mag, run.reserve, run.reloadT >= 0 ? "Reloading…" : "Pistol");
+    hud.setAmmo(run.mag, run.reserve, run.reloadT >= 0 ? "Reloading…" : "Machine gun");
     const heading = -ctl.viewYaw;
     // The compass is gone (owner, 15 Dec: "Remove the navigation section totally"); the gold arrow and the map guide.
     hud.minimap(pos.x, pos.z, heading, depth.minimapColours());

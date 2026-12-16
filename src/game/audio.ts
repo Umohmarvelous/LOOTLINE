@@ -17,6 +17,7 @@ const PLAYLIST = ["./assets/music/explore.m4a", "./assets/music/explore2.m4a"];
 // Music sits under voices and effects (owner: "music too loud and not mixed"): the slider's value times this trim.
 const MUSIC_TRIM = 0.62;
 
+const GUN = { shot: "./assets/sfx/gun/gun-lmg.m4a", far: "./assets/sfx/gun/gun-lmg-far.m4a", reload: "./assets/sfx/gun/reload-rifle.m4a" };
 const VOICES = { hurt: [2, 3, 4, 5, 6].map((i) => `./assets/sfx/voice/ajire_hurt_${i}.m4a`) };
 
 export function createAudio() {
@@ -57,6 +58,7 @@ export function createAudio() {
     noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     if (wanted) play(wanted);
+    for (const u of Object.values(GUN)) void load(u);
     if (ambWanted) setTimeout(() => api.ambience(ambWanted), 0);
   };
 
@@ -223,9 +225,16 @@ export function createAudio() {
     },
     /** 0 (healthy) .. 1 (near death): the world closes to a muffled 450 Hz. */
     setMuffle(k: number) { if (ctx) lowpass.frequency.setTargetAtTime(20000 * Math.pow(450 / 20000, Math.min(1, Math.max(0, k))), ctx.currentTime, 0.15); },
-    shot() { hiss("bandpass", 1800, 0.9, 0.16, 0.9); hiss("lowpass", 900, 0.7, 0.32, 0.6); tone("sine", 140, 45, 0.18, 0.9); tone("square", 2400, 600, 0.03, 0.08); },
+    /** The machine gun (owner, 16 Dec: the old LootLine LMG and its sound): the old game's shot, levelled, a touch of
+     *  its far tail behind it, each round pitched a hair apart so the burst never sounds like one sample looping. */
+    shot() {
+      const b = bufs.get(GUN.shot), far = bufs.get(GUN.far);
+      if (b) { playBuf(b, sfxBus, 0.55, 0, 0.96 + Math.random() * 0.08); if (far && Math.random() < 0.5) playBuf(far, sfxBus, 0.16, 0, 1); return; }
+      if (b === undefined) { void load(GUN.shot); void load(GUN.far); void load(GUN.reload); }
+      hiss("bandpass", 1800, 0.9, 0.16, 0.9); hiss("lowpass", 900, 0.7, 0.32, 0.6); tone("sine", 140, 45, 0.18, 0.9); tone("square", 2400, 600, 0.03, 0.08);
+    },
     dry() { tone("square", 2200, 1800, 0.02, 0.12); },
-    reload() { tone("square", 1300, 900, 0.03, 0.12, 0.05); hiss("highpass", 3000, 1, 0.05, 0.25, 0.35); tone("square", 900, 700, 0.04, 0.18, 0.9); tone("square", 1600, 1200, 0.03, 0.15, 1.05); },
+    reload() { const rb = bufs.get(GUN.reload); if (rb) { playBuf(rb, sfxBus, 0.8); return; } tone("square", 1300, 900, 0.03, 0.12, 0.05); hiss("highpass", 3000, 1, 0.05, 0.25, 0.35); tone("square", 900, 700, 0.04, 0.18, 0.9); tone("square", 1600, 1200, 0.03, 0.15, 1.05); },
     swish() { hiss("bandpass", 600, 1.4, 0.22, 0.5, 0, 3200); },
     hitEnemy(head: boolean) { tone("sine", head ? 900 : 300, head ? 500 : 120, 0.08, 0.35); hiss("bandpass", 900, 1, 0.07, 0.3); },
     enemyDeath() { tone("sawtooth", 160, 40, 0.6, 0.25); hiss("lowpass", 500, 0.8, 0.7, 0.45, 0, 120); tone("sine", 620, 1240, 0.35, 0.12, 0.1); },
