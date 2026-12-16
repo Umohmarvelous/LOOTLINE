@@ -32,6 +32,7 @@ export async function createWorld(renderer: THREE.WebGLRenderer, camera: THREE.P
   if (dressing) scene.add(dressing.group);
   const grass = o.grass === false ? null : await createGrass(terrain, { renderer });
   if (grass) scene.add(grass.mesh);
+  if (grass && village?.roofTufts.length) scene.add(grass.fixed(village.roofTufts));
   const motes = o.motes === false ? null : createMotes();
   if (motes) scene.add(motes.points);
   const fire = village && o.fire === true ? createFirelight(village.doors, 6, village.torches) : null;

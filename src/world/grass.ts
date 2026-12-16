@@ -1,5 +1,5 @@
-// Savanna grass (BRIEF §11/§12): one InstancedMesh of ≤2,000 clumps that follows the camera. Each clump is three crossed
-// cards showing the owner's own grass (untitled.glb's Grass_Basic_A / _D and daisies, rendered to a card atlas by
+// Savanna grass (BRIEF §11/§12): one InstancedMesh of ≤2,000 clumps that follows the camera. Each clump is six narrow strand
+// cards (Phase 4, strandClump below) cut from the owner's own grass (untitled.glb's Grass_Basic_A / _D and daisies, rendered to a card atlas by
 // tools/bake_grass_cards.mjs; realism pass, 14 Dec). Density comes from a baked map (dense on the savanna, patchy in the
 // village, none on streets). The old painted blade texture remains as a fallback if the atlas is missing.
 import * as THREE from "three";
@@ -54,7 +54,37 @@ function clumpGeometry(w = 0.62, h = 0.8): THREE.BufferGeometry {
   return g;
 }
 
-export interface Grass { mesh: THREE.InstancedMesh; place(center: THREE.Vector3): void; setTime(t: number): void }
+/**
+ * A clump of separate standing strands (owner, Phase 4: "long grasses that are clustered … strands standing separately,
+ * not arranged in a star"): six narrow cards, each a thin vertical slice of the owner's upright grass cells, set apart
+ * round the clump at random turns with a slight outward lean and uneven heights, so no view (least of all from above)
+ * shows the crossed-card star. aSlice: the slice's start across its cell, a per-card pick of cell, the card's height.
+ */
+function strandClump(): THREE.BufferGeometry {
+  const pos: number[] = [], uv: number[] = [], nrm: number[] = [], sl: number[] = [], idx: number[] = [];
+  let s = 17;
+  const r = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * Math.PI * 2 + r() * 0.9, d = 0.08 + r() * 0.34, cx = Math.cos(a) * d, cz = Math.sin(a) * d;
+    const yaw = r() * Math.PI, w = 0.16 + r() * 0.07, h = 1.0 + r() * 0.65, lean = 0.05 + r() * 0.16;
+    const tx = Math.cos(yaw) * w, tz = Math.sin(yaw) * w, lx = Math.cos(a) * lean * h, lz = Math.sin(a) * lean * h;
+    const b = pos.length / 3;
+    pos.push(cx - tx, 0, cz - tz, cx + tx, 0, cz + tz, cx + tx + lx, h, cz + tz + lz, cx - tx + lx, h, cz - tz + lz);
+    uv.push(0, 0, 1, 0, 1, 1, 0, 1);
+    const u0 = r() * 0.8, pick = r(), hh = h;
+    for (let v = 0; v < 4; v++) { nrm.push(0, 1, 0); sl.push(u0, pick, hh); }
+    idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute("aSlice", new THREE.Float32BufferAttribute(sl, 3));
+  g.setIndex(idx);
+  return g;
+}
+
+export interface Grass { mesh: THREE.InstancedMesh; place(center: THREE.Vector3): void; fixed(mats: THREE.Matrix4[]): THREE.InstancedMesh; setTime(t: number): void }
 
 export async function createGrass(terrain: Terrain, opts: { count?: number; radius?: number; base?: string; renderer?: THREE.WebGLRenderer } = {}): Promise<Grass> {
   const count = opts.count ?? 2000, radius = opts.radius ?? 60;
@@ -75,25 +105,31 @@ export async function createGrass(terrain: Terrain, opts: { count?: number; radi
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTime = uTime;
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying float vTint;\nvarying float vH;\nuniform float uTime;")
+      .replace("#include <common>", "#include <common>\nvarying float vTint;\nvarying float vH;\nvarying float vSide;\nuniform float uTime;\n#ifdef CARDS\nattribute vec3 aSlice;\n#endif")
       .replace("#include <begin_vertex>", `#include <begin_vertex>
         vec3 ip = vec3(instanceMatrix[3][0], 0.0, instanceMatrix[3][2]);
         vTint = fract(sin(dot(ip.xz, vec2(12.99, 78.23))) * 43758.55);
-        vH = uv.y;
+        vH = uv.y; vSide = uv.x;
         #ifdef CARDS
-          // Pick a cell per clump (mostly grass, 1 in 10 with daisies). KTX2 is not flipped: v runs down the image.
-          float r = fract(vTint * 7.31);
-          float cell = r < 0.1 ? 3.0 : floor(fract(vTint * 3.7) * 3.0);
-          vMapUv = vec2(uv.x * 0.5 + mod(cell, 2.0) * 0.5, (1.0 - uv.y) * 0.5 + floor(cell / 2.0) * 0.5);
+          // Each strand card shows a thin slice of an upright cell (0 or 2; the fan-shaped cell 1 is never used), the
+          // daisies (cell 3) on one card in about twelve. Only the cell's lower 60 % holds blades. KTX2 is not flipped.
+          float pick = fract(aSlice.y + vTint * 3.17);
+          float cell = pick < 0.03 ? 3.0 : (pick < 0.52 ? 0.0 : 2.0);
+          float u0 = cell == 3.0 ? 0.3 + aSlice.x * 0.3 : 0.06 + aSlice.x * 0.7;
+          vMapUv = vec2((u0 + uv.x * 0.2) * 0.5 + mod(cell, 2.0) * 0.5, (1.0 - uv.y * 0.6) * 0.5 + floor(cell / 2.0) * 0.5);
         #endif
         float sway = sin(uTime * 1.5 + ip.x * 0.21 + ip.z * 0.17) * 0.6 + sin(uTime * 2.6 + ip.x * 0.5) * 0.3;
-        transformed.x += sway * 0.1 * uv.y * uv.y;
-        transformed.z += sway * 0.05 * uv.y * uv.y;`);
+        transformed.x += sway * 0.12 * uv.y * uv.y;
+        transformed.z += sway * 0.06 * uv.y * uv.y;`);
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying float vTint;\nvarying float vH;")
+      .replace("#include <common>", "#include <common>\nvarying float vTint;\nvarying float vH;\nvarying float vSide;")
       .replace("#include <alphatest_fragment>", `
         float vd = length(vViewPosition);
         diffuseColor.a *= 1.0 + smoothstep(8.0, 55.0, vd) * 0.9;
+        #ifdef CARDS
+          // The slice's cut sides fade out, so no blade ends in a straight vertical edge.
+          diffuseColor.a *= smoothstep(0.0, 0.28, vSide) * smoothstep(1.0, 0.72, vSide) * 1.35;
+        #endif
         diffuseColor.rgb *= mix(vec3(0.84, 0.88, 0.8), vec3(1.12, 1.02, 0.9), vTint);
         #include <alphatest_fragment>`)
       .replace("#include <aomap_fragment>", "reflectedLight.indirectDiffuse *= mix(0.4, 1.0, vH);")
@@ -102,7 +138,7 @@ export async function createGrass(terrain: Terrain, opts: { count?: number; radi
   };
   if (cards) (mat as unknown as { defines: Record<string, string> }).defines = { CARDS: "" };
   mat.customProgramCacheKey = () => (cards ? "grass-cards" : "grass");
-  const mesh = new THREE.InstancedMesh(cards ? clumpGeometry(0.7, 0.7) : clumpGeometry(), mat, count);
+  const mesh = new THREE.InstancedMesh(cards ? strandClump() : clumpGeometry(), mat, count);
   mesh.frustumCulled = false;
   mesh.castShadow = false;
   mesh.receiveShadow = true;
@@ -123,12 +159,22 @@ export async function createGrass(terrain: Terrain, opts: { count?: number; radi
       if ((x - center.x) ** 2 + (z - center.z) ** 2 > radius * radius) continue;
       const d = density(x, z);
       if (d <= hsh(3)) continue;
-      const s = (0.65 + hsh(4) * 0.75) * (0.7 + d * 0.6);
-      m4.compose(v.set(x, terrain.heightAt(x, z) - 0.03, z), q.setFromAxisAngle(up, hsh(5) * Math.PI * 2), sc.set(s * 1.25, s, s * 1.25));
+      const s = (0.65 + hsh(4) * 0.6) * (0.7 + d * 0.5);
+      // Long grass in patches: a slow pattern over the ground lifts whole stands to about knee-to-waist height.
+      const patch = THREE.MathUtils.smoothstep(Math.sin(x * 0.11 + Math.sin(z * 0.07) * 2.0) * Math.sin(z * 0.09 + Math.sin(x * 0.05) * 2.0), 0.15, 0.7);
+      m4.compose(v.set(x, terrain.heightAt(x, z) - 0.03, z), q.setFromAxisAngle(up, hsh(5) * Math.PI * 2), sc.set(s * 1.1, s * (1 + patch * 0.9), s * 1.1));
       mesh.setMatrixAt(k++, m4);
     }
     mesh.count = k;
     mesh.instanceMatrix.needsUpdate = true;
   };
-  return { mesh, place, setTime: (t) => { uTime.value = t; } };
+  /** Tufts at fixed places (the hut roofs): the same clump and material, one more instanced draw. */
+  const fixed = (mats: THREE.Matrix4[]) => {
+    const im = new THREE.InstancedMesh(mesh.geometry, mat, Math.max(1, mats.length));
+    mats.forEach((m, i) => im.setMatrixAt(i, m));
+    im.count = mats.length; im.castShadow = false; im.receiveShadow = true;
+    im.computeBoundingSphere();
+    return im;
+  };
+  return { mesh, place, fixed, setTime: (t) => { uTime.value = t; } };
 }

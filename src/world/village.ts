@@ -238,6 +238,8 @@ export interface Home { geometry: THREE.BufferGeometry; matrix: THREE.Matrix4; d
 export interface Village { group: THREE.Group; doors: Door[]; colliders: Collider[]; home: Home | null; update(camera: THREE.Camera, t?: number): void; stats(): Record<string, unknown>;
   /** The bushcraft torches' fire tops (the firelight's point lights visit the nearest). */
   torches: THREE.Vector3[];
+  /** Grass tufts on the hut roofs (instance matrices for the grass's strand clump; hanging veils scale y < 0). */
+  roofTufts: THREE.Matrix4[];
   /** Repaint a house's rank (0 common, 1 elder, 2 priest): the Daily Seed swaps some. */
   setRank(id: string, rank: number): void }
 
@@ -290,7 +292,8 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
   let home: Home | null = null;
   const rankAt = new Map<string, { batch: LodBatch; set: BatchSet; i: number }>();
   const at = (m: THREE.Matrix4) => { const p = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3(); m.decompose(p, q, sc); return { x: p.x, z: p.z, s: sc.x }; };
-  const rnd = rng(7);
+  const rnd = rng(7), tr0 = rng(23);
+  const roofTufts: THREE.Matrix4[] = [];
   for (const model of [...huts, "stylized_desert_house"]) {
     const bs = ALL_HUTS.filter((b) => b.model === model);
     if (!bs.length) continue;
@@ -337,6 +340,29 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
       const s = new THREE.Vector3().setFromMatrixScale(m).x;
       doors.push({ pos, normal, width: Math.min(d.width, DOOR_MAX_W) * s, height: (d.top - d.bottom) * s, bottom: d.bottom * s });
     });
+    // Grass on the thatch (owner, Phase 4: "small grasses … that grow on the hut like veils"): the roof's eave is its
+    // widest ring; tufts hang from it like a veil, and a few sit up the slope toward the top.
+    if (!royalHouse) {
+      const g = src[0].geometry, lm = local(src[0]), pa = g.attributes.position as THREE.BufferAttribute, vv = new THREE.Vector3();
+      let rMax = 0, yEave = 0, yTop = -Infinity;
+      for (let i = 0; i < pa.count; i += 3) { vv.fromBufferAttribute(pa, i).applyMatrix4(lm); const r = Math.hypot(vv.x, vv.z); yTop = Math.max(yTop, vv.y); if (r > rMax && vv.y > 1.2) { rMax = r; yEave = vv.y; } }
+      mats.forEach((m) => {
+        const c = at(m), q0 = new THREE.Quaternion(), p0 = new THREE.Vector3(); m.decompose(p0, q0, new THREE.Vector3());
+        const n = 9 + Math.floor(tr0() * 6);
+        for (let k = 0; k < n; k++) {
+          const a = tr0() * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+          // A veil: strands hanging from the eave's lip, longest where the thatch is oldest.
+          const r = rMax * 0.97 * c.s, len = (0.35 + tr0() * 0.55) * c.s;
+          roofTufts.push(new THREE.Matrix4().compose(new THREE.Vector3(c.x + ca * r, p0.y + yEave * c.s + 0.04, c.z + sa * r), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), tr0() * 6.28), new THREE.Vector3(0.42 * c.s, -len, 0.42 * c.s)));
+          if (k % 3 === 0) {
+            // A tuft up the slope, leaning out with the thatch.
+            const f = 0.1 + tr0() * 0.25, rr = rMax * (1 - f) * c.s * 0.93, y = p0.y + (yEave + (yTop - yEave) * f * 0.7) * c.s - 0.12 * c.s;
+            const tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(-sa, 0, ca), Math.atan2((yTop - yEave), rMax) * 0.8);
+            roofTufts.push(new THREE.Matrix4().compose(new THREE.Vector3(c.x + ca * rr, y, c.z + sa * rr), tilt, new THREE.Vector3(0.45 * c.s, 0.35 * c.s, 0.45 * c.s)));
+          }
+        }
+      });
+    }
     const hi = bs.findIndex((b) => b.id === "A0");
     if (hi >= 0) home = { geometry: src[0].geometry, matrix: new THREE.Matrix4().multiplyMatrices(mats[hi], local(src[0])), door: doors[doors.length - bs.length + hi], wallR: wallR * at(mats[hi]).s, material: paint };
   }
@@ -560,5 +586,5 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
     doors: Object.fromEntries(Object.entries(doorInfo).map(([k, d]) => [k, `r ${d.r.toFixed(2)} yaw ${THREE.MathUtils.radToDeg(d.yaw).toFixed(0)} w ${d.width.toFixed(2)} ${d.bottom.toFixed(2)}–${d.top.toFixed(2)}${d.found ? "" : " NOT FOUND"}`])),
   });
   const setRank = (id: string, rank: number) => { const r = rankAt.get(id); r?.batch.setStyle(r.set, r.i, 3, rank / 2); };
-  return { group, doors, colliders, home, update, stats, setRank, torches: torchTops };
+  return { group, doors, colliders, home, update, stats, setRank, torches: torchTops, roofTufts };
 }
