@@ -265,7 +265,8 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
   const local = (m: THREE.Mesh) => { m.updateWorldMatrix(true, false); return m.matrixWorld.clone(); };
 
   const huts = ["hut1", "hut2", "hut3", "hut4"];
-  const [g1, g2, g3, g4, royal, acacia, baobab, well, shrine] = await Promise.all([...huts.map(load), load("royal_house"), load("acacia"), load("baobab"), load("well"), load("shrine")]);
+  const [g1, g2, g3, g4, royal, acacia, baobab, well, shrine, bigtree] = await Promise.all([...huts.map(load), load("royal_house"), load("acacia"), load("baobab"), load("well"), load("shrine"),
+    loader.loadAsync("./assets/props/bigtree.glb")]);
   const hutGltf: Record<string, THREE.Object3D> = { hut1: g1.scene, hut2: g2.scene, hut3: g3.scene, hut4: g4.scene };
 
   const place = (x: number, z: number, yawDeg: number, scale: number, sink = 0) =>
@@ -406,7 +407,9 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
     const a = tr() * Math.PI * 2, r = 165 + tr() * 70, x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (okGround(x, z, 14)) baobabs.push(place(x, z, tr() * 360, 0.75 + tr() * 0.4, 0.6));
   }
-  const acacias: THREE.Matrix4[] = [place(layout.acacia[0], layout.acacia[1], 200, 1.0, 0.25)];
+  // The great tree at the centre (owner, 16 Dec): "Low poly big old tree" (iGauravRajput, CC BY 4.0), bare, every
+  // house's rope tied round its trunk (src/game/route.ts). The acacias are the streets' and the savanna's.
+  const acacias: THREE.Matrix4[] = [];
   for (const [dx, dz] of layout.streets.radials as number[][]) {
     const n = Math.hypot(dx, dz), ux = dx / n, uz = dz / n;
     for (let d = 80, side = 1; d < 134; d += 38, side = -side) { // a few Meshy acacias by the streets; the owner's trees fill the rest (src/world/dressing.ts)
@@ -414,7 +417,7 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
       if (okGround(x, z, 4)) acacias.push(place(x, z, tr() * 360, 0.42 + tr() * 0.2, 0.2));
     }
   }
-  for (let i = 0; acacias.length < 23 && i < 2000; i++) { // 22 + the Acacia itself
+  for (let i = 0; acacias.length < 22 && i < 2000; i++) {
     const a = tr() * Math.PI * 2, r = 150 + tr() * 110, x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (Math.abs(x) > 250 || Math.abs(z) > 250) continue;
     if (okGround(x, z, 6)) acacias.push(place(x, z, tr() * 360, 0.45 + tr() * 0.45, 0.2));
@@ -427,7 +430,7 @@ export async function buildVillage(renderer: THREE.WebGLRenderer, terrain: Terra
   };
   sets.baobab = treeSet(baobab.scene, baobabs);
   sets.acacia = treeSet(acacia.scene, acacias);
-  { const src = firstMesh(acacia.scene, "lod0") ?? firstMesh(acacia.scene); colliders.push({ x: layout.acacia[0], z: layout.acacia[1], r: baseRadius(src, local(src), 1.2, 0.35) }); }
+  sets.bigtree = treeSet(bigtree.scene, [place(layout.acacia[0], layout.acacia[1], 200, 1.0, 0.15)]);
 
   for (const b of batches.values()) { b.build(); group.add(b.group); }
   const ps = batches.get(paint)?.styleTex; if (ps) PAINT_STYLE.value = ps;

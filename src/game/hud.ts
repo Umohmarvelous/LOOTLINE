@@ -8,6 +8,7 @@
 //   - Souls Safe plaque, square minimap, kill feed, ammo, prompts, Griot's subtitle, toasts, small health bars over
 //     enemies. Everything is SVG and CSS.
 import layout from "../world/layout.json";
+import { starRoute } from "./route";
 
 export type SkinId = "ori" | "medallion" | "herald" | "arch" | "ink";
 type Frame = "ring" | "medallion" | "shield" | "arch" | "ink";
@@ -315,7 +316,8 @@ export function createHud(skinId: SkinId = "ori") {
     g.translate(-x * k, -z * k);
     const at = (id: string) => id === "acacia" ? [0, 0] : id === "well" ? layout.deepWell : layout.buildings.find((b) => b.id === id)?.pos ?? [0, 0];
     g.lineWidth = 3; g.strokeStyle = "rgba(242,180,80,.8)";
-    g.beginPath(); layout.linePath.forEach((id, i) => { const [px, pz] = at(id); if (i) g.lineTo(px * k, pz * k); else g.moveTo(px * k, pz * k); }); g.stroke();
+    // One rope from the tree to each house, and the tree to the Well (src/game/route.ts).
+    g.beginPath(); { const [tx, tz] = at("acacia"); for (const id of starRoute()) if (id !== "acacia") { const [px, pz] = at(id); g.moveTo(tx * k, tz * k); g.lineTo(px * k, pz * k); } } g.stroke();
     for (const b of layout.buildings) {
       g.fillStyle = knots[b.id] ?? "#8a8076"; g.beginPath(); g.arc(b.pos[0] * k, b.pos[1] * k, b.type === "royal" ? 7 : 5, 0, Math.PI * 2); g.fill();
     }

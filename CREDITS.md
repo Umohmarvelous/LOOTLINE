@@ -87,6 +87,12 @@ levels of detail with KTX2 textures. Credit given as thanks to the Poly Haven te
 | `tex/mat.jpg` (texture, 512 px) | Tatami Mat Borderless (`tatami_mat_borderless`, diffuse) | Ajire's sleeping mat (a flat card; dyed bands painted in the shader) |
 | `tex/curtain.jpg` (texture, 512 px) | Hessian 380 (`hessian_380`, diffuse) | the hut's door curtain (a card that sways and is pulled aside) |
 
+## Sketchfab models (CC BY 4.0; added 16 Dec 2026, chosen and downloaded by the owner)
+
+| Game file | Source | Author | Licence | Changes |
+|---|---|---|---|---|
+| `public/assets/props/bigtree.glb` (the great tree at the village centre, every house's rope tied to it) | "Low poly big old tree 3d model free", https://sketchfab.com/3d-models/low-poly-big-old-tree-3d-model-free-0fa336169ce544cd9125cb8103cc228c | iGauravRajput | **CC BY 4.0** (Creative Commons Attribution; commercial use allowed) | Leaves removed (trunk only), three levels of detail, textures 1K KTX2 (`tools/import_rocks.mjs bigtree`) |
+
 ## Sound (added 15 Dec 2026)
 
 | File | Source | Author | Licence |

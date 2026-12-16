@@ -74,7 +74,11 @@ function mulberry(a: number) {
   return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-export interface LineOpts { radius?: number; glyphSize?: number; radial?: number; perMetre?: number; texels?: number }
+export interface LineOpts {
+  radius?: number; glyphSize?: number; radial?: number; perMetre?: number; texels?: number;
+  /** Stretches of the curve (as 0..1 of its length) left undrawn: their triangles are dropped from the index. */
+  hide?: Array<[number, number]>;
+}
 
 export interface Line {
   mesh: THREE.Mesh;
@@ -102,6 +106,16 @@ export function createLine(pts: THREE.Vector3[], o: LineOpts = {}): Line {
   const length = curve.getLength();
   const segs = Math.max(8, Math.round(length * (o.perMetre ?? 7)));
   const geo = new THREE.TubeGeometry(curve, segs, radius, o.radial ?? 8, false);
+  if (o.hide?.length) {
+    // Rope that exists for the path's sake but is never seen (a house's way back to the tree, the jumps between
+    // coils): no triangles there. The tube's u runs with arc length (getPointAt), so u is s / length.
+    const uv = geo.attributes.uv, idx = geo.index!.array, keep: number[] = [];
+    for (let t = 0; t < idx.length; t += 3) {
+      const u = (uv.getX(idx[t]) + uv.getX(idx[t + 1]) + uv.getX(idx[t + 2])) / 3;
+      if (!o.hide.some(([a, b]) => u > a && u < b)) keep.push(idx[t], idx[t + 1], idx[t + 2]);
+    }
+    geo.setIndex(keep);
+  }
 
   const N = o.texels ?? 256;
   const hdata = new Uint8Array(N * 4).fill(255);
@@ -163,11 +177,17 @@ export function createLine(pts: THREE.Vector3[], o: LineOpts = {}): Line {
           float hl = gHealth;
           float alive = smoothstep(0.03, 0.2, hl);
           float dmg = 1.0 - smoothstep(0.45, 0.85, hl);
-          float pulse = 0.62 + 0.38 * sin(gS * 0.9 - uTime * uPulse);
-          // Damaged: each glyph gutters slowly like an ember, a smooth swell and fade about once a second (the owner,
-          // 15 Dec: "should not be flickering fast like this"; it was a 13 Hz on/off strobe at 29 Hz levels).
-          float tt = uTime * (0.7 + 0.5 * lh(cell + 3.7));
-          float fl = 0.3 + 0.7 * mix(lh(cell * 1.31 + floor(tt)), lh(cell * 1.31 + floor(tt) + 1.0), smoothstep(0.0, 1.0, fract(tt)));
+          // Whole rope: a slow wave of light travelling along it, deep enough to see (owner, 16 Dec: "the rope never
+          // flickers and have the fading effects anymore").
+          float pulse = 0.4 + 0.6 * (0.5 + 0.5 * sin(gS * 0.55 - uTime * uPulse * 0.8));
+          // Damaged or shifted rope only: a failing light. A few metres at a time dim together and come back, about
+          // twice a second, never below a quarter and never off (owner: "it only reduces its brightness and increases
+          // it back"; 15 Dec: not a fast strobe).
+          float an = gS * 0.35, tq = uTime * 2.1;
+          float tk = smoothstep(0.0, 1.0, fract(tq));
+          float fA = mix(lh(floor(an) + floor(tq) * 17.0), lh(floor(an) + (floor(tq) + 1.0) * 17.0), tk);
+          float fB = mix(lh(floor(an) + 1.0 + floor(tq) * 17.0), lh(floor(an) + 1.0 + (floor(tq) + 1.0) * 17.0), tk);
+          float fl = 0.25 + 0.75 * mix(fA, fB, smoothstep(0.0, 1.0, fract(an)));
           float lvl = alive * mix(pulse, fl, dmg);
           // Relight: dark ahead of the front, a hot front, lit behind it.
           float on = uRelight < 0.0 ? 1.0 : 1.0 - smoothstep(uRelight - 0.04, uRelight + 0.04, gS);
@@ -239,7 +259,7 @@ export function createScars(paths: Array<Array<[number, number]>>, heightAt: Hei
   const gains = new Array(32).fill(1.2);
   const uniforms = { uTime: { value: 0 }, uG: { value: gains }, uCol: { value: new THREE.Color("#ffb040") } };
   const mat = new THREE.ShaderMaterial({
-    uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    uniforms, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     vertexShader: /* glsl */ `attribute float aSt; uniform float uG[32]; varying vec2 vUv; varying vec3 vW; varying float vG;
       void main(){ vUv = uv; vG = uG[int(aSt + 0.5)]; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz;
@@ -264,10 +284,17 @@ export function createScars(paths: Array<Array<[number, number]>>, heightAt: Hei
         float fw = length(fwidth(vW.xz));
         c = mix(c, 0.3, smoothstep(0.03, 0.15, fw * 2.4));
         c2 = mix(c2, 0.2, smoothstep(0.03, 0.15, fw * 6.0));
-        float spine = exp(-across * across * 7.0);
-        float m = (c * 0.9 + c2 * 0.4) * smoothstep(1.0, 0.3, across) * (0.35 + 0.65 * spine) + spine * 0.08;
-        float breathe = 0.8 + 0.2 * sin(uTime * 1.3 + vUv.x * 0.35);
-        gl_FragColor = vec4(uCol * m * vG * breathe, 1.0);
+        // A groove pressed into the soil where the rope lay (owner, 16 Dec: "not big as that, it should have a depth
+        // on the ground"): a dark trough, lighter lips at its edges, and a thin gold seam glowing in the bottom.
+        float trough = 1.0 - smoothstep(0.15, 0.8, across);
+        float lip = smoothstep(0.6, 0.85, across) * (1.0 - smoothstep(0.88, 1.0, across));
+        float seam = exp(-across * across * 30.0);
+        float breathe = 0.75 + 0.25 * sin(uTime * 1.3 + vUv.x * 0.35);
+        float k = min(vG, 1.2) / 1.2;
+        vec3 col = vec3(0.045, 0.032, 0.022) * trough + vec3(0.42, 0.33, 0.24) * lip
+          + uCol * (seam * 1.6 + (c * 0.5 + c2 * 0.25) * seam) * breathe * k;
+        float a = max(trough * 0.78, lip * 0.35) * smoothstep(0.0, 0.2, vG) + seam * 0.6 * k;
+        gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
       }`,
   });
   const mesh = new THREE.Mesh(geo, mat);

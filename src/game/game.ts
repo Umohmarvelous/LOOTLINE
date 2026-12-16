@@ -1030,6 +1030,8 @@ export async function start(p: URLSearchParams): Promise<void> {
     guardBone: (k: GuardKind, bone: string) => { const g = depth.guards.list.find((q) => q.kind === k); if (!g) return null; let b: THREE.Object3D | undefined; g.root.traverse((o) => { if (o.name === bone) b = o; }); return b ? b.getWorldPosition(new THREE.Vector3()).toArray() : null; },
     /** Scene children by name, and showing or hiding every one with a name (look-dev work). */
     sceneChildren: () => world.scene.children.map((c) => `${c.name || c.type}${c.visible ? "" : " (hidden)"}`),
+    /** Debug: show or hide one scene child by index (look checks). */
+    toggleChild: (i: number) => { const c = world.scene.children[i]; if (!c) return null; c.visible = !c.visible; return `${c.name || c.type} → ${c.visible}`; },
     toggle: (name: string, on: boolean) => { for (const c of world.scene.children) if ((c.name || c.type) === name) c.visible = on; },
     /** Triangles each model would draw at its current levels, before frustum culling (budget work). */
     lodStats: () => ({ village: world.village?.stats(), dressing: world.dressing?.stats() }),

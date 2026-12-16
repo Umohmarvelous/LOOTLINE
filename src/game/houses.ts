@@ -35,7 +35,7 @@ export function createHouses(scene: THREE.Scene, H: (x: number, z: number) => nu
   let ci = 0, ei = 0, ri = 0;
   for (const b of layout.buildings) {
     if (b.type === "opening") continue;
-    const node = layout.linePath.indexOf(b.id);
+    const node = L0.nodes.findIndex((q) => q.id === b.id);
     const n = L0.nodes[node];
     const spot = new THREE.Vector3(n.x, H(n.x, n.z), n.z);
     const type = b.type as HouseType;
@@ -163,15 +163,13 @@ export function createHouses(scene: THREE.Scene, H: (x: number, z: number) => nu
       if (h.hp <= 0) { h.hp = 0; h.state = "broken"; h.taken = false; return true; }
       return false;
     },
-    /** Valin's dim knots wake when every leg from the Acacia to them is bound. Returns the houses that woke. */
+    /** Valin's dim knots wake when the rope from the tree to them is bound. Returns the houses that woke. */
     connect(): House[] {
       const woke: House[] = [];
       const L = line();
       for (const h of list) if (h.state === "dim") {
-        let ok = true;
-        const a = Math.min(1, h.node), b = Math.max(1, h.node);
-        for (let leg = a; leg < b; leg++) if (!L.legBound(leg)) { ok = false; break; }
-        if (ok) { h.state = "sealed"; h.hp = h.max; woke.push(h); }
+        // Its own rope (the leg from the tree to its lamp-pole, src/game/route.ts) bound: the old knot wakes.
+        if (L.legBound(h.node - 1)) { h.state = "sealed"; h.hp = h.max; woke.push(h); }
       }
       return woke;
     },

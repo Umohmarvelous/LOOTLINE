@@ -11,6 +11,7 @@ import { loadSettings } from "./settings";
 import layout from "../world/layout.json";
 import type { Door, Collider } from "../world/village";
 import { createLine, createScars, drape, shiftedPath, smoothPath, type Line } from "../fx/line";
+import { starRoute, legShown } from "./route";
 
 export interface Stretch { leg: number; s0: number; s1: number; mesh: Line; scar: number; trueXZ: Array<[number, number]>; shifted: THREE.Vector3[]; truePts: THREE.Vector3[]; state: "shifted" | "binding" | "bound"; t: number }
 export interface Wound { s: number; kind: "cut" | "scorch"; gap: number; mend: number }
@@ -20,68 +21,113 @@ const DIM = 0.12;      // health of a leg whose stretch is still shifted
 const STRETCH = 14;    // metres knocked off each leg
 
 export function createLinePlay(scene: THREE.Scene, H: (x: number, z: number) => number, doors: Door[], colliders: Collider[]) {
-  // ---- the route: door to door, pushed clear of walls and trunks ----
+  // ---- the route (src/game/route.ts): one rope per house, from the lamp-pole beside its door to the great tree,
+  // tied round the trunk; then the tree to the Deep Well. Walked as one path; a house's way back is never drawn. ----
+  const route = starRoute();
+  const tree = colliders.filter((c) => Math.hypot(c.x - layout.acacia[0], c.z - layout.acacia[1]) < 4).sort((a, b) => b.r - a.r)[0];
+  const trunkR = Math.min(2.2, tree?.r ?? 1.2);
+  const TX = layout.acacia[0], TZ = layout.acacia[1];
   const nodeXZ = (id: string, prev: [number, number] | null): [number, number] => {
     if (id === "acacia") {
-      const [px, pz] = prev ?? [10, 10]; const d = Math.hypot(px, pz) || 1;
-      return [(px / d) * 4.5, (pz / d) * 4.5];
+      const [px, pz] = prev ?? [10, 10]; const d = Math.hypot(px - TX, pz - TZ) || 1;
+      return [TX + ((px - TX) / d) * (trunkR + 0.12), TZ + ((pz - TZ) / d) * (trunkR + 0.12)];
     }
     if (id === "well") { const [wx, wz] = layout.deepWell; return [wx + 3, wz + 2]; }
+    // The lamp-pole stands beside the door, not in front of it (owner, 16 Dec): out 1.3 m and 1.7 m to the door's right.
     const b = layout.buildings.find((q) => q.id === id)!;
     let best: Door | null = null, bd = 1e9;
     for (const d of doors) { const k = Math.hypot(d.pos.x - b.pos[0], d.pos.z - b.pos[1]); if (k < bd) { bd = k; best = d; } }
-    if (best && bd < b.size * 1.2) return [best.pos.x + best.normal.x * 1.4, best.pos.z + best.normal.z * 1.4];
+    if (best && bd < b.size * 1.2) return [best.pos.x + best.normal.x * 1.3 + best.normal.z * 1.7, best.pos.z + best.normal.z * 1.3 - best.normal.x * 1.7];
     return [b.pos[0], b.pos[1] + b.size * 0.7];
   };
   const nodes: Array<[number, number]> = [];
-  for (const id of layout.linePath) nodes.push(nodeXZ(id, nodes[nodes.length - 1] ?? null));
-  // Dense control points between nodes, each pushed out of any collider it falls in.
-  const ctrl: Array<[number, number]> = [], nodeAt: number[] = [];
+  for (const id of route) nodes.push(nodeXZ(id, id === "acacia" ? nodes[nodes.length - 1] ?? null : null));
+  // Each leg on its own: control points pushed out of any collider (walls, trunks; not the great tree's own ring),
+  // smoothed and draped; joined end to end so every node sits exactly on a known point of the path.
+  const pts: THREE.Vector3[] = [], nodePt: number[] = [0];
   for (let i = 0; i < nodes.length - 1; i++) {
     const [x0, z0] = nodes[i], [x1, z1] = nodes[i + 1];
     const n = Math.max(2, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 6));
-    for (let k = 0; k < n; k++) {
-      if (k === 0) nodeAt.push(ctrl.length);
+    const ctrl: Array<[number, number]> = [];
+    for (let k = 0; k <= n; k++) {
       let x = x0 + (x1 - x0) * (k / n), z = z0 + (z1 - z0) * (k / n);
-      if (k > 0) for (let it = 0; it < 3; it++) for (const c of colliders) {
+      if (k > 0 && k < n) for (let it = 0; it < 3; it++) for (const c of colliders) {
         const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz), m = c.r + 1.2;
         if (d < m && d > 1e-4 && c.r < 14) { x = c.x + (dx / d) * m; z = c.z + (dz / d) * m; }
       }
       ctrl.push([x, z]);
     }
+    const leg = drape(smoothPath(ctrl, 0.5), H, 0.5, 0);
+    for (let k = i === 0 ? 0 : 1; k < leg.length; k++) pts.push(leg[k]);
+    nodePt.push(pts.length - 1);
   }
-  nodeAt.push(ctrl.length); ctrl.push(nodes[nodes.length - 1]);
-  const path = smoothPath(ctrl, 0.5);
-  const pts = drape(path, H, 0.5, 0);
-  // 1.6 rings per metre (was 2.2): 35k → 25k triangles; Low: 0.9 and four sides, 9.6k (read at start; a tier change
-  // takes effect on the next load).
-  const low = loadSettings().quality === "low";
-  const rope = createLine(pts, { perMetre: low ? 0.9 : 1.6, radial: low ? 4 : 6, texels: 4096 });
-  scene.add(rope.mesh);
-  const L = rope.length, N = rope.texels, D = rope.data;
-  // Arc length of each control node on the rope (nearest dense point).
+  // Tied, not just lying there: the rope climbs the last metres to the trunk (tied at ~1 m) and to the lamp-pole.
+  const lamps = route.map((id, i) => (id !== "acacia" && id !== "well" ? nodes[i] : null)).filter((q): q is [number, number] => !!q);
+  for (const q of pts) {
+    const dT = Math.hypot(q.x - TX, q.z - TZ);
+    let lift = 1.0 * THREE.MathUtils.smoothstep(trunkR + 2.8 - dT, 0, 2.6);
+    for (const [lx, lz] of lamps) { const d = Math.hypot(q.x - lx, q.z - lz); if (d < 1.9) lift = Math.max(lift, 0.8 * THREE.MathUtils.smoothstep(1.9 - d, 0, 1.6)); }
+    q.y += lift;
+  }
   const cum: number[] = [0];
   for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + pts[i].distanceTo(pts[i - 1]));
-  const k3 = L / cum[cum.length - 1];
-  const sOfXZ = (x: number, z: number) => { let bi = 0, bd = 1e18; for (let i = 0; i < pts.length; i += 2) { const d = (pts[i].x - x) ** 2 + (pts[i].z - z) ** 2; if (d < bd) { bd = d; bi = i; } } return cum[bi] * k3; };
-  const legS = nodes.map(([x, z]) => sOfXZ(x, z));
+  const cumL = cum[cum.length - 1];
+  const legU = nodePt.map((i) => cum[i] / cumL);
+  const hiddenU: Array<[number, number]> = [];
+  for (let i = 0; i < nodes.length - 1; i++) if (!legShown(route, i)) hiddenU.push([legU[i], legU[i + 1]]);
+  // 1.6 rings per metre (was 2.2); Low: 0.9 and four sides (read at start; a tier change takes effect on the next load).
+  const low = loadSettings().quality === "low";
+  const rope = createLine(pts, { perMetre: low ? 0.9 : 1.6, radial: low ? 4 : 6, texels: 4096, hide: hiddenU });
+  scene.add(rope.mesh);
+  const L = rope.length, N = rope.texels, D = rope.data;
+  const k3 = L / cumL;
+  const legS = legU.map((u) => u * L);
   legS[0] = 0; legS[legS.length - 1] = L;
   const legOf = (s: number) => { for (let i = 0; i < legS.length - 1; i++) if (s < legS[i + 1]) return i; return legS.length - 2; };
   const P = (s: number, out = new THREE.Vector3()) => rope.curve.getPointAt(THREE.MathUtils.clamp(s / L, 0, 1), out);
+  // The ties: every rope coils twice round the trunk where it is tied, and round its lamp-pole; all the coils are one
+  // rope mesh (one draw), the jumps between them left undrawn.
+  const coilPts: THREE.Vector3[] = [], coilHide: number[] = [];
+  const helix = (cx: number, cz: number, r: number, a0: number, turns: number, y0: number, y1: number) => {
+    const g = H(cx, cz), n = Math.ceil(turns * 20);
+    if (coilPts.length) coilHide.push(coilPts.length - 1);
+    for (let k = 0; k <= n; k++) { const t = k / n, a = a0 + t * turns * Math.PI * 2; coilPts.push(new THREE.Vector3(cx + Math.cos(a) * r, g + y0 + (y1 - y0) * t, cz + Math.sin(a) * r)); }
+  };
+  for (let i = 0; i < nodes.length - 1; i++) {
+    if (!legShown(route, i)) continue;
+    const [ax, az] = route[i] === "acacia" ? nodes[i] : nodes[i + 1];
+    helix(TX, TZ, trunkR + 0.06, Math.atan2(az - TZ, ax - TX), 1.6, 0.8 + (i % 4) * 0.09, 1.0 + (i % 4) * 0.09);
+    const hut = route[i] === "acacia" ? i + 1 : route[i] !== "acacia" && route[i] !== "well" ? i : -1;
+    if (hut >= 0 && route[hut] !== "well") { const [lx, lz] = nodes[hut]; helix(lx, lz, 0.12, 0, 2.2, 0.72, 0.92); }
+  }
+  let ties: Line | null = null;
+  if (coilPts.length > 2) {
+    const cc: number[] = [0];
+    for (let i = 1; i < coilPts.length; i++) cc.push(cc[i - 1] + coilPts[i].distanceTo(coilPts[i - 1]));
+    const tl = cc[cc.length - 1];
+    ties = createLine(coilPts, { perMetre: 9, radial: low ? 4 : 6, texels: 64, hide: coilHide.map((j) => [cc[j] / tl + 1e-4, cc[j + 1] / tl - 1e-4] as [number, number]) });
+    ties.setHealth(() => 1);
+    scene.add(ties.mesh);
+  }
   // Rope points by 6 m cell, for quick "is a lit stretch here?" tests (the Line burns Eleni that cross it).
   const GRID = 6, pgrid = new Map<string, number[]>();
   for (let i = 0; i < pts.length; i++) { const k = `${Math.floor(pts[i].x / GRID)},${Math.floor(pts[i].z / GRID)}`; let a = pgrid.get(k); if (!a) pgrid.set(k, (a = [])); a.push(i); }
-  /** Door spots along the Line (layout.linePath order): node index, id, position and arc length. */
-  const nodeInfo = layout.linePath.map((id, i) => ({ i, id, x: nodes[i][0], z: nodes[i][1], s: legS[i] }));
+  /** The route's nodes (lamp-poles, the tree, the Well): node index, id, position and arc length. */
+  const nodeInfo = route.map((id, i) => ({ i, id, x: nodes[i][0], z: nodes[i][1], s: legS[i] }));
 
   // ---- state along the rope ----
   const health = new Float32Array(N).fill(DIM), shown = new Uint8Array(N).fill(1), hot = new Float32Array(N);
   const ti = (s: number) => THREE.MathUtils.clamp(Math.round((s / L) * (N - 1)), 0, N - 1);
+  // A house's way back to the tree: never shown, so nothing can cut, scorch, bind or light it.
+  const hid = new Uint8Array(N);
+  for (let i = 0; i < legS.length - 1; i++) if (!legShown(route, i)) for (let t = ti(legS[i]) + 1; t < ti(legS[i + 1]); t++) { hid[t] = 1; shown[t] = 0; }
+  let visN = 0; for (let t = 0; t < N; t += 4) if (!hid[t]) visN++;
   const sOfT = (i: number) => (i / (N - 1)) * L;
   let dirty = true;
   const commit = () => {
     for (let i = 0; i < N; i++) {
       D[i * 4] = Math.round(THREE.MathUtils.clamp(health[i], 0, 1) * 255);
+      if (hid[i]) shown[i] = 0;
       D[i * 4 + 1] = shown[i] ? 255 : 0;
       D[i * 4 + 2] = Math.round(THREE.MathUtils.clamp(hot[i], 0, 1) * 255);
     }
@@ -92,7 +138,7 @@ export function createLinePlay(scene: THREE.Scene, H: (x: number, z: number) => 
   const stretches: Stretch[] = [];
   for (let leg = 0; leg < legS.length - 1; leg++) {
     const a = legS[leg], b = legS[leg + 1], len = b - a;
-    if (len < 6) continue;
+    if (len < 6 || !legShown(route, leg)) continue;
     const w = Math.min(STRETCH, len * 0.6);
     const s0 = leg === 0 ? Math.min(a + 7, b - w) : a + (len - w) * 0.35, s1 = s0 + w;
     const trueXZ: Array<[number, number]> = [];
@@ -108,7 +154,7 @@ export function createLinePlay(scene: THREE.Scene, H: (x: number, z: number) => 
     for (let i = ti(s0); i <= ti(s1); i++) shown[i] = 0;
     stretches.push({ leg, s0, s1, mesh, scar: stretches.length, trueXZ, shifted, truePts, state: "shifted", t: 0 });
   }
-  const scars = createScars(stretches.map((q) => q.trueXZ), H, 0.8);
+  const scars = createScars(stretches.map((q) => q.trueXZ), H, 0.36);
   scene.add(scars.mesh);
   // The first leg starts tied at the hut: Valin's old knot keeps the first metres alive.
   for (let i = 0; i < ti(6); i++) health[i] = 0.7;
@@ -186,8 +232,8 @@ export function createLinePlay(scene: THREE.Scene, H: (x: number, z: number) => 
     setStarve(k: number) { rope.uniforms.uGain.value = 5.0 - 2.8 * k; },
     /** 0..1: how much of the Line is on its path, lit and whole. */
     integrity() {
-      let ok = 0; for (let i = 0; i < N; i += 4) if (shown[i] && health[i] > 0.6) ok++;
-      return ok / (N / 4);
+      let ok = 0; for (let i = 0; i < N; i += 4) if (!hid[i] && shown[i] && health[i] > 0.6) ok++;
+      return ok / Math.max(1, visN);
     },
     /** The shifted stretch Ajire can bind from p (within 2.6 m of any of its coils). */
     stretchNear(p: THREE.Vector3): Stretch | null {
@@ -331,7 +377,7 @@ export function createLinePlay(scene: THREE.Scene, H: (x: number, z: number) => 
         ob.mesh.rotation.y += dt * 4;
       }
       if (dirty) commit();
-      rope.update(t);
+      rope.update(t); ties?.update(t);
       return { landed, thread };
     },
     /** Rope points for enemies (Severers pick a lit point to cut): s of a random lit spot near p. */
@@ -344,6 +390,7 @@ export function createLinePlay(scene: THREE.Scene, H: (x: number, z: number) => 
     litAt: (s: number) => shown[ti(s)] === 1 && health[ti(s)] > 0.6,
     dispose() {
       scene.remove(rope.mesh); rope.mesh.geometry.dispose();
+      if (ties) { scene.remove(ties.mesh); ties.mesh.geometry.dispose(); }
       for (const st of stretches) { scene.remove(st.mesh.mesh); st.mesh.mesh.geometry.dispose(); }
       scene.remove(scars.mesh); scars.mesh.geometry.dispose();
       for (const ob of orbs) scene.remove(ob.mesh);

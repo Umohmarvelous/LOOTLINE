@@ -35,12 +35,15 @@ const ASSETS = {
   crate: ["village elements/village elements3.glb", [700, 220, 80], 0, null, -0.8],
   fork: ["village elements/village elements12.glb", [600, 200, 60], 0, null, -1.6, "max"],
   shovel: ["village elements/village elements13.glb", [900, 250, 80], 0, null, -1.5, "max"],
+  // Phase 4 (owner, 16 Dec): the Acacia at the village centre becomes "Low poly big old tree 3d model free" by
+  // iGauravRajput (Sketchfab, CC BY 4.0), its ~1,500 leaf cards left out ("remove the leafs … lighter"): the trunk only.
+  bigtree: ["/Users/a0000/Projects/LOOTLINE/work/src_assets/sketchfab/low_poly_big_old_tree_3d_model_free.glb", [9000, 3500, 1200], 1024, "^Mesh_0_Material\\.002_0$", -12],
 };
 
 const only = process.argv.slice(2);
 for (const [name, [file, targets, texSize, meshIndex, unit]] of Object.entries(ASSETS)) {
   if (only.length && !only.includes(name)) continue;
-  const doc = await io.read(`${SRC}/${file}`);
+  const doc = await io.read(file.startsWith("/") ? file : `${SRC}/${file}`);
   const root = doc.getRoot();
   // Merge the chosen parts into ONE primitive in metres, Y up, base at y = 0 (each part's world transform baked in).
   // meshIndex: null = every part; a number = that mesh only; a string = nodes whose name matches (e.g. "^Pots$").
