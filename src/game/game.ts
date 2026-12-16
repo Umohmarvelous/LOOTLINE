@@ -29,7 +29,7 @@ import { createFamilies, type Families } from "./families";
 import { createEchoFigure, loadEcho, saveEcho, ECHO_TURNS, type EchoSave } from "./echoes";
 import { dailyPlan, dayKey } from "./seed";
 import { submitDaily, topDaily, hostControls, ready as ogReady } from "./board";
-import { lineOf } from "./griot";
+import { lineOf, SCRIPT } from "./griot";
 import { glyphArrow } from "../fx/glyphs";
 import { createAudio } from "./audio";
 import { keyName, type Action } from "./input";
@@ -210,20 +210,28 @@ export async function start(p: URLSearchParams): Promise<void> {
   let aimK = 0, bloom = 0, lastPrompts = "", lastFeed = "";
   // Griot speaks from her script (src/game/griot.ts): each id once a run; lines queue so a reply follows the line it
   // answers; a soft radio tone carries each line until her voice files exist (BRIEF §9). Times run on the game clock.
-  const sayQ: Array<{ who: string; text: string; fake: boolean }> = [];
-  let sayT = 0;
+  const sayQ: Array<{ who: string; text: string; fake: boolean; id: string }> = [];
+  let sayT = 0, quietT = 0, idleN = 0;
   const say = (id: string, line = "", who = "Griot", fake = false) => {
     if (run.said.has(id)) return; run.said.add(id);
     const L = lineOf(id);
-    sayQ.push({ who: L?.who ?? who, text: L?.text ?? line, fake });
+    sayQ.push({ who: L?.who ?? who, text: L?.text ?? line, fake, id: L?.id ?? id });
   };
+  // Every line is voiced now (owner, 16 Dec): the file ./assets/vo/<id>.m4a, its length holding the subtitle; the
+  // radio tone only when a file is missing.
   const sayTick = (dt: number) => {
-    if (sayT > 0) { sayT -= dt; if (sayT <= 0) hud.subtitle(null); return; }
+    if (sayT > 0) { sayT -= dt; quietT = 0; if (sayT <= 0) hud.subtitle(null); return; }
     const n = sayQ.shift();
-    if (!n) return;
-    sayT = Math.max(3, 1.4 + n.text.length * 0.062);
+    if (!n) {
+      // Quiet for 50 s of play: she speaks to him.
+      quietT += dt;
+      if (quietT > 50 && idleN < 6) { quietT = 0; idleN++; say(`idle${idleN}`); }
+      return;
+    }
+    const v = audio.voice(n.id);
+    sayT = v > 0 ? v + 0.45 : Math.max(3, 1.4 + n.text.length * 0.062);
     if (settings.subtitles) hud.subtitle(n.who, n.text, n.fake);
-    if (n.who === "Griot") audio.radio(sayT * 0.9); else audio.radio(0.25);
+    if (v <= 0) { if (n.who === "Griot") audio.radio(sayT * 0.9); else audio.radio(0.25); }
   };
   const feed = (text: string) => { run.feed.unshift({ text, t: 0 }); run.feed = run.feed.slice(0, 4); };
   const toast = (title: string, sub = "") => { hud.toast(title, sub); setTimeout(() => hud.toast(null), 2600); };
@@ -297,7 +305,7 @@ export async function start(p: URLSearchParams): Promise<void> {
     Object.assign(run, { t: 0, hp: 100, lastHurt: -99, mag: MAG, reserve: RESERVE, reloadT: -1, fireCd: 0, sinceShot: 99, kills: 0, thread: 0, bound: 0, hold: 0, binding: null, bindT: 0,
       mending: null, mendT: 0, meleeT: -1, spawnCd: 8, firstKill: false, firstCut: false, firstEnemy: false, untouched: 0, deadT: 0, won: false, said: new Set(), knotT: -1, feed: [], hitMarkT: 0, shake: 0 });
     for (const d of run.dmgNums) d.el.remove(); run.dmgNums = [];
-    sayQ.length = 0; sayT = 0; hud.subtitle(null);
+    sayQ.length = 0; sayT = 0; quietT = 0; idleN = 0; hud.subtitle(null);
     echo = loadEcho(); echoState = echo ? "waiting" : "none"; echoHold = 0; echoFig.place(echo, (echo?.at ?? 0) % 6.28);
     families?.reset(); mothers.reset(); chapters.stop(); campHot = [false, false, false]; wakeT = -1; Object.assign(endless, { on: false, wave: 0, left: 0, breakT: 0 });
     pos.copy(spawn); nearAt.set(1e9, 0); faceSpawn(); ctl.stamina = 4.5; ctl.free = true;
@@ -423,7 +431,11 @@ export async function start(p: URLSearchParams): Promise<void> {
     if (film && (screens.mode !== "reclaim" || screens.chapter === 1) && !p.has("nofilm") && (!p.has("autoplay") || p.has("film"))) {
       state = "film"; screens.menu(false); screens.pause(false); hud.show(false); input.clear(); arrow.visible = false;
       let seen = false; try { seen = localStorage.getItem(FILM_SEEN) === "1"; } catch { /* private mode */ }
-      film.start(seen);
+      // The film is cut to its lines' real lengths: wait (up to 8 s) until every line is decoded, so voice and
+      // picture stay in step (owner, 16 Dec: "sync the audio with the video").
+      const fa = film.assets(), t0 = performance.now();
+      const go = () => { if (state !== "film") return; if (audio.ready(fa) || performance.now() - t0 > 8000) film.start(seen); else setTimeout(go, 100); };
+      void audio.preload(fa); go();
       audio.music(null); audio.ambience("hut"); // no music in the hut (owner, 16 Dec): the fire and the night
     } else void enterPlay();
   };
@@ -1054,6 +1066,7 @@ export async function start(p: URLSearchParams): Promise<void> {
   if (!p.has("autoplay")) await screens.ready(); else { const b = document.getElementById("s-boot"); b?.classList.remove("on"); }
   audio.unlock();
   if (film) void audio.preload(film.assets()); // the film's lines and cues (missing files are skipped)
+  void audio.preload(SCRIPT.filter((l) => !l.id.startsWith("film-")).map((l) => `./assets/vo/${l.id}.m4a`)); // Griot in play
   state = "menu"; screens.menu(true); audio.music("menu");
   ogReady(); // OpenGame: the first frame the player can act in
   hostControls({ pause: (pz) => { if (pz && state === "play") pause(); }, mute: (m) => audio.setMuted(m) });

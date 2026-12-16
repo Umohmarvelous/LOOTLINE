@@ -29,6 +29,7 @@ export function createAudio() {
   const vol = { music: 0.6, sfx: 0.8, voice: 0.9 };
   const tracks = new Map<string, { el: HTMLAudioElement; gain: GainNode }>();
   let current: Track = null, wanted: Track = null;
+  const pending: string[] = [];
   let amb: { fire: GainNode; crickets: GainNode } | null = null, ambWanted: "hut" | "outside" | null = null, ambMode: "hut" | "outside" | null | undefined;
 
   const init = () => {
@@ -59,6 +60,7 @@ export function createAudio() {
     const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     if (wanted) play(wanted);
     for (const u of Object.values(GUN)) void load(u);
+    for (const u of pending.splice(0)) void load(u); // the film's lines and Griot's, asked for before the first click
     if (ambWanted) setTimeout(() => api.ambience(ambWanted), 0);
   };
 
@@ -135,7 +137,9 @@ export function createAudio() {
     music: play,
     get track() { return current; },
     /** Fetch and decode sound files ahead of use (the film's cues and lines). */
-    preload(urls: string[]) { return Promise.all(urls.map(load)); },
+    preload(urls: string[]) { if (!ctx) { pending.push(...urls); return Promise.resolve([]); } return Promise.all(urls.map(load)); },
+    /** True once every url given has been fetched and decoded (or found missing). */
+    ready(urls: string[]) { return urls.every((u) => bufs.has(u)); },
     /**
      * A film or game sound cue by id: ./assets/sfx/film/<id>.m4a when it exists (ElevenLabs sound effects), else the
      * synthesized stand-in given. gain and pan place it in the mix.
